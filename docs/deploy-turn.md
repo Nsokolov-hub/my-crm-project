@@ -23,9 +23,9 @@
 3. Запустите TURN из корня репозитория. Используйте `config -q` для проверки конфигурации без вывода секретов.
 
    ```bash
-   docker compose --env-file .env -f deploy/turn/compose.yml config -q
-   docker compose --env-file .env -f deploy/turn/compose.yml up -d --wait
-   docker compose --env-file .env -f deploy/turn/compose.yml ps
+   docker compose -p reaktiv-crm-turn --env-file .env -f deploy/turn/compose.yml config -q
+   docker compose -p reaktiv-crm-turn --env-file .env -f deploy/turn/compose.yml up -d --wait
+   docker compose -p reaktiv-crm-turn --env-file .env -f deploy/turn/compose.yml ps
    ```
 
 4. Выпустите соответствующий код CRM. Если код уже опубликован, примените `.env` к API командой `docker compose up -d --no-deps --force-recreate api`.
@@ -43,7 +43,7 @@
 
 ```bash
 docker compose up -d --no-deps --force-recreate api
-docker compose --env-file .env -f deploy/turn/compose.yml down
+docker compose -p reaktiv-crm-turn --env-file .env -f deploy/turn/compose.yml down
 ```
 
 После остановки удалите оставшиеся параметры TURN и закройте выделенные порты, если они больше не используются. Для отката приложения используйте предыдущие образы по инструкции релиза. Дополнительные таблицы звонков совместимы со старым приложением и могут остаться в базе.

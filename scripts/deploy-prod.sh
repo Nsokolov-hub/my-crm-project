@@ -77,7 +77,7 @@ remote "docker tag reaktiv-crm-backend:local reaktiv-crm-backend:rollback-$live 
 turn_enabled=$(remote "if grep -Eq '^CRM_TURN_URLS=.+' .env; then echo yes; else echo no; fi") || die "не удалось проверить конфигурацию TURN"
 if [[ $turn_enabled == yes ]]; then
   step "Ретранслятор внутренних звонков"
-  remote_job turn "docker compose --env-file .env -f deploy/turn/compose.yml up -d --wait"
+  remote_job turn "docker compose -p reaktiv-crm-turn --env-file .env -f deploy/turn/compose.yml up -d --wait"
 fi
 
 step "Образ web из собранного фронта"
