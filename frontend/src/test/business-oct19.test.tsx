@@ -190,7 +190,10 @@ it('confirms a declared payment from the approvals registry', async () => {
       <PaymentConfirmations />
     </MemoryRouter>,
   );
-  expect(api).toHaveBeenCalledWith('/payments?status=declared&page_size=100', expect.anything());
+  expect(api).toHaveBeenCalledWith(
+    '/payments?status=declared&confirmable=true&page=1&page_size=25',
+    expect.anything(),
+  );
   fireEvent.click(await screen.findByText('ООО ХимВет'));
   fireEvent.click(screen.getByRole('button', { name: 'Подтвердить поступление' }));
   await waitFor(() =>

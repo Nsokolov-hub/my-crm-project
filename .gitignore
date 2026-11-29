@@ -21,5 +21,9 @@ deliverables/
 *.tsbuildinfo
 backups/
 reports/
+!docs/reports/
+docs/reports/*
+!docs/reports/pwa-*.md
+!docs/reports/pwa-evidence/
 output/
 tmp/

@@ -277,6 +277,10 @@ class RequestPatch(Input):
     reason: str | None = None
 
 
+class RequestCommentInput(Input):
+    comment: str = Field(min_length=1, max_length=4000)
+
+
 class ItemInput(Input):
     description: str | None = Field(default=None, min_length=1, max_length=10000)
     product_group_id: str | None = None

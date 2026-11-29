@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     clamav_host: str = '127.0.0.1'
     clamav_port: int = 3310
     require_mfa: bool = False
+    crm_turn_urls: str = ''
+    crm_turn_secret: str = ''
     # Role passwords are read only by app.core.init_roles; there are deliberately no defaults.
     crm_api_password: str = ''
     crm_backup_password: str = ''

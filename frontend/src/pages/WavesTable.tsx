@@ -319,6 +319,7 @@ export function WavesTable({
             {shown.length !== rows.length ? ` из ${rows.length}` : ''}
           </p>
           <DataTable
+            cardsOnMobile
             rows={shown}
             columns={columns}
             onRow={onOpen}

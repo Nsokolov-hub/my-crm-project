@@ -23,7 +23,7 @@ from app.core.security import (
     task_predicate,
     users_with_permission,
 )
-from app.core.service import audit, check_version, idem, lock, notify, serialize
+from app.core.service import audit, check_version, idem, lock, notify, replayable, serialize
 from app.core.service import page as paginate
 from app.crm.common import active_user, contact_matches, save
 from app.crm.models import Call, Counterparty, Request, Task
@@ -181,14 +181,33 @@ def tasks(status: str | None = None, q: str = '', entity_id: str | None = None, 
                              for key in order]}
     names = task_names(db, rows)
     for item, task in zip(result['items'], rows, strict=True):
-        item['client_id'] = names['client_of'].get(task.id)
-        item['client_name'] = names['clients'].get(item['client_id'])
-        item['request_number'] = names['request_numbers'].get(task.entity_id) if task.entity_type == 'request' else None
-        item['assignee_name'] = names['users'].get(task.assignee_id)
-        item['due_group'] = due_group(task, now, starts)
+        item.update(task_details(task, names, now, starts))
         if group:
             item['group'] = task_group(task, group, names, now, starts)
     return result
+
+
+@router.get('/tasks/{entity_id}')
+def task_detail(entity_id: str, user: User = Depends(current_user),
+                db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+    require_permission(db, user, 'tasks.read')
+    task = db.scalar(select(Task).where(Task.id == entity_id, task_predicate(db, user)))
+    if task is None:
+        raise DomainError('NOT_FOUND', 'Задача недоступна', 404)
+    now = utcnow()
+    return {**serialize(task), **task_details(task, task_names(db, [task]), now, day_starts(now))}
+
+
+def task_details(task: Task, names: dict[str, dict], now: datetime,
+                 starts: dict[str, datetime]) -> dict[str, Any]:
+    client_id = names['client_of'].get(task.id)
+    return {
+        'client_id': client_id,
+        'client_name': names['clients'].get(client_id),
+        'request_number': names['request_numbers'].get(task.entity_id) if task.entity_type == 'request' else None,
+        'assignee_name': names['users'].get(task.assignee_id),
+        'due_group': due_group(task, now, starts),
+    }
 
 
 def task_names(db: Session, rows) -> dict[str, dict]:
@@ -241,17 +260,22 @@ def group_label(group: str, key: str, names: dict) -> str:
 
 
 @router.post('/tasks', status_code=201)
-def create_task(body: TaskInput, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+def create_task(body: TaskInput, idempotency_key: str | None = Header(default=None),
+                user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
     require_permission(db, user, 'tasks.write')
     check_link(db, user, body.entity_type, body.entity_id)
-    assignee = active_user(db, body.assignee_id or user.id)
-    from app.business.absences import ensure_available
-    ensure_available(db, assignee.id)
-    check_link(db, assignee, body.entity_type, body.entity_id)
-    row = Task(**body.model_dump(exclude={'assignee_id'}), assignee_id=assignee.id, author_id=user.id)
-    result = save(db, user, row, 'task')
-    notify(db, assignee.id, f'task:{row.id}', 'Вам назначена задача', 'task', row.id)
-    return result
+
+    def operation() -> dict[str, Any]:
+        assignee = active_user(db, body.assignee_id or user.id)
+        from app.business.absences import ensure_available
+        ensure_available(db, assignee.id)
+        check_link(db, assignee, body.entity_type, body.entity_id)
+        row = Task(**body.model_dump(exclude={'assignee_id'}), assignee_id=assignee.id, author_id=user.id)
+        result = save(db, user, row, 'task')
+        notify(db, assignee.id, f'task:{row.id}', 'Вам назначена задача', 'task', row.id)
+        return result
+
+    return replayable(db, user, idempotency_key, 'tasks.create', body.model_dump(mode='json'), operation)
 
 
 @router.post('/tasks/bulk-calls', status_code=201)
@@ -289,41 +313,55 @@ def create_bulk_call_tasks(body: BulkCallTaskInput, idempotency_key: str | None 
 
 
 @router.patch('/tasks/{entity_id}')
-def edit_task(entity_id: str, body: TaskPatch, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+def edit_task(entity_id: str, body: TaskPatch, idempotency_key: str | None = Header(default=None),
+              user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
     require_permission(db, user, 'tasks.write')
-    row = lock(db, Task, entity_id)
-    if scope_for(db, user, 'tasks.write') != 'all' and user.id not in (row.assignee_id, row.author_id):
+
+    def check_task_access(row: Task) -> None:
+        if scope_for(db, user, 'tasks.write') != 'all' and user.id not in (row.assignee_id, row.author_id):
+            raise DomainError('NOT_FOUND', 'Задача недоступна', 404)
+        check_link(db, user, row.entity_type, row.entity_id)
+
+    row = db.get(Task, entity_id)
+    if row is None:
         raise DomainError('NOT_FOUND', 'Задача недоступна', 404)
-    check_link(db, user, row.entity_type, row.entity_id)
-    check_version(row, body.version)
-    if body.status in ('completed', 'cancelled') and not body.result:
-        raise DomainError('RESULT_REQUIRED', 'Укажите результат выполнения или причину отмены', 422, 'result')
-    if row.status in ('completed', 'cancelled') and body.status not in (None, row.status):
-        raise DomainError('TASK_CLOSED', 'Закрытую задачу нельзя повторно открыть; создайте следующую задачу', 409)
-    if body.assignee_id:
-        assignee = active_user(db, body.assignee_id)
-        check_link(db, assignee, row.entity_type, row.entity_id)
-    from app.business.absences import ensure_available
-    from app.business.common import local_date
-    from app.business.reviews import submit_review
-    if body.assignee_id:
-        ensure_available(db, body.assignee_id)
-    late = local_date(utcnow()) > local_date(row.due_at)
-    if late and body.due_at and not can(db, user, "approvals.decide"):
-        raise DomainError("TASK_DEADLINE_APPROVAL", "Перенос просроченной задачи выполняет руководитель", 422)
-    before = serialize(row)
-    for k, v in body.model_dump(exclude_unset=True, exclude={'version'}).items():
-        setattr(row, k, v)
-    if body.status in ('completed', 'cancelled'):
-        row.completed_at = utcnow()
-    row.version += 1
-    if late and body.status in ("completed", "cancelled") and not can(db, user, "approvals.decide"):
-        row.status = "completion_pending"
-        row.completed_at = None
-        submit_review(db, user, "task", row, "Закрытие просроченной задачи: " + row.title,
-                      {**serialize(row), "requested_status": body.status}, row.entity_id if row.entity_type == "request" else None)
-    audit(db, user, 'task', row.id, 'updated', before, serialize(row), body.result)
-    return serialize(row)
+    check_task_access(row)
+
+    def operation() -> dict[str, Any]:
+        row = lock(db, Task, entity_id)
+        check_task_access(row)
+        check_version(row, body.version)
+        if body.status in ('completed', 'cancelled') and not body.result:
+            raise DomainError('RESULT_REQUIRED', 'Укажите результат выполнения или причину отмены', 422, 'result')
+        if row.status in ('completed', 'cancelled') and body.status not in (None, row.status):
+            raise DomainError('TASK_CLOSED', 'Закрытую задачу нельзя повторно открыть; создайте следующую задачу', 409)
+        if body.assignee_id:
+            assignee = active_user(db, body.assignee_id)
+            check_link(db, assignee, row.entity_type, row.entity_id)
+        from app.business.absences import ensure_available
+        from app.business.common import local_date
+        from app.business.reviews import submit_review
+        if body.assignee_id:
+            ensure_available(db, body.assignee_id)
+        late = local_date(utcnow()) > local_date(row.due_at)
+        if late and body.due_at and not can(db, user, "approvals.decide"):
+            raise DomainError("TASK_DEADLINE_APPROVAL", "Перенос просроченной задачи выполняет руководитель", 422)
+        before = serialize(row)
+        for k, v in body.model_dump(exclude_unset=True, exclude={'version'}).items():
+            setattr(row, k, v)
+        if body.status in ('completed', 'cancelled'):
+            row.completed_at = utcnow()
+        row.version += 1
+        if late and body.status in ("completed", "cancelled") and not can(db, user, "approvals.decide"):
+            row.status = "completion_pending"
+            row.completed_at = None
+            submit_review(db, user, "task", row, "Закрытие просроченной задачи: " + row.title,
+                          {**serialize(row), "requested_status": body.status}, row.entity_id if row.entity_type == "request" else None)
+        audit(db, user, 'task', row.id, 'updated', before, serialize(row), body.result)
+        return serialize(row)
+
+    return replayable(db, user, idempotency_key, f'tasks.edit:{entity_id}',
+                      body.model_dump(mode='json', exclude_unset=True), operation)
 
 
 def valid_call(db: Session, result: str, next_at: Any, reason: str | None) -> None:
@@ -399,16 +437,26 @@ def create_call(body: CallInput, idempotency_key: str | None = Header(default=No
 
 
 @router.patch('/calls/{entity_id}')
-def edit_call(entity_id: str, body: CallPatch, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+def edit_call(entity_id: str, body: CallPatch, idempotency_key: str | None = Header(default=None),
+              user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
     require_permission(db, user, 'calls.write')
-    row = lock(db, Call, entity_id)
+    row = db.get(Call, entity_id)
+    if row is None:
+        raise DomainError('NOT_FOUND', 'Звонок недоступен', 404)
     check_client(db, user, row.client_id, 'clients.write')
-    check_version(row, body.version)
-    valid_call(db, body.result or row.result, row.next_at, body.reason)
-    before = serialize(row)
-    for k, v in body.model_dump(exclude_unset=True, exclude={'version'}).items():
-        setattr(row, k, v)
-    row.version += 1
-    audit(db, user, 'call', row.id, 'corrected', before, serialize(row), body.reason)
-    notify_call_result(db, row, row.version)
-    return serialize(row)
+
+    def operation() -> dict[str, Any]:
+        row = lock(db, Call, entity_id)
+        check_client(db, user, row.client_id, 'clients.write')
+        check_version(row, body.version)
+        valid_call(db, body.result or row.result, row.next_at, body.reason)
+        before = serialize(row)
+        for k, v in body.model_dump(exclude_unset=True, exclude={'version'}).items():
+            setattr(row, k, v)
+        row.version += 1
+        audit(db, user, 'call', row.id, 'corrected', before, serialize(row), body.reason)
+        notify_call_result(db, row, row.version)
+        return serialize(row)
+
+    return replayable(db, user, idempotency_key, f'calls.edit:{entity_id}',
+                      body.model_dump(mode='json', exclude_unset=True), operation)

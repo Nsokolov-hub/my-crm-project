@@ -1,3 +1,4 @@
+import { scopedPreferenceKey } from '../pwa/preferences';
 import { RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '../app/Auth';
@@ -637,9 +638,11 @@ function WebmasterView({
 export function SiteAnalyticsReport({ charts }: { charts: boolean }) {
   const auth = useAuth();
   const admin = auth.can('admin.settings');
+  const settingsKey =
+    auth.session && scopedPreferenceKey(auth.session.user.id, 'report:site:period');
   const [period, setPeriod] = useState(() => {
     try {
-      return Number(localStorage.getItem('report:site:period')) || 30;
+      return settingsKey ? Number(localStorage.getItem(settingsKey)) || 30 : 30;
     } catch {
       return 30;
     }
@@ -653,7 +656,7 @@ export function SiteAnalyticsReport({ charts }: { charts: boolean }) {
   function choose(value: number) {
     setPeriod(value);
     try {
-      localStorage.setItem('report:site:period', String(value));
+      if (settingsKey) localStorage.setItem(settingsKey, String(value));
     } catch {
       /* Период просто не запомнится. */
     }

@@ -1,7 +1,7 @@
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Header, Query, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import Field, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -14,9 +14,17 @@ from app.communication.access import (
     check_entity,
     check_file,
     file_view,
+    file_visibility,
 )
-from app.communication.attachments import attach_file, file_download, files_archive
+from app.communication.attachments import (
+    attach_file,
+    file_download,
+    files_archive,
+    upload_maximum,
+    voice_playback,
+)
 from app.communication.models import Chat, ChatMember, FileRecord, Message, MessageFile
+from app.communication.voice import VOICE_MEDIA_TYPES
 from app.core.db import get_db, utcnow
 from app.core.errors import DomainError
 from app.core.events import publish
@@ -31,7 +39,7 @@ from app.core.security import (
     scope_for,
     task_predicate,
 )
-from app.core.service import advisory, audit, check_version, idem, serialize
+from app.core.service import advisory, audit, check_version, idem, replayable, serialize
 from app.core.service import page as paginate
 
 router = APIRouter(tags=['Общение и файлы'])
@@ -425,26 +433,45 @@ class ReadAllIn(Input):
 
 @router.post('/notifications/read-all')
 def read_all_notifications(body: ReadAllIn, user: User = Depends(current_user),
-                           db: Session = Depends(get_db, scope="function")) -> dict:
-    """Marks every unread notice of the user (of one category, if given) as read."""
-    statement = select(Notification).where(Notification.user_id == user.id, Notification.read.is_(False))
-    if body.category:
-        statement = statement.where(system_notice() if body.category == 'system' else ~system_notice())
-    rows = list(db.scalars(statement.with_for_update()))
-    for row in rows:
-        row.read = True
-    publish(db, 'notification', [user.id])
-    return {'count': len(rows)}
+                           db: Session = Depends(get_db, scope="function"),
+                           idempotency_key: Annotated[str | None, Header()] = None) -> dict:
+    """Marks every visible unread notice of the user (of one category, if given) as read."""
+    def operation() -> dict:
+        statement = select(Notification).where(
+            Notification.user_id == user.id, Notification.read.is_(False), *notification_scope(db, user)
+        )
+        if body.category:
+            statement = statement.where(system_notice() if body.category == 'system' else ~system_notice())
+        rows = list(db.scalars(statement.order_by(Notification.id).with_for_update()))
+        for row in rows:
+            row.read = True
+        if rows:
+            publish(db, 'notification', [user.id])
+        return {'count': len(rows)}
+
+    return replayable(db, user, idempotency_key, 'notifications.read-all', body.model_dump(), operation)
 
 
 @router.post('/notifications/{entity_id}/read')
-def read_notification(entity_id: str, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict:
-    row = db.scalar(select(Notification).where(Notification.id == entity_id, Notification.user_id == user.id, *notification_scope(db, user)).with_for_update())
-    if row is None:
+def read_notification(entity_id: str, user: User = Depends(current_user),
+                      db: Session = Depends(get_db, scope="function"),
+                      idempotency_key: Annotated[str | None, Header()] = None) -> dict:
+    statement = select(Notification).where(
+        Notification.id == entity_id, Notification.user_id == user.id, *notification_scope(db, user)
+    )
+    if db.scalar(statement) is None:
         raise DomainError('NOT_FOUND', 'Уведомление не найдено', 404)
-    row.read = True
-    publish(db, 'notification', [user.id])
-    return serialize(row)
+
+    def operation() -> dict:
+        row = db.scalar(statement.with_for_update().execution_options(populate_existing=True))
+        if row is None:
+            raise DomainError('NOT_FOUND', 'Уведомление не найдено', 404)
+        if not row.read:
+            row.read = True
+            publish(db, 'notification', [user.id])
+        return serialize(row)
+
+    return replayable(db, user, idempotency_key, f'notifications.read:{entity_id}', {}, operation)
 
 
 @router.post('/files', status_code=201)
@@ -470,8 +497,16 @@ def files(entity_type: str, entity_id: str, page: int = 1, page_size: int = 25,
             if exc.status not in (403, 404):
                 raise
     result = paginate(db, select(FileRecord).where(getattr(FileRecord, ENTITY_COLUMNS[entity_type]) == entity_id,
-                      FileRecord.classification.in_(allowed)).order_by(FileRecord.created_at.desc()), page, page_size)
+                      FileRecord.classification.in_(allowed), file_visibility(user))
+                      .order_by(FileRecord.created_at.desc()), page, page_size)
     result['items'] = [file_view(check_file(db, user, row['id'])) for row in result['items']]
+    result['upload'] = None
+    if can(db, user, 'files.upload'):
+        mandatory = {'quote': 'purchase', 'calculation': 'calculation'}.get(entity_type)
+        result['upload'] = {
+            'max_size': upload_maximum(db),
+            'classifications': [value for value in allowed if not mandatory or value == mandatory],
+        }
     return result
 
 
@@ -485,6 +520,21 @@ def download_archive(ids: str, name: str = 'Вложения', user: User = Depe
 @router.get('/files/{entity_id}')
 def get_file(entity_id: str, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict:
     return file_view(check_file(db, user, entity_id))
+
+
+_VOICE_CONTENT = {
+    media: {'schema': {'type': 'string', 'format': 'binary'}} for media in sorted(VOICE_MEDIA_TYPES)
+}
+
+
+@router.get('/files/{entity_id}/audio', response_class=Response, responses={
+    200: {'content': _VOICE_CONTENT},
+    206: {'description': 'Часть записи', 'content': _VOICE_CONTENT},
+    416: {'description': 'Некорректный диапазон'},
+})
+def play_voice(entity_id: str, range_header: Annotated[str | None, Header(alias='Range')] = None,
+               user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> Response:
+    return voice_playback(db, user, entity_id, range_header)
 
 
 @router.get('/files/{entity_id}/download')

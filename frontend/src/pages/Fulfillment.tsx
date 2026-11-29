@@ -9,6 +9,7 @@ import {
   DataTable,
   DetailPairs,
   ErrorBox,
+  Loading,
   Modal,
   PageHeading,
   TextLink,
@@ -17,11 +18,13 @@ import { api } from '../lib/api';
 import { date, decimal, nowLocal, metric } from '../lib/format';
 import { useApi, useCommand } from '../lib/hooks';
 import type { Entity, Field, Page } from '../lib/types';
+import { useMobileViewport } from '../lib/useMobileViewport';
 import { waveKindLabel, waveKindOptions, waveWeekInitial, waveWeekLabel } from '../lib/waves';
 import { WaveBoard } from './WaveBoard';
 import { WaveHistory, WaveHistoryTab } from './WaveHistory';
 import { WavePositions } from './WavePositions';
 import { WavesTable } from './WavesTable';
+import { WorkflowApprovals } from './WorkflowApprovals';
 
 const VIEW_KEY = 'waves:view';
 type WaveView = 'board' | 'table' | 'positions';
@@ -36,6 +39,7 @@ function savedView(): WaveView {
 export function RequestFulfillment({ requestId }: { requestId: string }) {
   const auth = useAuth();
   const [approval, setApproval] = useState<Entity>();
+  const [deciding, setDeciding] = useState(false);
   const [execution, setExecution] = useState<Entity>();
   const [revision, setRevision] = useState(0);
   const [executionAction, setExecutionAction] = useState<'allocate' | 'revise' | 'cancel'>();
@@ -47,6 +51,7 @@ export function RequestFulfillment({ requestId }: { requestId: string }) {
   return (
     <>
       <Collection
+        cardsOnMobile
         title="Позиции исполнения"
         description="Принятое, распределённое, отправленное и доставленное количество учитываются раздельно."
         endpoint={`/requests/${requestId}/executions`}
@@ -76,6 +81,7 @@ export function RequestFulfillment({ requestId }: { requestId: string }) {
         ]}
       />
       <Collection
+        cardsOnMobile
         title="Согласование запуска"
         endpoint={`/requests/${requestId}/approvals`}
         fields={[
@@ -97,6 +103,7 @@ export function RequestFulfillment({ requestId }: { requestId: string }) {
           },
         ]}
         command
+        canCreate={auth.can('approvals.submit')}
         createLabel="Передать на согласование"
         refreshKey={revision}
         onSelect={setApproval}
@@ -124,11 +131,32 @@ export function RequestFulfillment({ requestId }: { requestId: string }) {
           { key: 'reason', label: 'Комментарий' },
         ]}
       />
-      {approval && (
+      {approval && !deciding && (
+        <Modal title="Согласование исполнения" onClose={() => setApproval(undefined)}>
+          <div className="form-body">
+            <DetailPairs
+              values={{
+                Позиции:
+                  (approval.position_names as string[] | undefined)?.join('; ') || approval.details,
+                Состояние: approval.status,
+                Руководитель: approval.reviewer_name,
+                Комментарий: approval.reason,
+              }}
+            />
+            {approval.status === 'pending' &&
+              auth.can('approvals.decide') &&
+              approval.can_decide !== false && (
+                <Button onClick={() => setDeciding(true)}>Принять решение</Button>
+              )}
+          </div>
+        </Modal>
+      )}
+      {approval && deciding && (
         <ApprovalDecision
           row={approval}
-          onClose={() => setApproval(undefined)}
+          onClose={() => setDeciding(false)}
           onSuccess={() => {
+            setDeciding(false);
             setApproval(undefined);
             setRevision((v) => v + 1);
           }}
@@ -206,6 +234,7 @@ export function RequestFulfillment({ requestId }: { requestId: string }) {
           onSuccess={executionDone}
         />
       )}
+      <WorkflowApprovals requestId={requestId} />
     </>
   );
 }
@@ -295,8 +324,16 @@ export function ApprovalDecision({
     positions?: ApprovalPosition[];
     expenses?: ApprovalExpense[] | null;
   }>(`/approvals/${row.id}/waves`);
-  if (waves.loading) return null;
   const choice = waves.data;
+  if (!choice || waves.error) {
+    return (
+      <Modal title="Согласование исполнения" onClose={onClose}>
+        <div className="form-body">
+          {waves.error ? <ErrorBox error={waves.error} retry={waves.refresh} /> : <Loading />}
+        </div>
+      </Modal>
+    );
+  }
   const lines = choice?.required ? choice.lines || [] : [];
   const positions = choice?.positions || [];
   const byExecution = Object.fromEntries(
@@ -387,7 +424,9 @@ export function ApprovalDecision({
         };
       }}
       validate={(values): Record<string, string> => {
-        if (!choice?.required || values.decision !== 'approved' || values.wave_id) return {};
+        if (values.decision !== 'approved' && String(values.reason || '').trim().length < 3)
+          return { reason: 'Укажите причину возврата или отказа, минимум 3 символа' };
+        if (!choice.required || values.decision !== 'approved' || values.wave_id) return {};
         const chosen = lineChoices(values);
         const missing = lines.filter((line) => !chosen[line.execution_id]);
         return lines.length > 1 && !missing.length
@@ -417,6 +456,9 @@ type ApprovalPosition = {
   supplier_name: string | null;
   delivery_days: number | null;
   profitability_percent: string | null;
+  terms?: string | null;
+  amount?: string | null;
+  currency?: string | null;
 };
 type ApprovalExpense = {
   name: string;
@@ -446,10 +488,16 @@ function positionFacts(position: ApprovalPosition | undefined): string | undefin
 function ApprovalPositions({ positions }: { positions: ApprovalPosition[] }) {
   if (!positions.length) return null;
   const profit = positions.some((position) => position.profitability_percent != null);
+  const amount = positions.some((position) => position.amount != null);
+  const terms = Array.from(new Set(positions.map((position) => position.terms).filter(Boolean)));
   return (
     <div className="approval-positions">
       <h3>Позиции на согласовании</h3>
+      {terms.length > 0 && (
+        <DetailPairs values={{ 'Условия поставки и оплаты': terms.join('; ') }} />
+      )}
       <DataTable<ApprovalPosition & { id: string }>
+        cardsOnMobile
         rows={positions.map((position) => ({ ...position, id: position.execution_id }))}
         columns={[
           {
@@ -468,6 +516,18 @@ function ApprovalPositions({ positions }: { positions: ApprovalPosition[] }) {
             label: 'Срок по квоте',
             render: (position) => days(position.delivery_days),
           },
+          ...(amount
+            ? [
+                {
+                  key: 'amount',
+                  label: 'Сумма',
+                  render: (position: ApprovalPosition) =>
+                    position.amount == null
+                      ? '—'
+                      : `${decimal(position.amount)} ${position.currency || ''}`,
+                },
+              ]
+            : []),
           ...(profit
             ? [
                 {
@@ -502,6 +562,7 @@ function ApprovalExpenses({ expenses }: { expenses: ApprovalExpense[] }) {
     <div className="approval-expenses">
       <h3>Расходы, заложенные в расчёт</h3>
       <DataTable<ApprovalExpense & { id: string }>
+        cardsOnMobile
         rows={expenses.map((row, index) => ({ ...row, id: String(index) }))}
         columns={[
           { key: 'name', label: 'Расход' },
@@ -892,7 +953,11 @@ function WaveFinancialSummary({ summary }: { summary: Entity }) {
 export function Waves() {
   const auth = useAuth();
   const [archive, setArchive] = useState(false);
-  const [view, setView] = useState<WaveView>(savedView);
+  const mobile = useMobileViewport();
+  const [desktopView, setDesktopView] = useState<WaveView>(savedView);
+  const [mobileView, setMobileView] = useState<WaveView>('board');
+  const view = mobile ? mobileView : desktopView;
+  const canCreate = auth.can('waves.write');
   const [creating, setCreating] = useState(false);
   const [forecast, setForecast] = useState<Entity>();
   const [addingForecast, setAddingForecast] = useState(false);
@@ -924,7 +989,11 @@ export function Waves() {
     api<Entity>(`/waves/${id}`).then(setSelected, setOpenError);
   }
   function chooseView(next: WaveView) {
-    setView(next);
+    if (mobile) {
+      setMobileView(next);
+      return;
+    }
+    setDesktopView(next);
     try {
       localStorage.setItem(VIEW_KEY, next);
     } catch {
@@ -951,28 +1020,40 @@ export function Waves() {
     <>
       <PageHeading
         title="Волны поставок"
-        description="Плановая волна поставщика задаёт плановый объём для расчётов, подтверждённые заказы собираются в её рабочих волнах. Ненужные волны убирайте в архив."
+        description={
+          mobile
+            ? undefined
+            : 'Плановая волна поставщика задаёт плановый объём для расчётов, подтверждённые заказы собираются в её рабочих волнах. Ненужные волны убирайте в архив.'
+        }
       />
-      <div className="tabs">
+      <div className="tabs wave-view-tabs" role="group" aria-label="Представление волн">
         <button
+          type="button"
+          aria-pressed={!archive && view === 'board'}
           className={!archive && view === 'board' ? 'active' : ''}
           onClick={() => {
             setArchive(false);
             chooseView('board');
           }}
         >
-          Доска
+          {mobile ? 'Список' : 'Доска'}
         </button>
+        {!mobile && (
+          <button
+            type="button"
+            aria-pressed={!archive && view === 'table'}
+            className={!archive && view === 'table' ? 'active' : ''}
+            onClick={() => {
+              setArchive(false);
+              chooseView('table');
+            }}
+          >
+            Таблица
+          </button>
+        )}
         <button
-          className={!archive && view === 'table' ? 'active' : ''}
-          onClick={() => {
-            setArchive(false);
-            chooseView('table');
-          }}
-        >
-          Таблица
-        </button>
-        <button
+          type="button"
+          aria-pressed={!archive && view === 'positions'}
           className={!archive && view === 'positions' ? 'active' : ''}
           onClick={() => {
             setArchive(false);
@@ -981,31 +1062,23 @@ export function Waves() {
         >
           Позиции
         </button>
-        <button className={archive ? 'active' : ''} onClick={() => setArchive(true)}>
+        <button
+          type="button"
+          aria-pressed={archive}
+          className={archive ? 'active' : ''}
+          onClick={() => setArchive(true)}
+        >
           Архив
         </button>
       </div>
       {!archive && view === 'board' && (
         <>
-          {auth.can('waves.write') && (
+          {canCreate && (
             <div className="inline-actions">
               <Button onClick={() => setCreating(true)}>Новая волна</Button>
             </div>
           )}
-          <WaveBoard refreshKey={revision} onOpen={openWave} />
-          {creating && (
-            <RecordForm
-              title="Новая волна"
-              endpoint="/waves"
-              fields={waveFields}
-              command
-              onClose={() => setCreating(false)}
-              onSuccess={() => {
-                setCreating(false);
-                setRevision((v) => v + 1);
-              }}
-            />
-          )}
+          <WaveBoard refreshKey={revision} onOpen={openWave} canCreate={canCreate} />
         </>
       )}
       {!archive && view === 'positions' && <WavePositions onOpenWave={openWave} />}
@@ -1015,7 +1088,7 @@ export function Waves() {
           refreshKey={revision}
           onOpen={setSelected}
           action={
-            !archive && auth.can('waves.write') ? (
+            !archive && canCreate ? (
               <Button onClick={() => setCreating(true)}>
                 <Plus size={16} /> Новая волна
               </Button>
@@ -1023,7 +1096,7 @@ export function Waves() {
           }
         />
       )}
-      {creating && (archive || view !== 'board') && (
+      {creating && (
         <RecordForm
           title="Новая волна"
           endpoint="/waves"

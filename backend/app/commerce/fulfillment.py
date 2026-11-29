@@ -521,8 +521,27 @@ def plural(count: int, one: str, few: str, many: str) -> str:
     return many
 
 
+def approval_view(value: dict, access) -> dict:
+    request_id = value["request_id"]
+    snapshot = value.get("snapshot") or {}
+    can_see_costs = access.allows(request_id, "finance.calculations.read")
+    can_see_funding = access.allows(request_id, "payments.confirm") or access.allows(request_id, "payments.write")
+    lines = [
+        {key: content for key, content in line.items()
+         if (key != "funding" or can_see_funding) and (key not in ("profile_id", "funding_ratio") or can_see_costs)}
+        for line in snapshot.get("lines", [])
+    ]
+    return {
+        **value, "snapshot": {**snapshot, "lines": lines},
+        "can_decide": value["status"] == "pending" and access.allows(request_id, "approvals.decide"),
+    }
+
+
 @router.get("/requests/{request_id}/approvals")
 def list_approvals(request_id: str, db: DB, user: Actor):
+    from .financial import RequestAccess
+
+    access = RequestAccess(db, user)
     check_request(db, user, request_id)
     rows = db.scalars(
         select(Approval).where(Approval.request_id == request_id).order_by(Approval.created_at.desc())
@@ -531,7 +550,7 @@ def list_approvals(request_id: str, db: DB, user: Actor):
     labels = approval_labels(db, list(rows))
     return {
         "items": [
-            {**serialize(row), **labels[row.id],
+            {**approval_view(serialize(row), access), **labels[row.id],
              "reviewer_name": people[row.reviewer_id].name if row.reviewer_id in people else None}
             for row in rows
         ]
@@ -540,6 +559,8 @@ def list_approvals(request_id: str, db: DB, user: Actor):
 
 @router.post("/requests/{request_id}/approvals")
 def submit_approval(request_id: str, data: ApprovalIn, db: DB, user: Actor):
+    from .financial import RequestAccess
+
     check_request(db, user, request_id, "approvals.submit")
 
     def operation():
@@ -607,6 +628,7 @@ def submit_approval(request_id: str, data: ApprovalIn, db: DB, user: Actor):
         f"submit-approval:{request_id}",
         data.model_dump(mode="json"),
         operation,
+        lambda value: approval_view(value, RequestAccess(db, user)),
     )
 
 
@@ -653,12 +675,20 @@ def approval_details(db, user, request_id: str, executions: list[Execution]) -> 
             days = (line or {}).get("delivery_days")
         quantity = execution.quantity - execution.cancelled_quantity
         figures = line_figures(line, quantity)
+        snapshot = document.snapshot if document else {}
+        issued_quantity = dec(execution.snapshot.get("quantity") or execution.quantity)
+        amount = dec(execution.snapshot["total"]) * quantity / issued_quantity if (
+            see_costs and issued_quantity and execution.snapshot.get("total") is not None
+        ) else None
         positions.append({
             "execution_id": execution.id,
             "description": (execution.snapshot or {}).get("description") or "Позиция",
             "quantity": format(quantity, "f").rstrip("0").rstrip(".") or "0", "unit": execution.unit,
             "supplier_name": supplier.name if supplier else None, "delivery_days": days,
             "profitability_percent": figures["profitability_percent"] if see_profit else None,
+            "terms": snapshot.get("terms"),
+            "amount": str(amount.quantize(Decimal("0.01"))) if amount is not None else None,
+            "currency": document.currency if document and amount is not None else None,
         })
         if calculation and line and line.get("quote_item_id"):
             used.setdefault(calculation.id, set()).add(line["quote_item_id"])
@@ -713,6 +743,8 @@ def approval_waves(approval_id: str, db: DB, user: Actor):
 
 @router.post("/approvals/{approval_id}/decision")
 def decide_approval(approval_id: str, data: DecisionIn, db: DB, user: Actor):
+    from .financial import RequestAccess
+
     initial = db.get(Approval, approval_id)
     if not initial:
         error("NOT_FOUND", "Согласование не найдено", 404)
@@ -851,6 +883,7 @@ def decide_approval(approval_id: str, data: DecisionIn, db: DB, user: Actor):
         f"approval-decision:{approval_id}",
         data.model_dump(mode="json"),
         operation,
+        lambda value: approval_view(value, RequestAccess(db, user)),
     )
 
 

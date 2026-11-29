@@ -30,6 +30,8 @@ function signIn(permissions: string[]) {
       csrf_token: 'test',
       permissions: {},
     },
+    phase: 'ready',
+    recheck: vi.fn(),
     loading: false,
     login: vi.fn(),
     logout: vi.fn(),

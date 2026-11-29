@@ -1,8 +1,11 @@
+import { ArrowUpRight } from 'lucide-react';
 import { useState } from 'react';
 import { Badge, Empty, ErrorBox, Loading } from '../components/ui';
 import { decimal, metric } from '../lib/format';
 import { useApi } from '../lib/hooks';
 import type { Entity } from '../lib/types';
+import { useMobileViewport } from '../lib/useMobileViewport';
+import { waveKindLabel } from '../lib/waves';
 import '../styles/waves.scss';
 
 type Summary = {
@@ -299,13 +302,64 @@ function WaveCard({
   );
 }
 
+function compareWaves(left: BoardWave, right: BoardWave, by: DateKey) {
+  return (
+    dateOf(left, by).localeCompare(dateOf(right, by)) ||
+    left.number.localeCompare(right.number, 'ru')
+  );
+}
+
+function MobileWaveList({
+  waves,
+  by,
+  onOpen,
+}: {
+  waves: BoardWave[];
+  by: DateKey;
+  onOpen: (id: string) => void;
+}) {
+  return (
+    <ul className="wave-list">
+      {[...waves]
+        .sort((left, right) => compareWaves(left, right, by))
+        .map((wave) => {
+          const day = dateOf(wave, by);
+          return (
+            <li key={wave.id}>
+              <button type="button" className="wave-list-entry" onClick={() => onOpen(wave.id)}>
+                <span className="wave-list-info">
+                  <strong>{wave.number}</strong>
+                  {wave.supplier_name && <span>{wave.supplier_name}</span>}
+                  <span>
+                    {DATES[by].title}: {dayName(day)} {day.slice(0, 4)}
+                  </span>
+                  <span className="wave-list-labels">
+                    <Badge
+                      value={waveKindLabel(wave)}
+                      tone={wave.kind === 'plan' ? 'gray' : 'purple'}
+                    />
+                    <Badge value={wave.status} />
+                  </span>
+                </span>
+                <ArrowUpRight size={18} aria-hidden="true" />
+              </button>
+            </li>
+          );
+        })}
+    </ul>
+  );
+}
+
 export function WaveBoard({
   refreshKey,
   onOpen,
+  canCreate = false,
 }: {
   refreshKey?: number;
   onOpen: (id: string) => void;
+  canCreate?: boolean;
 }) {
+  const mobile = useMobileViewport();
   const [lanes, setLanes] = useState<'both' | Lane>('both');
   const [by, setBy] = useState<DateKey>('arrival');
   const board = useApi<Board>(`/waves/board?ui_revision=${refreshKey || 0}`);
@@ -314,7 +368,77 @@ export function WaveBoard({
   const data = board.data;
   if (!data) return null;
   const shown = LANES.filter((lane) => lanes === 'both' || lane.kind === lanes);
-  const waves = data.items.filter((wave) => shown.some((lane) => lane.kind === wave.kind));
+  const waves = data.items.filter((wave) => lanes === 'both' || wave.kind === lanes);
+  return (
+    <section
+      className={mobile ? 'wave-mobile-panel' : 'wave-board'}
+      aria-label={mobile ? 'Список волн' : 'Доска волн'}
+    >
+      <div className="wave-board-toolbar">
+        <div className="wave-board-lanes" role="group" aria-label={mobile ? 'Вид волны' : 'Ленты'}>
+          {(
+            [
+              ['both', mobile ? 'Все' : 'Обе ленты'],
+              ['plan', mobile ? 'Плановые' : 'Плановые подробно'],
+              ['work', mobile ? 'Рабочие' : 'Рабочие подробно'],
+            ] as const
+          ).map(([value, title]) => (
+            <button
+              key={value}
+              type="button"
+              className={lanes === value ? 'active' : ''}
+              aria-pressed={lanes === value}
+              onClick={() => setLanes(value)}
+            >
+              {title}
+            </button>
+          ))}
+        </div>
+        <label>
+          {mobile ? 'Сортировать по' : 'Расставить по'}{' '}
+          <select value={by} onChange={(event) => setBy(event.target.value as DateKey)}>
+            {(Object.keys(DATES) as DateKey[]).map((key) => (
+              <option key={key} value={key}>
+                {DATES[key].option}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {!mobile && <p className="wave-board-basis">{data.basis}</p>}
+      {!waves.length ? (
+        <Empty
+          title={lanes === 'both' ? 'Действующих волн нет' : 'Волн этого вида нет'}
+          description={
+            lanes !== 'both'
+              ? 'Выберите другой вид волн.'
+              : canCreate
+                ? 'Создайте волну кнопкой «Новая волна».'
+                : ''
+          }
+        />
+      ) : mobile ? (
+        <MobileWaveList waves={waves} by={by} onOpen={onOpen} />
+      ) : (
+        <WaveTimeline board={data} waves={waves} shown={shown} by={by} onOpen={onOpen} />
+      )}
+    </section>
+  );
+}
+
+function WaveTimeline({
+  board,
+  waves,
+  shown,
+  by,
+  onOpen,
+}: {
+  board: Board;
+  waves: BoardWave[];
+  shown: typeof LANES;
+  by: DateKey;
+  onOpen: (id: string) => void;
+}) {
   const months = [...new Set(waves.map((wave) => monthOf(dateOf(wave, by))))].sort((a, b) => a - b);
   const columns: Column[] = [];
   months.forEach((month, index) => {
@@ -322,14 +446,11 @@ export function WaveBoard({
       columns.push({ type: 'gap', from: months[index - 1] + 1, to: month - 1 });
     columns.push({ type: 'month', index: month });
   });
-  const detailed = lanes !== 'both';
+  const detailed = shown.length === 1;
   const inMonth = (lane: Lane, month: number) =>
     waves
       .filter((wave) => wave.kind === lane && monthOf(dateOf(wave, by)) === month)
-      .sort(
-        (a, b) =>
-          dateOf(a, by).localeCompare(dateOf(b, by)) || a.number.localeCompare(b.number, 'ru'),
-      );
+      .sort((left, right) => compareWaves(left, right, by));
   // A busy month gets up to three cards side by side instead of a long column.
   const spans = new Map(
     months.map((month) => {
@@ -347,117 +468,76 @@ export function WaveBoard({
   ].join(' ');
   const now = monthOf(new Date().toISOString().slice(0, 10));
   return (
-    <section className="wave-board" aria-label="Доска волн">
-      <div className="wave-board-toolbar">
-        <div className="wave-board-lanes" role="group" aria-label="Ленты">
-          {(
-            [
-              ['both', 'Обе ленты'],
-              ['plan', 'Плановые подробно'],
-              ['work', 'Рабочие подробно'],
-            ] as const
-          ).map(([value, title]) => (
-            <button
-              key={value}
-              type="button"
-              className={lanes === value ? 'active' : ''}
-              aria-pressed={lanes === value}
-              onClick={() => setLanes(value)}
+    <div className="wave-board-scroll">
+      <div className="wave-board-grid" style={{ gridTemplateColumns: template }}>
+        <div className="wave-board-corner" />
+        {columns.map((column) =>
+          column.type === 'month' ? (
+            <div
+              key={`month-${column.index}`}
+              className={`wave-board-month ${column.index === now ? 'current' : ''}`}
             >
-              {title}
-            </button>
-          ))}
-        </div>
-        <label>
-          Расставить по{' '}
-          <select value={by} onChange={(event) => setBy(event.target.value as DateKey)}>
-            {(Object.keys(DATES) as DateKey[]).map((key) => (
-              <option key={key} value={key}>
-                {DATES[key].option}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <p className="wave-board-basis">{data.basis}</p>
-      {!waves.length ? (
-        <Empty
-          title="Действующих волн нет"
-          description="Создайте волну кнопкой «Новая волна»: она появится здесь в своём месяце."
-        />
-      ) : (
-        <div className="wave-board-scroll">
-          <div className="wave-board-grid" style={{ gridTemplateColumns: template }}>
-            <div className="wave-board-corner" />
-            {columns.map((column) =>
+              <strong>{monthName(column.index)}</strong>
+              <span>
+                {monthWeeks(column.index)}
+                {column.index === now && ' · сейчас'}
+              </span>
+            </div>
+          ) : (
+            <div
+              key={`gap-${column.from}`}
+              className="wave-board-gap"
+              title={gapName(column)}
+              aria-label={gapName(column)}
+            >
+              ···
+            </div>
+          ),
+        )}
+        {shown.map((lane) => {
+          const laneWaves = waves.filter((wave) => wave.kind === lane.kind);
+          const sales = laneWaves.every((wave) => wave.summary)
+            ? laneWaves.reduce((sum, wave) => sum + Number(wave.summary?.sales || 0), 0)
+            : null;
+          return [
+            <div key={`lane-${lane.kind}`} className={`wave-board-lane ${lane.kind}`}>
+              <strong>{lane.title}</strong>
+              <span>{laneWaves.length ? `Волн: ${laneWaves.length}` : 'Волн нет'}</span>
+              {board.amounts && sales !== null && laneWaves.length > 0 && (
+                <span>
+                  Продажи
+                  <b>{rubles(String(sales))}</b>
+                </span>
+              )}
+              <small>{lane.note}</small>
+            </div>,
+            ...columns.map((column) =>
               column.type === 'month' ? (
                 <div
-                  key={`month-${column.index}`}
-                  className={`wave-board-month ${column.index === now ? 'current' : ''}`}
+                  key={`${lane.kind}-${column.index}`}
+                  className={`wave-board-cell ${column.index === now ? 'current' : ''}`}
+                  style={{
+                    gridTemplateColumns: `repeat(${spans.get(column.index) || 1}, minmax(0, 1fr))`,
+                  }}
                 >
-                  <strong>{monthName(column.index)}</strong>
-                  <span>
-                    {monthWeeks(column.index)}
-                    {column.index === now && ' · сейчас'}
-                  </span>
+                  {inMonth(lane.kind, column.index).map((wave) => (
+                    <WaveCard
+                      key={wave.id}
+                      wave={wave}
+                      by={by}
+                      detailed={detailed}
+                      board={board}
+                      onOpen={onOpen}
+                    />
+                  ))}
                 </div>
               ) : (
-                <div
-                  key={`gap-${column.from}`}
-                  className="wave-board-gap"
-                  title={gapName(column)}
-                  aria-label={gapName(column)}
-                >
-                  ···
-                </div>
+                <div key={`${lane.kind}-gap-${column.from}`} className="wave-board-gap-cell" />
               ),
-            )}
-            {shown.map((lane) => {
-              const laneWaves = waves.filter((wave) => wave.kind === lane.kind);
-              const sales = laneWaves.every((wave) => wave.summary)
-                ? laneWaves.reduce((sum, wave) => sum + Number(wave.summary?.sales || 0), 0)
-                : null;
-              return [
-                <div key={`lane-${lane.kind}`} className={`wave-board-lane ${lane.kind}`}>
-                  <strong>{lane.title}</strong>
-                  <span>{laneWaves.length ? `Волн: ${laneWaves.length}` : 'Волн нет'}</span>
-                  {data.amounts && sales !== null && laneWaves.length > 0 && (
-                    <span>
-                      Продажи
-                      <b>{rubles(String(sales))}</b>
-                    </span>
-                  )}
-                  <small>{lane.note}</small>
-                </div>,
-                ...columns.map((column) =>
-                  column.type === 'month' ? (
-                    <div
-                      key={`${lane.kind}-${column.index}`}
-                      className={`wave-board-cell ${column.index === now ? 'current' : ''}`}
-                      style={{
-                        gridTemplateColumns: `repeat(${spans.get(column.index) || 1}, minmax(0, 1fr))`,
-                      }}
-                    >
-                      {inMonth(lane.kind, column.index).map((wave) => (
-                        <WaveCard
-                          key={wave.id}
-                          wave={wave}
-                          by={by}
-                          detailed={detailed}
-                          board={data}
-                          onOpen={onOpen}
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <div key={`${lane.kind}-gap-${column.from}`} className="wave-board-gap-cell" />
-                  ),
-                ),
-              ];
-            })}
-          </div>
-        </div>
-      )}
-    </section>
+            ),
+          ];
+        })}
+      </div>
+    </div>
   );
 }

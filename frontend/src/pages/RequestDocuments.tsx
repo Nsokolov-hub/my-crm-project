@@ -1,12 +1,12 @@
-import { Download, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { useAuth } from '../app/Auth';
 import { Collection } from '../components/Collection';
+import { DocumentFiles } from '../components/DocumentFiles';
 import { RecordForm } from '../components/Form';
 import { LineCommand } from '../components/LineCommand';
-import { Badge, Button, DataTable, DetailPairs, ErrorBox, Modal } from '../components/ui';
-import { download } from '../lib/api';
+import { Badge, Button, DataTable, DetailPairs, Modal } from '../components/ui';
 import { commerceColumns } from '../lib/calculations';
 import { date, decimal, nowLocal, today } from '../lib/format';
 import { useApi } from '../lib/hooks';
@@ -30,7 +30,6 @@ export function RequestDocuments({
   const [action, setAction] = useState<
     'proposal' | 'invoice' | 'accept' | 'sent' | 'cancel-invoice'
   >();
-  const [error, setError] = useState<unknown>();
   const [revision, setRevision] = useState(0);
   const executions = useApi<Page>(`/requests/${requestId}/executions`);
   function done() {
@@ -56,25 +55,8 @@ export function RequestDocuments({
       key: 'file',
       label: 'Файл',
       sortable: false,
-      render: (r: Entity) => (
-        <div className="inline-actions compact">
-          {['pdf', 'xlsx'].map((format) => (
-            <Button
-              key={format}
-              variant="ghost"
-              onClick={() =>
-                void download(
-                  `/documents/${r.id}/file?format=${format}`,
-                  `${String(r.file_name || r.number)}.${format}`,
-                ).catch(setError)
-              }
-            >
-              <Download size={14} />
-              {format.toUpperCase()}
-            </Button>
-          ))}
-        </div>
-      ),
+      render: (r: Entity) =>
+        auth.can('exports.download') && r.can_download !== false ? <DocumentFiles row={r} /> : '—',
     },
   ];
   const proposalFields: Field[] = [
@@ -131,8 +113,8 @@ export function RequestDocuments({
           </span>
         )}
       </div>
-      <ErrorBox error={error} />
       <Collection
+        cardsOnMobile
         title="Коммерческие предложения"
         endpoint={`/requests/${requestId}/proposals`}
         refreshKey={revision}
@@ -140,6 +122,7 @@ export function RequestDocuments({
         onSelect={setSelected}
       />
       <Collection
+        cardsOnMobile
         title="Счета"
         endpoint={`/requests/${requestId}/invoices`}
         refreshKey={revision}
@@ -192,7 +175,11 @@ export function RequestDocuments({
             >
               Создать приход в календаре
             </Link>
+            {auth.can('exports.download') && selected.can_download !== false && (
+              <DocumentFiles row={selected} />
+            )}
             <DataTable<Entity>
+              cardsOnMobile
               rows={lines}
               columns={[
                 { key: 'name', label: 'Позиция' },

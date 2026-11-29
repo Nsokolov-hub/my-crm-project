@@ -23,7 +23,7 @@ from app.core.security import (
     require_permission,
     task_predicate,
 )
-from app.core.service import audit, check_version, idem, lock, prefetch, serialize
+from app.core.service import audit, check_version, idem, lock, prefetch, replayable, serialize
 from app.core.service import page as paginate
 from app.crm.catalogue import require_currency, require_group, require_nomenclature, require_packing
 from app.crm.codes import next_request_number
@@ -46,7 +46,15 @@ from app.crm.models import (
     Seller,
     Task,
 )
-from app.crm.schemas import ItemInput, ItemPatch, RequestInput, RequestPatch, ShareInput, StartItemsInput
+from app.crm.schemas import (
+    ItemInput,
+    ItemPatch,
+    RequestCommentInput,
+    RequestInput,
+    RequestPatch,
+    ShareInput,
+    StartItemsInput,
+)
 
 router = APIRouter(tags=['CRM'])
 
@@ -148,7 +156,7 @@ def local_day_start(day: date) -> datetime:
 def requests(q: str = '', stage: str | None = None, client_id: str | None = None, client_ids: str = '',
              owner_id: str | None = None,
              proposal_from: date | None = None, proposal_to: date | None = None, with_proposal: bool = False,
-             page: int = 1, page_size: int = 25, sort: str = 'created_at', direction: str = 'desc',
+             page: int = 1, page_size: int = 25, sort: str = 'created_at', direction: str = 'desc', summary: bool = False,
              user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
     """Requests visible to the user.
 
@@ -158,8 +166,9 @@ def requests(q: str = '', stage: str | None = None, client_id: str | None = None
     """
     require_permission(db, user, 'requests.read')
     latest = last_proposals()
-    stmt = (select(Request).outerjoin(latest, latest.c.request_id == Request.id)
-            .where(request_predicate(db, user), Request.archived.is_(False)))
+    stmt = select(Request).where(request_predicate(db, user), Request.archived.is_(False))
+    if not summary or with_proposal or proposal_from or proposal_to or sort == 'last_proposal_at':
+        stmt = stmt.outerjoin(latest, latest.c.request_id == Request.id)
     if q:
         stmt = stmt.where(or_(Request.title.ilike(f'%{q}%'), Request.number.ilike(f'%{q}%')))
     if client_id:
@@ -191,10 +200,21 @@ def requests(q: str = '', stage: str | None = None, client_id: str | None = None
     result = paginate(db, stmt.order_by(order, Request.id), page, page_size)
     clients = prefetch(db, Counterparty, (item['client_id'] for item in result['items']))
     owners = prefetch(db, User, (item['owner_id'] for item in result['items']))
+    if summary:
+        fields = ('id', 'number', 'title', 'commercial_stage', 'due_at')
+        result['items'] = [
+            {
+                **{key: item[key] for key in fields},
+                'client_name': clients[item['client_id']].name,
+                'owner_name': owners[item['owner_id']].name,
+            }
+            for item in result['items']
+        ]
+        return result
     counts = supplier_counts(db, [item['id'] for item in result['items']])
     proposals = dict(db.execute(select(latest.c.request_id, latest.c.last_proposal_at).where(
         latest.c.request_id.in_([item['id'] for item in result['items']]))).tuples().all()) if result['items'] else {}
-    extra = list_extras(db, result['items'])
+    extra = list_extras(db, user, result['items'])
     for item in result['items']:
         item['client_name'] = clients[item['client_id']].name
         item['client_tax_id'] = clients[item['client_id']].tax_id
@@ -206,7 +226,7 @@ def requests(q: str = '', stage: str | None = None, client_id: str | None = None
     return result
 
 
-def list_extras(db: Session, items: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+def list_extras(db: Session, user: User, items: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Columns an employee may add to the requests list (business remark of 3 November 2026): the contact,
     the supply wave, the number of positions and the total of the latest proposal."""
     from app.commerce.models import CommercialDocument, Wave
@@ -219,8 +239,11 @@ def list_extras(db: Session, items: list[dict[str, Any]]) -> dict[str, dict[str,
     positions = dict(db.execute(select(RequestItem.request_id, sa.func.count(RequestItem.id)).where(
         RequestItem.request_id.in_(ids), RequestItem.archived.is_(False)).group_by(RequestItem.request_id)).tuples().all())
     totals: dict[str, CommercialDocument] = {}
+    financially_visible = select(Request.id).where(
+        Request.id.in_(ids), request_predicate(db, user, 'finance.calculations.read')
+    )
     for document in db.scalars(select(CommercialDocument).where(
-            CommercialDocument.request_id.in_(ids), CommercialDocument.kind == 'proposal',
+            CommercialDocument.request_id.in_(financially_visible), CommercialDocument.kind == 'proposal',
             CommercialDocument.status != 'cancelled').order_by(CommercialDocument.created_at, CommercialDocument.id)):
         totals[document.request_id] = document
     result = {}
@@ -320,59 +343,66 @@ def request_detail(entity_id: str, user: User = Depends(current_user), db: Sessi
 
 
 @router.patch('/requests/{entity_id}')
-def edit_request(entity_id: str, body: RequestPatch, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+def edit_request(entity_id: str, body: RequestPatch, idempotency_key: str | None = Header(default=None),
+                 user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
     check_request(db, user, entity_id, 'requests.write')
-    row = lock(db, Request, entity_id)
-    check_version(row, body.version)
-    before = serialize(row)
-    # A selected refusal reason is the customer's decision to close this
-    # request. An explicit reopening clears the previous reason instead.
-    if body.loss_reason and body.loss_reason.strip():
-        if row.commercial_stage == 'closed_lost' and 'commercial_stage' in body.model_fields_set and body.commercial_stage != 'closed_lost':
-            body.loss_reason = None
-        else:
-            body.commercial_stage = 'closed_lost'
-    if 'owner_id' in body.model_fields_set and body.owner_id != row.owner_id:
-        require_permission(db, user, 'requests.assign')
-        active_user(db, body.owner_id)
-        if not body.reason:
-            raise DomainError('REASON_REQUIRED', 'Укажите причину переназначения', 422, 'reason')
-    if 'seller_id' in body.model_fields_set and body.seller_id != row.seller_id:
-        from app.commerce.models import CommercialDocument
-        if body.seller_id and not db.get(Seller, body.seller_id):
-            raise DomainError('SELLER_INVALID', 'Организация продавца не найдена', 422, 'seller_id')
-        if db.scalar(select(CommercialDocument.id).where(CommercialDocument.request_id == row.id).limit(1)):
-            raise DomainError('SELLER_LOCKED', 'У заявки уже выпущены документы. Для другой организации создайте отдельную заявку.', 409, 'seller_id')
-    if 'commercial_stage' in body.model_fields_set and body.commercial_stage != row.commercial_stage:
-        allowed = ['new', 'clarification', 'collecting_quotes', 'quote_given', 'calculation',
-                   'proposal_sent', 'composition_agreed', 'awaiting_payment', 'closed_lost']
-        if body.commercial_stage not in allowed:
-            raise DomainError('STAGE_ACTION_REQUIRED', 'Этот этап меняется при выполнении связанной бизнес-операции', 422, 'commercial_stage')
-        if body.commercial_stage == 'closed_lost':
-            if not body.loss_reason:
-                raise DomainError('LOSS_REASON_REQUIRED', 'Укажите причину закрытия без продажи', 422, 'loss_reason')
-            
-            setting = db.scalar(select(AppSetting).where(AppSetting.key == 'loss_reasons', AppSetting.status == 'published'))
-            if not setting:
-                raise DomainError('SETUP_REQUIRED', 'Справочник причин отказа не настроен. Заполните его в настройках организации.', 409)
-            if body.loss_reason not in setting.value.get('reasons', []):
-                raise DomainError('LOSS_REASON_INVALID', 'Выберите причину из справочника', 422, 'loss_reason')
 
-            from app.commerce.models import Execution
-            if db.scalar(select(Execution.id).where(Execution.request_id == row.id,
-                                                  Execution.quantity > Execution.cancelled_quantity).limit(1)):
-                raise DomainError('ACCEPTED_COMPOSITION_EXISTS', 'Сначала оформите согласованную отмену принятого состава', 409)
-            row.closed_at = utcnow()
-        elif row.closed_at:
+    def operation() -> dict[str, Any]:
+        row = lock(db, Request, entity_id)
+        check_request(db, user, entity_id, 'requests.write')
+        check_version(row, body.version)
+        before = serialize(row)
+        # A selected refusal reason is the customer's decision to close this
+        # request. An explicit reopening clears the previous reason instead.
+        if body.loss_reason and body.loss_reason.strip():
+            if row.commercial_stage == 'closed_lost' and 'commercial_stage' in body.model_fields_set and body.commercial_stage != 'closed_lost':
+                body.loss_reason = None
+            else:
+                body.commercial_stage = 'closed_lost'
+        if 'owner_id' in body.model_fields_set and body.owner_id != row.owner_id:
+            require_permission(db, user, 'requests.assign')
+            active_user(db, body.owner_id)
             if not body.reason:
-                raise DomainError('REOPEN_REASON_REQUIRED', 'Укажите причину повторного открытия', 422, 'reason')
-            row.closed_at = None
-            row.loss_reason = None
-    for k, v in body.model_dump(exclude_unset=True, exclude={'version', 'reason'}).items():
-        setattr(row, k, v)
-    row.version += 1
-    audit(db, user, 'request', row.id, 'updated', before, serialize(row), body.reason)
-    return serialize(row)
+                raise DomainError('REASON_REQUIRED', 'Укажите причину переназначения', 422, 'reason')
+        if 'seller_id' in body.model_fields_set and body.seller_id != row.seller_id:
+            from app.commerce.models import CommercialDocument
+            if body.seller_id and not db.get(Seller, body.seller_id):
+                raise DomainError('SELLER_INVALID', 'Организация продавца не найдена', 422, 'seller_id')
+            if db.scalar(select(CommercialDocument.id).where(CommercialDocument.request_id == row.id).limit(1)):
+                raise DomainError('SELLER_LOCKED', 'У заявки уже выпущены документы. Для другой организации создайте отдельную заявку.', 409, 'seller_id')
+        if 'commercial_stage' in body.model_fields_set and body.commercial_stage != row.commercial_stage:
+            allowed = ['new', 'clarification', 'collecting_quotes', 'quote_given', 'calculation',
+                       'proposal_sent', 'composition_agreed', 'awaiting_payment', 'closed_lost']
+            if body.commercial_stage not in allowed:
+                raise DomainError('STAGE_ACTION_REQUIRED', 'Этот этап меняется при выполнении связанной бизнес-операции', 422, 'commercial_stage')
+            if body.commercial_stage == 'closed_lost':
+                if not body.loss_reason:
+                    raise DomainError('LOSS_REASON_REQUIRED', 'Укажите причину закрытия без продажи', 422, 'loss_reason')
+
+                setting = db.scalar(select(AppSetting).where(AppSetting.key == 'loss_reasons', AppSetting.status == 'published'))
+                if not setting:
+                    raise DomainError('SETUP_REQUIRED', 'Справочник причин отказа не настроен. Заполните его в настройках организации.', 409)
+                if body.loss_reason not in setting.value.get('reasons', []):
+                    raise DomainError('LOSS_REASON_INVALID', 'Выберите причину из справочника', 422, 'loss_reason')
+
+                from app.commerce.models import Execution
+                if db.scalar(select(Execution.id).where(Execution.request_id == row.id,
+                                                      Execution.quantity > Execution.cancelled_quantity).limit(1)):
+                    raise DomainError('ACCEPTED_COMPOSITION_EXISTS', 'Сначала оформите согласованную отмену принятого состава', 409)
+                row.closed_at = utcnow()
+            elif row.closed_at:
+                if not body.reason:
+                    raise DomainError('REOPEN_REASON_REQUIRED', 'Укажите причину повторного открытия', 422, 'reason')
+                row.closed_at = None
+                row.loss_reason = None
+        for k, v in body.model_dump(exclude_unset=True, exclude={'version', 'reason'}).items():
+            setattr(row, k, v)
+        row.version += 1
+        audit(db, user, 'request', row.id, 'updated', before, serialize(row), body.reason)
+        return serialize(row)
+
+    return replayable(db, user, idempotency_key, f'requests.edit:{entity_id}',
+                      body.model_dump(mode='json', exclude_unset=True), operation)
 
 
 @router.put('/requests/{entity_id}/members')
@@ -499,3 +529,15 @@ def history(entity_id: str, page: int = 1, page_size: int = 50, user: User = Dep
             row.pop('before', None)
             row.pop('after', None)
     return result
+
+
+@router.post('/requests/{entity_id}/history/comments', status_code=201)
+def add_history_comment(entity_id: str, body: RequestCommentInput, idempotency_key: str | None = Header(default=None),
+                        user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+    check_request(db, user, entity_id, 'requests.write')
+
+    def operation() -> dict[str, Any]:
+        audit(db, user, 'request', entity_id, 'commented', reason=body.comment)
+        return {'request_id': entity_id}
+
+    return idem(db, user, idempotency_key, f'requests.comment:{entity_id}', body.model_dump(), operation)

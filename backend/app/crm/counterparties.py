@@ -18,7 +18,7 @@ from app.core.security import (
     has_request_permission,
     require_permission,
 )
-from app.core.service import advisory, audit, check_version, idem, lock, serialize
+from app.core.service import advisory, audit, check_version, idem, lock, replayable, serialize
 from app.core.service import page as paginate
 from app.crm.common import active_user, save
 from app.crm.models import (
@@ -123,15 +123,20 @@ def counterparty_owners(user: User = Depends(current_user), db: Session = Depend
 
 
 @router.post('/counterparties', status_code=201)
-def create_client(body: ClientInput, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+def create_client(body: ClientInput, idempotency_key: str | None = Header(default=None),
+                  user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
     require_permission(db, user, 'clients.write')
     data = body.model_dump()
     data['owner_id'] = body.owner_id or user.id
     if data['owner_id'] != user.id:
         require_permission(db, user, 'requests.assign')
-    active_user(db, data['owner_id'])
-    result = save(db, user, Counterparty(**data), 'counterparty')
-    return counterparty_view(db, db.get(Counterparty, result['id']), user)
+
+    def operation() -> dict[str, Any]:
+        active_user(db, data['owner_id'])
+        result = save(db, user, Counterparty(**data), 'counterparty')
+        return counterparty_view(db, db.get(Counterparty, result['id']), user)
+
+    return replayable(db, user, idempotency_key, 'counterparties.create', body.model_dump(mode='json'), operation)
 
 
 @router.get('/counterparties/{entity_id}')
@@ -179,24 +184,31 @@ def promote_client(entity_id: str, body: PromoteClientInput, user: User = Depend
 
 
 @router.patch('/counterparties/{entity_id}')
-def edit_client(entity_id: str, body: ClientPatch, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+def edit_client(entity_id: str, body: ClientPatch, idempotency_key: str | None = Header(default=None),
+                user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
     check_client(db, user, entity_id, 'clients.write')
-    row = lock(db, Counterparty, entity_id)
-    check_version(row, body.version)
-    before = serialize(row)
-    if 'owner_id' in body.model_fields_set and body.owner_id != row.owner_id:
-        require_permission(db, user, 'requests.assign')
-        active_user(db, body.owner_id)
-        if not body.reason:
-            raise DomainError('REASON_REQUIRED', 'Укажите причину переназначения', 422, 'reason')
-    if row.client_base == 'cold' and body.kind in ('supplier', 'both'):
-        raise DomainError('WORKING_CLIENT_REQUIRED', 'Сначала переведите контрагента в рабочую базу', 422, 'kind')
 
-    for k, v in body.model_dump(exclude_unset=True, exclude={'version', 'reason'}).items():
-        setattr(row, k, v)
-    row.version += 1
-    audit(db, user, 'counterparty', row.id, 'updated', before, serialize(row), body.reason)
-    return counterparty_view(db, row, user)
+    def operation() -> dict[str, Any]:
+        row = lock(db, Counterparty, entity_id)
+        check_client(db, user, entity_id, 'clients.write')
+        check_version(row, body.version)
+        before = serialize(row)
+        if 'owner_id' in body.model_fields_set and body.owner_id != row.owner_id:
+            require_permission(db, user, 'requests.assign')
+            active_user(db, body.owner_id)
+            if not body.reason:
+                raise DomainError('REASON_REQUIRED', 'Укажите причину переназначения', 422, 'reason')
+        if row.client_base == 'cold' and body.kind in ('supplier', 'both'):
+            raise DomainError('WORKING_CLIENT_REQUIRED', 'Сначала переведите контрагента в рабочую базу', 422, 'kind')
+
+        for k, v in body.model_dump(exclude_unset=True, exclude={'version', 'reason'}).items():
+            setattr(row, k, v)
+        row.version += 1
+        audit(db, user, 'counterparty', row.id, 'updated', before, serialize(row), body.reason)
+        return counterparty_view(db, row, user)
+
+    return replayable(db, user, idempotency_key, f'counterparties.edit:{entity_id}',
+                      body.model_dump(mode='json', exclude_unset=True), operation)
 
 
 def requests_in_work(db: Session, counterparty_id: str) -> list[Request]:
@@ -450,11 +462,16 @@ def contacts(entity_id: str, q: str = '', user: User = Depends(current_user), db
 
 
 @router.post('/counterparties/{entity_id}/contacts', status_code=201)
-def create_contact(entity_id: str, body: ContactInput, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+def create_contact(entity_id: str, body: ContactInput, idempotency_key: str | None = Header(default=None),
+                   user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
     client = check_client(db, user, entity_id, 'clients.write')
-    if client.client_base != 'working' or client.archived:
-        raise DomainError('WORKING_CLIENT_REQUIRED', 'Выберите действующего контрагента рабочей базы', 422)
-    return save(db, user, Contact(client_id=entity_id, **body.model_dump()), 'contact')
+
+    def operation() -> dict[str, Any]:
+        if client.client_base != 'working' or client.archived:
+            raise DomainError('WORKING_CLIENT_REQUIRED', 'Выберите действующего контрагента рабочей базы', 422)
+        return save(db, user, Contact(client_id=entity_id, **body.model_dump()), 'contact')
+
+    return replayable(db, user, idempotency_key, f'contacts.create:{entity_id}', body.model_dump(mode='json'), operation)
 
 
 @router.get('/contacts')
@@ -472,8 +489,9 @@ def contact_registry(q: str = '', page: int = 1, page_size: int = 25, user: User
 
 
 @router.post('/contacts', status_code=201)
-def create_registry_contact(body: ContactCreateInput, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
-    return create_contact(body.client_id, ContactInput(**body.model_dump(exclude={'client_id'})), user, db)
+def create_registry_contact(body: ContactCreateInput, idempotency_key: str | None = Header(default=None),
+                            user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
+    return create_contact(body.client_id, ContactInput(**body.model_dump(exclude={'client_id'})), idempotency_key, user, db)
 
 
 @router.get('/contacts/{entity_id}')
@@ -486,16 +504,26 @@ def contact_detail(entity_id: str, user: User = Depends(current_user), db: Sessi
 
 
 @router.patch('/contacts/{entity_id}')
-def edit_contact(entity_id: str, body: ContactPatch, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
-    row = lock(db, Contact, entity_id)
+def edit_contact(entity_id: str, body: ContactPatch, idempotency_key: str | None = Header(default=None),
+                 user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+    row = db.get(Contact, entity_id)
+    if row is None:
+        raise DomainError('NOT_FOUND', 'Контакт не найден', 404)
     check_client(db, user, row.client_id, 'clients.write')
-    check_version(row, body.version)
-    before = serialize(row)
-    for k, v in body.model_dump(exclude_unset=True, exclude={'version', 'reason'}).items():
-        setattr(row, k, v)
-    row.version += 1
-    audit(db, user, 'contact', row.id, 'updated', before, serialize(row), body.reason)
-    return serialize(row)
+
+    def operation() -> dict[str, Any]:
+        row = lock(db, Contact, entity_id)
+        check_client(db, user, row.client_id, 'clients.write')
+        check_version(row, body.version)
+        before = serialize(row)
+        for k, v in body.model_dump(exclude_unset=True, exclude={'version', 'reason'}).items():
+            setattr(row, k, v)
+        row.version += 1
+        audit(db, user, 'contact', row.id, 'updated', before, serialize(row), body.reason)
+        return serialize(row)
+
+    return replayable(db, user, idempotency_key, f'contacts.edit:{entity_id}',
+                      body.model_dump(mode='json', exclude_unset=True), operation)
 
 
 @router.get('/sellers')

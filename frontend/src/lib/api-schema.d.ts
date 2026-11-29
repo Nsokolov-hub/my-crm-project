@@ -902,6 +902,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tasks/{entity_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Task Detail */
+        get: operations["task_detail_api_v1_tasks__entity_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit Task */
+        patch: operations["edit_task_api_v1_tasks__entity_id__patch"];
+        trace?: never;
+    };
     "/api/v1/tasks/bulk-calls": {
         parameters: {
             query?: never;
@@ -917,23 +935,6 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/api/v1/tasks/{entity_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Edit Task */
-        patch: operations["edit_task_api_v1_tasks__entity_id__patch"];
         trace?: never;
     };
     "/api/v1/calls": {
@@ -1111,6 +1112,23 @@ export interface paths {
         get: operations["history_api_v1_requests__entity_id__history_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/requests/{entity_id}/history/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add History Comment */
+        post: operations["add_history_comment_api_v1_requests__entity_id__history_comments_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2784,7 +2802,7 @@ export interface paths {
         put?: never;
         /**
          * Read All Notifications
-         * @description Marks every unread notice of the user (of one category, if given) as read.
+         * @description Marks every visible unread notice of the user (of one category, if given) as read.
          */
         post: operations["read_all_notifications_api_v1_notifications_read_all_post"];
         delete?: never;
@@ -2865,6 +2883,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files/{entity_id}/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Play Voice */
+        get: operations["play_voice_api_v1_files__entity_id__audio_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/files/{entity_id}/download": {
         parameters: {
             query?: never;
@@ -2876,6 +2911,108 @@ export interface paths {
         get: operations["download_file_api_v1_files__entity_id__download_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat-calls/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Active Call */
+        get: operations["active_call_api_v1_chat_calls_active_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chats/{chat_id}/calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Call */
+        post: operations["start_call_api_v1_chats__chat_id__calls_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat-calls/{call_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept Call */
+        post: operations["accept_call_api_v1_chat_calls__call_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat-calls/{call_id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End Call */
+        post: operations["end_call_api_v1_chat_calls__call_id__end_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat-calls/{call_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Call */
+        get: operations["read_call_api_v1_chat_calls__call_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat-calls/{call_id}/signals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Signal */
+        post: operations["send_signal_api_v1_chat_calls__call_id__signals_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4308,6 +4445,43 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** CallActive */
+        CallActive: {
+            /** Enabled */
+            enabled: boolean;
+            call: components["schemas"]["CallView"] | null;
+            /** Ice Servers */
+            ice_servers: components["schemas"]["IceServer"][];
+        };
+        /** CallDetail */
+        CallDetail: {
+            call: components["schemas"]["CallView"];
+            /** Signals */
+            signals: components["schemas"]["SignalView"][];
+            /** Ice Servers */
+            ice_servers: components["schemas"]["IceServer"][];
+        };
+        /** CallDevice */
+        CallDevice: {
+            /**
+             * Device Id
+             * Format: uuid4
+             */
+            device_id: string;
+        };
+        /** CallEnd */
+        CallEnd: {
+            /**
+             * Device Id
+             * Format: uuid4
+             */
+            device_id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "declined" | "cancelled" | "ended" | "failed";
+        };
         /** CallInput */
         CallInput: {
             /** Client Id */
@@ -4339,6 +4513,57 @@ export interface components {
             cancelled?: boolean;
             /** Reason */
             reason: string;
+        };
+        /** CallSignal */
+        CallSignal: {
+            /**
+             * Device Id
+             * Format: uuid4
+             */
+            device_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "offer" | "answer" | "ice";
+            /** Data */
+            data: components["schemas"]["Description"] | components["schemas"]["Candidate"];
+            /**
+             * Key
+             * Format: uuid4
+             */
+            key: string;
+        };
+        /** CallView */
+        CallView: {
+            /** Id */
+            id: string;
+            /** Chat Id */
+            chat_id: string;
+            /** Caller Id */
+            caller_id: string;
+            /** Callee Id */
+            callee_id: string;
+            /** Peer Name */
+            peer_name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ringing" | "accepted" | "ended" | "declined" | "cancelled" | "missed" | "failed";
+            /** Can Control */
+            can_control: boolean;
+        };
+        /** Candidate */
+        Candidate: {
+            /** Candidate */
+            candidate: string;
+            /** Sdpmid */
+            sdpMid?: string | null;
+            /** Sdpmlineindex */
+            sdpMLineIndex?: 0 | null;
+            /** Usernamefragment */
+            usernameFragment?: string | null;
         };
         /** ChatInput */
         ChatInput: {
@@ -4640,6 +4865,16 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** Description */
+        Description: {
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "offer" | "answer";
+            /** Sdp */
+            sdp: string;
+        };
         /** DocumentRef */
         DocumentRef: {
             /**
@@ -4889,6 +5124,15 @@ export interface components {
             scope: string;
             /** Allow */
             allow: boolean;
+        };
+        /** IceServer */
+        IceServer: {
+            /** Urls */
+            urls: string[];
+            /** Username */
+            username: string;
+            /** Credential */
+            credential: string;
         };
         /** Input */
         Input: Record<string, never>;
@@ -5843,6 +6087,11 @@ export interface components {
             /** Row Numbers */
             row_numbers: number[];
         };
+        /** RequestCommentInput */
+        RequestCommentInput: {
+            /** Comment */
+            comment: string;
+        };
         /** RequestInput */
         RequestInput: {
             /** Title */
@@ -6137,6 +6386,23 @@ export interface components {
             member_ids: string[];
             /** Reason */
             reason: string;
+        };
+        /** SignalAck */
+        SignalAck: {
+            /** Seq */
+            seq: number;
+        };
+        /** SignalView */
+        SignalView: {
+            /** Seq */
+            seq: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "offer" | "answer" | "ice";
+            /** Data */
+            data: components["schemas"]["Description"] | components["schemas"]["Candidate"];
         };
         /** SiteAttachment */
         SiteAttachment: {
@@ -9537,7 +9803,9 @@ export interface operations {
     create_client_api_v1_counterparties_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -9693,7 +9961,9 @@ export interface operations {
     edit_client_api_v1_counterparties__entity_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
             path: {
                 entity_id: string;
             };
@@ -10245,7 +10515,9 @@ export interface operations {
     create_contact_api_v1_counterparties__entity_id__contacts_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
             path: {
                 entity_id: string;
             };
@@ -10353,7 +10625,9 @@ export interface operations {
     create_registry_contact_api_v1_contacts_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -10455,7 +10729,9 @@ export interface operations {
     edit_contact_api_v1_contacts__entity_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
             path: {
                 entity_id: string;
             };
@@ -10785,7 +11061,9 @@ export interface operations {
     create_task_api_v1_tasks_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -10797,6 +11075,116 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    task_detail_api_v1_tasks__entity_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    edit_task_api_v1_tasks__entity_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10853,62 +11241,6 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Сеанс отсутствует или отозван */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Недостаточно прав */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Конфликт версии или повторяемости */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Ошибка предметной валидации */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    edit_task_api_v1_tasks__entity_id__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                entity_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TaskPatch"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11061,7 +11393,9 @@ export interface operations {
     edit_call_api_v1_calls__entity_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
             path: {
                 entity_id: string;
             };
@@ -11129,6 +11463,7 @@ export interface operations {
                 page_size?: number;
                 sort?: string;
                 direction?: string;
+                summary?: boolean;
             };
             header?: never;
             path?: never;
@@ -11288,7 +11623,9 @@ export interface operations {
     edit_request_api_v1_requests__entity_id__patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
             path: {
                 entity_id: string;
             };
@@ -11689,6 +12026,64 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    add_history_comment_api_v1_requests__entity_id__history_comments_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestCommentInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14872,6 +15267,7 @@ export interface operations {
         parameters: {
             query?: {
                 format?: string;
+                inline?: boolean;
             };
             header?: never;
             path: {
@@ -16670,6 +17066,9 @@ export interface operations {
                 kind?: string | null;
                 page?: number;
                 page_size?: number;
+                q?: string;
+                sort?: string;
+                direction?: string;
             };
             header?: never;
             path?: never;
@@ -16722,6 +17121,7 @@ export interface operations {
                 page?: number;
                 page_size?: number;
                 status?: string | null;
+                confirmable?: boolean;
             };
             header?: never;
             path?: never;
@@ -16773,6 +17173,9 @@ export interface operations {
             query?: {
                 page?: number;
                 page_size?: number;
+                q?: string;
+                sort?: string;
+                direction?: string;
             };
             header?: never;
             path?: never;
@@ -17477,7 +17880,9 @@ export interface operations {
     read_all_notifications_api_v1_notifications_read_all_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -17531,7 +17936,9 @@ export interface operations {
     read_notification_api_v1_notifications__entity_id__read_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
             path: {
                 entity_id: string;
             };
@@ -17794,6 +18201,78 @@ export interface operations {
             };
         };
     };
+    play_voice_api_v1_files__entity_id__audio_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Range?: string | null;
+            };
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/mp4": string;
+                    "audio/ogg": string;
+                    "audio/webm": string;
+                };
+            };
+            /** @description Часть записи */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/mp4": string;
+                    "audio/ogg": string;
+                    "audio/webm": string;
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Некорректный диапазон */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     download_file_api_v1_files__entity_id__download_get: {
         parameters: {
             query?: never;
@@ -17812,6 +18291,327 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    active_call_api_v1_chat_calls_active_get: {
+        parameters: {
+            query: {
+                device_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallActive"];
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    start_call_api_v1_chats__chat_id__calls_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                chat_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CallDevice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallView"];
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    accept_call_api_v1_chat_calls__call_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                call_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CallDevice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallView"];
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    end_call_api_v1_chat_calls__call_id__end_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                call_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CallEnd"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallView"];
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    read_call_api_v1_chat_calls__call_id__get: {
+        parameters: {
+            query: {
+                device_id: string;
+                after?: number;
+            };
+            header?: never;
+            path: {
+                call_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallDetail"];
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    send_signal_api_v1_chat_calls__call_id__signals_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                call_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CallSignal"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignalAck"];
                 };
             };
             /** @description Сеанс отсутствует или отозван */
@@ -18372,6 +19172,13 @@ export interface operations {
         parameters: {
             query?: {
                 status?: string | null;
+                request_id?: string | null;
+                summary?: boolean;
+                page?: number;
+                page_size?: number;
+                q?: string;
+                sort?: string;
+                direction?: string;
             };
             header?: never;
             path?: never;

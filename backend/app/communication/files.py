@@ -9,6 +9,7 @@ import zipfile
 from pathlib import Path
 from uuid import uuid4
 
+from app.communication.voice import VOICE_TYPES, valid_voice
 from app.core.config import settings
 from app.core.errors import DomainError
 
@@ -46,17 +47,32 @@ def safe_archive(content: bytes) -> bool:
         return False
 
 
-def validate_upload(name: str, claimed_type: str | None, content: bytes) -> tuple[str, str]:
-    name = re.sub(r'[\x00-\x1f\x7f]', '', name.replace('\\', '/').split('/')[-1]).strip()[:250]
+def upload_name(name: str) -> str:
+    return re.sub(r'[\x00-\x1f\x7f]', '', name.replace('\\', '/').split('/')[-1]).strip()[:250]
+
+
+def validate_upload(
+    name: str, claimed_type: str | None, content: bytes, *, allow_voice: bool = False
+) -> tuple[str, str]:
+    name = upload_name(name)
     extension = Path(name).suffix.lower()
-    if not name or extension not in TYPES:
+    if extension in ('.heic', '.heif') or (claimed_type or '').lower().split(';')[0] in (
+            'image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence'):
+        raise DomainError('FILE_HEIC_UNSUPPORTED', 'Формат HEIC/HEIF не поддерживается. Выберите снимок в JPEG или PNG.', 422, 'file')
+    voice_type = VOICE_TYPES.get(extension)
+    if voice_type and not allow_voice:
+        raise DomainError('VOICE_CHAT_ONLY', 'Голосовые сообщения доступны только в обсуждениях', 422, 'file')
+    if not name or (extension not in TYPES and not voice_type):
         raise DomainError('FILE_TYPE_INVALID', 'Допустимы PDF, PNG, JPEG, GIF, TXT, CSV, XLSX, DOCX и ZIP', 422, 'file')
-    expected = TYPES[extension]
-    if claimed_type and claimed_type.split(';')[0].lower() not in (expected, 'application/octet-stream',
-                                                                    *ALIASES.get(extension, ())):
+    expected = voice_type or TYPES[extension]
+    if claimed_type and claimed_type.split(';')[0].strip().lower() not in (
+        expected, 'application/octet-stream', *ALIASES.get(extension, ())
+    ):
         raise DomainError('FILE_TYPE_MISMATCH', 'Тип файла не соответствует расширению', 422, 'file')
     valid = False
-    if extension == '.pdf':
+    if voice_type:
+        valid = valid_voice(content, voice_type)
+    elif extension == '.pdf':
         valid = content.startswith(b'%PDF-') and b'%%EOF' in content[-4096:]
     elif extension == '.png':
         valid = content.startswith(b'\x89PNG\r\n\x1a\n')

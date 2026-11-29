@@ -1,8 +1,17 @@
-import { lazy } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { lazy, useEffect } from 'react';
+import {
+  createBrowserRouter,
+  Navigate,
+  Route,
+  RouterProvider,
+  Routes,
+  useBlocker,
+} from 'react-router-dom';
 import { AuthProvider, useAuth } from './Auth';
 import { Layout } from './Layout';
-import { Loading } from '../components/ui';
+import { startReleaseUpdates } from '../lib/releaseReload';
+import { confirmNavigation, getWork } from '../pwa/work';
+import { ReleaseStatus, RouteUnavailable, SessionStatus } from './PwaStatus';
 import { Login } from '../pages/Login';
 
 // Sections load on their first visit, so signing in does not download the whole application.
@@ -46,8 +55,20 @@ const Guide = lazy(() => import('../pages/Settings').then((m) => ({ default: m.G
 
 function AuthenticatedApp() {
   const auth = useAuth();
-  if (auth.loading) return <Loading />;
-  if (!auth.session) return <Login />;
+  return (
+    <>
+      <SessionStatus />
+      <ReleaseStatus />
+      {auth.session ? (
+        <CrmRoutes key={`${auth.session.user.id}:${auth.sessionEpoch}`} />
+      ) : (
+        auth.phase === 'signed-out' && <Login />
+      )}
+    </>
+  );
+}
+
+function CrmRoutes() {
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -79,12 +100,60 @@ function AuthenticatedApp() {
     </Routes>
   );
 }
+function NavigationProtection() {
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    const { dirty, pending, unknown } = getWork();
+    return (
+      Boolean(dirty || pending || unknown) &&
+      (currentLocation.pathname !== nextLocation.pathname ||
+        currentLocation.search !== nextLocation.search)
+    );
+  });
+
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return;
+    if (confirmNavigation()) blocker.proceed();
+    else blocker.reset();
+  }, [blocker]);
+  return null;
+}
+
+function RootRoute() {
+  useEffect(() => {
+    let delay: number | undefined;
+    const frame = requestAnimationFrame(() => {
+      delay = window.setTimeout(startReleaseUpdates, 0);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      if (delay !== undefined) window.clearTimeout(delay);
+    };
+  }, []);
+  return (
+    <>
+      <NavigationProtection />
+      <AuthenticatedApp />
+    </>
+  );
+}
+
+const router = createBrowserRouter([
+  {
+    path: '*',
+    element: <RootRoute />,
+    errorElement: (
+      <>
+        <ReleaseStatus />
+        <RouteUnavailable />
+      </>
+    ),
+  },
+]);
+
 export function App() {
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <AuthenticatedApp />
-      </AuthProvider>
-    </BrowserRouter>
+    <AuthProvider>
+      <RouterProvider router={router} />
+    </AuthProvider>
   );
 }

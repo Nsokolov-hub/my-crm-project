@@ -1,7 +1,8 @@
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.communication.models import Chat, ChatMember, FileRecord
+from app.communication.models import Chat, ChatMember, FileRecord, Message, MessageFile
+from app.communication.voice import VOICE_MEDIA_TYPES
 from app.core.errors import DomainError
 from app.core.models import User
 from app.core.security import check_client, check_request, require_permission, scope_for
@@ -103,8 +104,20 @@ def check_entity(db: Session, user: User, entity_type: str, entity_id: str):
     raise DomainError("ENTITY_TYPE_INVALID", "Неизвестный тип объекта", 422, "entity_type")
 
 
+def file_visibility(user: User):
+    # A recording may be saved while its sender is waiting for the scan. It is
+    # visible to other chat members only after a message links to it.
+    sent = select(MessageFile.id).join(Message, Message.id == MessageFile.message_id).where(
+        MessageFile.file_id == FileRecord.id, Message.chat_id == FileRecord.chat_id
+    ).exists()
+    return or_(
+        FileRecord.chat_id.is_(None), FileRecord.media_type.not_in(sorted(VOICE_MEDIA_TYPES)),
+        FileRecord.author_id == user.id, sent,
+    )
+
+
 def check_file(db: Session, user: User, file_id: str) -> FileRecord:
-    row = db.get(FileRecord, file_id)
+    row = db.scalar(select(FileRecord).where(FileRecord.id == file_id, file_visibility(user)))
     if row is None:
         raise DomainError("NOT_FOUND", "Файл не найден или недоступен", 404)
     entity_type, entity_id = next(

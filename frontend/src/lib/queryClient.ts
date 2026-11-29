@@ -10,6 +10,11 @@ notifyManager.setScheduler((callback) => queueMicrotask(callback));
  */
 export const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { retry: false, refetchOnWindowFocus: false, structuralSharing: false },
+    queries: {
+      retry: false,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      structuralSharing: false,
+    },
   },
 });

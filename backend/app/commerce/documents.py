@@ -98,6 +98,7 @@ def document_commerce_view(db, user, document: CommercialDocument, access=None) 
     result = document_view(document)
     calculation = db.get(Calculation, document.calculation_id) if document.calculation_id else None
     access = access or RequestAccess(db, user)
+    result["can_download"] = access.allows(document.request_id, "exports.download")
     empty = {
         "supplier_names": [],
         "delivery_days": document.snapshot.get("delivery_days"),
@@ -674,7 +675,8 @@ def cancel_invoice(invoice_id: str, data: ExecutionCancelIn, db: DB, user: Actor
 
 @router.get("/documents/{document_id}/file")
 def download_document(
-    document_id: str, db: DB, user: Actor, format: str = Query("pdf", pattern="^(pdf|xlsx)$")
+    document_id: str, db: DB, user: Actor, format: str = Query("pdf", pattern="^(pdf|xlsx)$"),
+    inline: bool = False,
 ):
     obj = db.get(CommercialDocument, document_id)
     if not obj:
@@ -688,11 +690,13 @@ def download_document(
         else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
     file_name = f"{document_file_name(obj)}.{format}"
+    disposition = "inline" if inline and format == "pdf" else "attachment"
     return Response(
         read_file(obj.files[format]),
         media_type=media_type,
         headers={
-            "Content-Disposition": f'attachment; filename="{obj.number}.{format}"; '
+            "Cache-Control": "private, no-store",
+            "Content-Disposition": f'{disposition}; filename="{obj.number}.{format}"; '
             f"filename*=UTF-8''{quote(file_name)}"
         },
     )

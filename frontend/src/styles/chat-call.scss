@@ -1,0 +1,60 @@
+.chat-call {
+  position: fixed;
+  z-index: 60;
+  inset-block-start: max(12px, env(safe-area-inset-top));
+  inset-inline-end: max(12px, env(safe-area-inset-right));
+  display: grid;
+  gap: 8px;
+  box-sizing: border-box;
+  inline-size: min(340px, calc(100vw - 24px));
+  max-block-size: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid #dedde8;
+  border-radius: 12px;
+  color: #29263a;
+  background: #fff;
+  box-shadow: 0 4px 24px #29263a25;
+}
+
+.chat-call-heading,
+.chat-call-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-call-heading {
+  justify-content: space-between;
+  font-size: 0.9375rem;
+}
+
+.chat-call-peer {
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.chat-call-notice {
+  margin: 0;
+  color: #555164;
+  font-size: 0.875rem;
+}
+
+.chat-call-controls {
+  flex-wrap: wrap;
+}
+
+.chat-call-controls:empty {
+  display: none;
+}
+
+.chat-call-controls .button {
+  min-block-size: 44px;
+}
+
+.chat-call-audio {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  pointer-events: none;
+}

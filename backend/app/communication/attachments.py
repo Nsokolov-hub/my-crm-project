@@ -8,18 +8,26 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.communication.access import ENTITY_COLUMNS, FILE_PERMISSIONS, check_entity, check_file, file_view
-from app.communication.files import store_quarantine, validate_upload, verified_content
+from app.communication.files import store_quarantine, upload_name, validate_upload, verified_content
 from app.communication.models import FileRecord
+from app.communication.voice import VOICE_MAX_SIZE, VOICE_MEDIA_TYPES, VOICE_TYPES
 from app.core.config import settings
 from app.core.errors import DomainError
 from app.core.models import AppSetting, OutboxEvent, User
 from app.core.security import require_permission
 from app.core.service import advisory, audit, idem
+
+
+def upload_maximum(db: Session) -> int:
+    policy = db.scalar(select(AppSetting).where(AppSetting.key == 'file_policy', AppSetting.status == 'published'))
+    if policy and isinstance(policy.value.get('max_file_size'), int):
+        return max(1024, min(100 * 1024 * 1024, policy.value['max_file_size']))
+    return settings.max_file_size
 
 
 def attach_file(db: Session, user: User, upload: UploadFile, entity_type: str, entity_id: str,
@@ -35,16 +43,18 @@ def attach_file(db: Session, user: User, upload: UploadFile, entity_type: str, e
     if permission := FILE_PERMISSIONS.get(classification):
         source_request_id = entity_id if entity_type == 'request' else getattr(source, 'request_id', None)
         require_permission(db, user, permission, source_request_id)
-    policy = db.scalar(select(AppSetting).where(AppSetting.key == 'file_policy', AppSetting.status == 'published'))
-    maximum = settings.max_file_size
-    if policy and isinstance(policy.value.get('max_file_size'), int):
-        maximum = max(1024, min(100 * 1024 * 1024, policy.value['max_file_size']))
+    maximum = upload_maximum(db)
+    if Path(upload_name(upload.filename or '')).suffix.lower() in VOICE_TYPES:
+        maximum = min(maximum, VOICE_MAX_SIZE)
     content = upload.file.read(maximum + 1)
     if not content:
         raise DomainError('FILE_EMPTY', 'Файл пуст', 422, 'file')
     if len(content) > maximum:
         raise DomainError('FILE_TOO_LARGE', f'Максимальный размер файла — {maximum // (1024 * 1024)} МБ', 413, 'file')
-    filename, media_type = validate_upload(upload.filename or '', upload.content_type, content)
+    filename, media_type = validate_upload(
+        upload.filename or '', upload.content_type, content,
+        allow_voice=entity_type == 'chat' and classification == 'general',
+    )
     checksum = hashlib.sha256(content).hexdigest()
 
     def operation():
@@ -78,6 +88,43 @@ def file_download(db: Session, user: User, file_id: str) -> StreamingResponse:
         'Content-Disposition': f"attachment; filename*=UTF-8''{quote(row.name, safe='')}",
         'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "sandbox; default-src 'none'",
         'Cache-Control': 'private, no-store', 'Content-Length': str(len(content))})
+
+
+def _audio_range(value: str, length: int) -> tuple[int, int] | None:
+    match = re.fullmatch(r'bytes=(\d{0,12})-(\d{0,12})', value, flags=re.ASCII)
+    if not match:
+        return None
+    first, last = match.groups()
+    if not first:
+        suffix = int(last or 0)
+        return (max(0, length - suffix), length - 1) if suffix else None
+    start = int(first)
+    end = min(length - 1, int(last)) if last else length - 1
+    return (start, end) if start <= end else None
+
+
+def voice_playback(db: Session, user: User, file_id: str, byte_range: str | None) -> Response:
+    """Serve a clean chat recording to a current member, including browser seek requests."""
+    row = check_file(db, user, file_id)
+    if not row.chat_id or row.classification != 'general' or row.media_type not in VOICE_MEDIA_TYPES:
+        raise DomainError('NOT_FOUND', 'Голосовое сообщение не найдено', 404)
+    if row.status != 'clean':
+        raise DomainError('FILE_NOT_READY', 'Голосовое сообщение доступно только после проверки файла', 409)
+    headers = {
+        'Accept-Ranges': 'bytes', 'Content-Disposition': 'inline',
+        'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "sandbox; default-src 'none'",
+        'Cache-Control': 'private, no-store',
+    }
+    if byte_range is None:
+        content = verified_content(row.storage_key, row.sha256, row.size)
+        return Response(content, media_type=row.media_type, headers=headers)
+    selection = _audio_range(byte_range, row.size)
+    if not selection:
+        return Response(status_code=416, headers={**headers, 'Content-Range': f'bytes */{row.size}'})
+    start, end = selection
+    content = verified_content(row.storage_key, row.sha256, row.size)
+    return Response(content[start:end + 1], status_code=206, media_type=row.media_type,
+                    headers={**headers, 'Content-Range': f'bytes {start}-{end}/{row.size}'})
 
 
 ARCHIVE_LIMIT = 300 * 1024 * 1024

@@ -90,7 +90,11 @@ services:
     stop_grace_period: 120s
   web:
     image: ${CRM_WEB_IMAGE:-reaktiv-crm-web:local}
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        CRM_BUILD_ID: ${CRM_BUILD_ID:-}
+        CRM_DISABLE_SERVICE_WORKER: ${CRM_DISABLE_SERVICE_WORKER:-0}
     ports:
       - '127.0.0.1:${CRM_HTTP_PORT:-8080}:8080'
     depends_on:

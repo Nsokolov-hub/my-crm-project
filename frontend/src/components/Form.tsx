@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { z } from 'zod';
+import { useAuth } from '../app/Auth';
+import { getReleaseState, watchRelease } from '../lib/releaseReload';
 import { ApiError, api } from '../lib/api';
 import { label } from '../lib/format';
 import { useApi, useCommand, useDebounced, useDirtyProtection } from '../lib/hooks';
@@ -393,6 +395,28 @@ function FieldControl({
     </div>
   );
 }
+function initialFieldValues(fields: Field[], initial: Record<string, unknown>) {
+  return Object.fromEntries(
+    fields.map((field) => {
+      let value =
+        initial[field.name] ??
+        field.value ??
+        (field.type === 'checkbox' ? false : field.type === 'multiselect' ? [] : '');
+      if (field.type === 'datetime-local' && typeof value === 'string' && value) {
+        const date = new Date(value);
+        if (!Number.isNaN(date.getTime())) {
+          value = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+            .toISOString()
+            .slice(0, 16);
+        }
+      }
+      return [field.name, value];
+    }),
+  );
+}
+
+const reviewableRecord = /^\/(requests|counterparties|contacts|tasks)\/[^/?]+$/;
+
 export function RecordForm({
   title,
   fields,
@@ -433,42 +457,97 @@ export function RecordForm({
   wide?: boolean;
 }) {
   const [values, setValues] = useState<Record<string, unknown>>(() =>
-    Object.fromEntries(
-      fields.map((field) => {
-        let val =
-          initial[field.name] ??
-          field.value ??
-          (field.type === 'checkbox' ? false : field.type === 'multiselect' ? [] : '');
-        // Convert ISO UTC strings to local datetime-local format for editing
-        if (field.type === 'datetime-local' && typeof val === 'string' && val) {
-          const d = new Date(val);
-          if (!Number.isNaN(d.getTime())) {
-            val = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-          }
-        }
-        return [field.name, val];
-      }),
-    ),
+    initialFieldValues(fields, initial),
   );
+  const baseline = useRef(values);
+  const reviewable =
+    method === 'PATCH' && reviewableRecord.test(endpoint) && typeof extra.version === 'number';
+  const [version, setVersion] = useState(extra.version);
+  const [recordConflict, setRecordConflict] = useState(false);
+  const [recordReviewed, setRecordReviewed] = useState(false);
+  const auth = useAuth();
+  const sessionBlocked = Boolean(
+    auth.session && ['checking', 'offline', 'error'].includes(auth.phase),
+  );
+  const release = useSyncExternalStore(watchRelease, getReleaseState, getReleaseState);
   const [dirty, setDirty] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const operation = useCommand();
-  useDirtyProtection(dirty);
+  const [reconciling, setReconciling] = useState(false);
+  const [reconciled, setReconciled] = useState(false);
+  async function reconcile() {
+    setReconciling(true);
+    try {
+      await operation.reconcile();
+      setReconciled(true);
+    } catch (error) {
+      operation.setError(error);
+    } finally {
+      setReconciling(false);
+    }
+  }
+  async function reviewRecord() {
+    setReconciling(true);
+    try {
+      const previous = baseline.current;
+      const latest = await api<Entity>(endpoint);
+      if (typeof latest.version !== 'number')
+        throw new Error('Актуальная версия записи недоступна.');
+      const current = initialFieldValues(fields, latest);
+      baseline.current = current;
+      setValues((draft) =>
+        Object.fromEntries(
+          fields.map(({ name }) => [
+            name,
+            JSON.stringify(draft[name]) !== JSON.stringify(previous[name])
+              ? draft[name]
+              : current[name],
+          ]),
+        ),
+      );
+      setVersion(latest.version);
+      setRecordConflict(false);
+      setRecordReviewed(true);
+      setErrors({});
+      operation.setError(undefined);
+    } catch (error) {
+      operation.setError(error);
+    } finally {
+      setReconciling(false);
+    }
+  }
+  const clearDirty = useDirtyProtection(dirty);
+  const form = useRef<HTMLFormElement>(null);
+  const focusField = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!focusField.current) return;
+    const control =
+      form.current?.elements.namedItem(focusField.current) ||
+      form.current?.elements.namedItem(`${focusField.current}-search`);
+    if (control instanceof HTMLElement) {
+      control.focus({ preventScroll: true });
+      control.closest('.field')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }
+    focusField.current = undefined;
+  }, [errors]);
+  function reportErrors(messages: Record<string, string>) {
+    focusField.current = fields.find((field) => messages[field.name])?.name;
+    setErrors(messages);
+  }
   function close() {
-    if (operation.busy) return;
+    if (operation.busy || operation.uncertain || reconciling) return;
     if (!dirty || window.confirm('Есть несохранённые изменения. Закрыть форму без сохранения?'))
       onClose();
   }
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     event.stopPropagation();
+    if (reconciling || sessionBlocked || recordConflict) return;
+    setReconciled(false);
     const validation = { ...(validate ? validate(values) : {}), ...validateFields(fields, values) };
-    setErrors(validation);
-    if (Object.keys(validation).length) {
-      document.getElementById(`field-${Object.keys(validation)[0]}`)?.focus();
-      return;
-    }
-    const body: Record<string, unknown> = { ...extra };
+    reportErrors(validation);
+    if (Object.keys(validation).length) return;
+    const body: Record<string, unknown> = { ...extra, ...(reviewable ? { version } : {}) };
     for (const field of fields) {
       const value = values[field.name];
       if (value === '' && !field.required) continue;
@@ -496,20 +575,69 @@ export function RecordForm({
         command,
       );
       if (result) {
+        clearDirty();
         setDirty(false);
         onSuccess(result);
       }
     } catch (error) {
-      if (error instanceof ApiError && error.field) setErrors({ [error.field]: error.message });
+      if (error instanceof ApiError) {
+        if (reviewable && error.code === 'VERSION_CONFLICT' && !operation.uncertain) {
+          setRecordConflict(true);
+          setRecordReviewed(false);
+        }
+        const messages = Object.fromEntries(
+          (error.fields || []).map((item) => [item.field, item.message]),
+        );
+        if (error.field) messages[error.field] = error.message;
+        reportErrors(messages);
+      }
     }
   }
   return (
-    <Modal title={title} onClose={close} wide={wide ?? fields.length > 5}>
-      <form noValidate onSubmit={submit}>
+    <Modal title={title} onClose={close} wide={wide ?? fields.length > 5} className="record-modal">
+      <form ref={form} noValidate onSubmit={submit}>
         <div className="form-body">
+          {release.available && (
+            <p role="status" className="info-note">
+              Доступна новая версия. Сохраните или закройте форму, чтобы обновить CRM.
+            </p>
+          )}
           {note && <div className="info-note">{note}</div>}
           {before}
           <ErrorBox error={operation.error} />
+          {recordConflict && (
+            <Button
+              type="button"
+              variant="secondary"
+              busy={reconciling}
+              disabled={sessionBlocked}
+              onClick={() => void reviewRecord()}
+            >
+              Перечитать актуальную запись
+            </Button>
+          )}
+          {recordReviewed && (
+            <p className="info-note" role="status">
+              Актуальная версия загружена. Ваши правки остались в форме. Проверьте поля перед
+              сохранением.
+            </p>
+          )}
+          {operation.uncertain && (
+            <Button
+              type="button"
+              variant="secondary"
+              busy={reconciling}
+              disabled={sessionBlocked}
+              onClick={() => void reconcile()}
+            >
+              Перечитать данные
+            </Button>
+          )}
+          {reconciled && (
+            <p role="status" className="info-note">
+              Данные перечитаны. Проверьте результат перед новой отправкой.
+            </p>
+          )}
           <div className="form-grid">
             {fields.map((field) => (
               <FieldControl
@@ -564,11 +692,20 @@ export function RecordForm({
           {after}
         </div>
         <div className="modal-footer">
-          <Button type="button" variant="secondary" onClick={close}>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={operation.busy || operation.uncertain}
+            onClick={close}
+          >
             Отмена
           </Button>
-          <Button type="submit" busy={operation.busy}>
-            {submitLabel}
+          <Button
+            type="submit"
+            busy={operation.busy}
+            disabled={reconciling || sessionBlocked || recordConflict}
+          >
+            {operation.uncertain ? 'Повторить отправку' : submitLabel}
           </Button>
         </div>
       </form>

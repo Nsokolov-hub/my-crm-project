@@ -227,6 +227,7 @@ export function WavePositions({ onOpenWave }: { onOpenWave?: (id: string) => voi
         <>
           <p className="muted">Позиций: {rows.length}</p>
           <DataTable<Entity>
+            cardsOnMobile
             rows={rows}
             sort={filters.sort}
             direction={filters.direction}

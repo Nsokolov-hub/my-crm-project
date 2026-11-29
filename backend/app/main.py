@@ -121,7 +121,7 @@ def metrics(request: Request):
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
-for module in ['core.routes', 'audit.routes', 'crm.routes', 'crm.imports', 'crm.table_imports', 'analytics.routes', 'commerce.routes', 'communication.routes', 'business.routes', 'integrations.routes']:
+for module in ['core.routes', 'audit.routes', 'crm.routes', 'crm.imports', 'crm.table_imports', 'analytics.routes', 'commerce.routes', 'communication.routes', 'communication.call_routes', 'business.routes', 'integrations.routes']:
     app.include_router(import_module(f'app.{module}').router, prefix='/api/v1')
 
 _route_openapi = app.openapi

@@ -68,7 +68,7 @@ describe('live events', () => {
 });
 
 describe('polling', () => {
-  it('pauses in a hidden tab, refreshes when it is shown and slows down while live', () => {
+  it('pauses in a hidden tab and slows down while live', () => {
     vi.useFakeTimers();
     const refresh = vi.fn();
     renderHook(() => usePolling(refresh, 1000));
@@ -79,14 +79,14 @@ describe('polling', () => {
     vi.advanceTimersByTime(5000);
     expect(refresh).toHaveBeenCalledTimes(3);
     act(() => setVisibility('visible'));
-    expect(refresh).toHaveBeenCalledTimes(4);
+    expect(refresh).toHaveBeenCalledTimes(3);
 
     connectLiveEvents();
     act(() => FakeEventSource.last!.onopen?.());
     vi.advanceTimersByTime(5999);
-    expect(refresh).toHaveBeenCalledTimes(4);
+    expect(refresh).toHaveBeenCalledTimes(3);
     vi.advanceTimersByTime(1);
-    expect(refresh).toHaveBeenCalledTimes(5);
+    expect(refresh).toHaveBeenCalledTimes(4);
   });
 
   it('does nothing without an interval', () => {

@@ -9,8 +9,10 @@ import {
 } from 'lucide-react';
 import { Fragment, useEffect, useId, useRef } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../app/Auth';
 import { ApiError, errorMessage } from '../lib/api';
 import { display } from '../lib/format';
+import { useMobileViewport } from '../lib/useMobileViewport';
 import type { ReactNode } from 'react';
 import type { Column, Entity } from '../lib/types';
 export function Badge({ value, tone }: { value: unknown; tone?: string }) {
@@ -55,6 +57,7 @@ export function Button({
       {...props}
       className={`button ${variant} ${props.className || ''}`}
       disabled={props.disabled || busy}
+      aria-busy={busy || undefined}
     >
       {busy && <LoaderCircle size={16} className="spin" />}
       {children}
@@ -62,7 +65,7 @@ export function Button({
   );
 }
 export function PageHeading({
-  eyebrow = 'Рабочее пространство',
+  eyebrow,
   title,
   description,
   actions,
@@ -75,11 +78,13 @@ export function PageHeading({
   return (
     <div className="page-heading">
       <div>
-        <div className="eyebrow">{eyebrow}</div>
+        <div className={eyebrow ? 'eyebrow' : 'eyebrow workspace-eyebrow'}>
+          {eyebrow ?? 'Рабочее пространство'}
+        </div>
         <h1>{title}</h1>
         {description && <p>{description}</p>}
       </div>
-      <div className="heading-actions">{actions}</div>
+      {actions && <div className="heading-actions">{actions}</div>}
     </div>
   );
 }
@@ -115,15 +120,23 @@ export function Loading() {
 }
 export function ErrorBox({ error, retry }: { error: unknown; retry?: () => void }) {
   if (!error) return null;
+  const status = error instanceof ApiError ? error.status : undefined;
+  const title = !navigator.onLine
+    ? 'Нет связи'
+    : status === 403
+      ? 'Нет доступа'
+      : status === 409
+        ? 'Данные изменились'
+        : status === 422
+          ? 'Проверьте введённые данные'
+          : status && status >= 500
+            ? 'Сервис временно недоступен'
+            : 'Не удалось выполнить действие';
   return (
     <div role="alert" className="error-box">
       <AlertCircle size={19} />
       <div>
-        <strong>
-          {error instanceof ApiError && error.status === 409
-            ? 'Данные изменились'
-            : 'Не удалось выполнить действие'}
-        </strong>
+        <strong>{title}</strong>
         <p>{errorMessage(error)}</p>
         {error instanceof ApiError && Boolean(error.fields?.length) && (
           <ul className="error-fields">
@@ -161,11 +174,28 @@ export function Modal({
   className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const auth = useAuth();
   const headingId = useId();
   useEffect(() => {
     const dialog = ref.current;
-    dialog?.showModal();
-    return () => dialog?.close();
+    if (!dialog) return;
+    const previous = document.activeElement;
+    const viewport = window.visualViewport;
+    function fitViewport() {
+      if (!viewport) return;
+      dialog?.style.setProperty('--dialog-height', `${viewport.height}px`);
+      dialog?.style.setProperty('--dialog-offset', `${viewport.offsetTop}px`);
+    }
+    dialog.showModal();
+    fitViewport();
+    viewport?.addEventListener('resize', fitViewport);
+    viewport?.addEventListener('scroll', fitViewport);
+    return () => {
+      viewport?.removeEventListener('resize', fitViewport);
+      viewport?.removeEventListener('scroll', fitViewport);
+      dialog.close();
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
   }, []);
   return (
     <dialog
@@ -177,8 +207,16 @@ export function Modal({
         e.stopPropagation();
         onClose();
       }}
-      onClick={(e) => {
-        if (e.target === ref.current) onClose();
+      onClick={(event) => {
+        if (event.target !== ref.current) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (
+          event.clientX < bounds.left ||
+          event.clientX > bounds.right ||
+          event.clientY < bounds.top ||
+          event.clientY > bounds.bottom
+        )
+          onClose();
       }}
     >
       <div className="modal-header">
@@ -187,6 +225,23 @@ export function Modal({
           <X size={20} />
         </button>
       </div>
+      {auth.session && auth.phase === 'checking' && (
+        <p className="modal-network-status info-note" role="status">
+          Проверяем сессию…
+        </p>
+      )}
+      {auth.session && (auth.phase === 'offline' || auth.phase === 'error') && (
+        <div className="modal-network-status info-note">
+          <p role="status">
+            {auth.phase === 'offline'
+              ? 'Нет связи. Введённые данные останутся в открытой форме.'
+              : 'Не удалось проверить сессию. Проверьте подключение.'}
+          </p>
+          <Button type="button" variant="secondary" onClick={auth.recheck}>
+            Повторить проверку
+          </Button>
+        </div>
+      )}
       {children}
     </dialog>
   );
@@ -205,6 +260,8 @@ export function DataTable<T extends Entity>({
   onFilter,
   className = '',
   group,
+  cardsOnMobile = false,
+  cardColumns,
 }: {
   rows: T[];
   columns: Column<NoInfer<T>>[];
@@ -219,9 +276,112 @@ export function DataTable<T extends Entity>({
   filterKeys?: string[];
   onFilter?: (key: string, value: string) => void;
   className?: string;
+  cardsOnMobile?: boolean;
+  cardColumns?: Column<NoInfer<T>>[];
   /** Rows sorted by group get a heading row whenever the group changes. */
   group?: (row: T) => { key: string; label: ReactNode };
 }) {
+  const mobile = useMobileViewport();
+  const sortId = useId();
+  if (cardsOnMobile && mobile) {
+    const fields = cardColumns || columns;
+    const titleField = fields.find((column) => column.key !== '__selection');
+    const sortChoices = columns.filter((column) => column.sortable !== false);
+    const selection = fields.find((column) => column.key === '__selection');
+    return (
+      <div className={`mobile-cards ${className}`}>
+        {(onSort || onFilter || selection) && (
+          <div className="mobile-cards-controls">
+            {selection?.label}
+            {onSort && sortChoices.length > 0 && (
+              <div className="mobile-sort-controls">
+                <label htmlFor={sortId}>Сортировка</label>
+                <select
+                  id={sortId}
+                  value={sortChoices.some((column) => column.key === sort) ? sort : ''}
+                  onChange={(event) => onSort(event.target.value)}
+                >
+                  <option value="" disabled>
+                    Поле сортировки
+                  </option>
+                  {sortChoices.map((column) => (
+                    <option key={column.key} value={column.key}>
+                      {typeof column.label === 'string' ? column.label : column.key}
+                    </option>
+                  ))}
+                </select>
+                {sort && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    aria-label="Изменить направление сортировки"
+                    onClick={() => onSort(sort)}
+                  >
+                    {direction === 'desc' ? '↓' : '↑'}
+                  </Button>
+                )}
+              </div>
+            )}
+            {onFilter &&
+              columns
+                .filter((column) => filterKeys?.includes(column.key))
+                .map((column) => (
+                  <label key={column.key}>
+                    {column.label}
+                    <input
+                      value={columnFilters?.[column.key] || ''}
+                      placeholder="Фильтр…"
+                      onChange={(event) => onFilter(column.key, event.target.value)}
+                    />
+                  </label>
+                ))}
+          </div>
+        )}
+        {rows.length === 0 ? (
+          empty || <Empty />
+        ) : (
+          <ul className="mobile-card-list">
+            {rows.map((row, index) => {
+              const heading = group?.(row);
+              const title =
+                titleField &&
+                (titleField.render ? titleField.render(row) : display(row[titleField.key]));
+              return (
+                <Fragment key={row.id}>
+                  {heading && (index === 0 || group?.(rows[index - 1]).key !== heading.key) && (
+                    <li className="mobile-card-group">{heading.label}</li>
+                  )}
+                  <li className={`mobile-card ${rowClassName?.(row) || ''}`}>
+                    <div className="mobile-card-heading">
+                      {selection?.render?.(row)}
+                      {onRow ? (
+                        <button type="button" className="row-link" onClick={() => onRow(row)}>
+                          {title}
+                          <ArrowUpRight size={16} aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <span>{title}</span>
+                      )}
+                    </div>
+                    <dl>
+                      {fields
+                        .filter((column) => column !== titleField && column !== selection)
+                        .map((column) => (
+                          <div key={column.key}>
+                            <dt>{column.label}</dt>
+                            <dd>{column.render ? column.render(row) : display(row[column.key])}</dd>
+                          </div>
+                        ))}
+                    </dl>
+                  </li>
+                </Fragment>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    );
+  }
   if (rows.length === 0 && !filterKeys?.length) return empty || <Empty />;
   const linkIndex = columns.findIndex((column) => column.key !== '__selection');
   return (
@@ -395,9 +555,11 @@ export function Section({
 }
 export function DetailPairs({
   values,
+  rendered = {},
   formulas = {},
 }: {
   values: Record<string, unknown>;
+  rendered?: Record<string, ReactNode>;
   formulas?: Record<string, string>;
 }) {
   return (
@@ -408,7 +570,7 @@ export function DetailPairs({
             {key}
             {formulas[key] ? ' ⓘ' : ''}
           </dt>
-          <dd>{display(value)}</dd>
+          <dd>{rendered[key] ?? display(value)}</dd>
         </div>
       ))}
     </dl>

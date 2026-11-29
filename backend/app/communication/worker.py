@@ -288,6 +288,9 @@ def process_events(db: Session, limit: int = 25, now: datetime | None = None) ->
 
 def run_once(*, reminders: bool = True, limit: int = 25) -> dict[str, int]:
     if reminders:
+        from app.communication.call_routes import maintain_chat_calls
+        with SessionLocal.begin() as db:
+            maintain_chat_calls(db)
         with SessionLocal.begin() as db:
             schedule_reminders(db)
             from app.business.worker import reminders as business_reminders

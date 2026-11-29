@@ -532,3 +532,143 @@
   margin-top: 8px;
   text-align: right;
 }
+
+@media (width < 768px) {
+  .wave-view-tabs {
+    flex-wrap: wrap;
+    gap: 0 8px;
+    margin-bottom: 12px;
+
+    > button {
+      flex: 1 1 auto;
+      min-height: 44px;
+    }
+  }
+
+  .wave-mobile-panel {
+    min-width: 0;
+    margin: 12px 0 18px;
+
+    .wave-board-toolbar {
+      display: grid;
+      gap: 8px;
+      padding: 0;
+    }
+
+    .wave-board-lanes {
+      background: #fff;
+    }
+
+    .wave-board-lanes button {
+      flex: 1 1 auto;
+      min-height: 44px;
+      padding: 6px 8px;
+    }
+
+    select {
+      flex: 1 1 auto;
+      min-width: 0;
+      min-height: 44px;
+      max-width: 100%;
+    }
+  }
+
+  .wave-list {
+    display: grid;
+    gap: 6px;
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .wave-list-entry {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 8px;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #e3e4ec;
+    border-radius: 10px;
+    background: #fff;
+    color: #535768;
+    font-size: 0.875rem;
+    text-align: start;
+    overflow-wrap: anywhere;
+
+    > svg {
+      margin-top: 2px;
+      color: #6a4fc4;
+    }
+
+    &:focus-visible {
+      outline: 2px solid #7960d6;
+      outline-offset: 2px;
+    }
+  }
+
+  .wave-list-info {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+
+    strong {
+      color: #242638;
+      font-size: 1rem;
+    }
+  }
+
+  .wave-list-labels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 2px;
+
+    .badge {
+      font-size: 0.875rem;
+      white-space: normal;
+    }
+  }
+
+  .wave-table-filters,
+  .wave-positions-filters {
+    > .search-select,
+    > select {
+      flex: 1 1 auto;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .search-input input,
+    .search-select input {
+      min-width: 0;
+    }
+
+    select,
+    input {
+      min-height: 44px;
+      font-size: 1rem;
+    }
+  }
+
+  .wave-period {
+    width: 100%;
+
+    label {
+      flex-wrap: wrap;
+      max-width: 100%;
+      font-size: 0.875rem;
+    }
+
+    input[type='date'] {
+      min-width: 0;
+      min-height: 44px;
+      max-width: 100%;
+      font-size: 1rem;
+    }
+  }
+
+  .wave-table-save {
+    margin-left: 0;
+  }
+}

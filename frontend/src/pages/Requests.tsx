@@ -9,7 +9,13 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useOutletContext,
+  useSearchParams,
+} from 'react-router-dom';
 import { RecordForm } from '../components/Form';
 import {
   Badge,
@@ -18,14 +24,17 @@ import {
   Empty,
   ErrorBox,
   Loading,
+  Modal,
   PageHeading,
   Pagination,
 } from '../components/ui';
+import { useAuth } from '../app/Auth';
 import { api } from '../lib/api';
 import { requestFields } from '../lib/fields';
 import { date, decimal, stages, stageLabels } from '../lib/format';
 import { useApi, useCommand, useDebounced } from '../lib/hooks';
 import type { Column, Page, RequestEntity } from '../lib/types';
+import { useMobileViewport } from '../lib/useMobileViewport';
 
 /** Business remark of 31 October 2026: the filters an employee saves; the list always opens with them. */
 const PREFERENCE = '/me/preferences/requests.filters';
@@ -279,11 +288,13 @@ function ClientFilter({ value, onChange }: { value: string; onChange: (ids: stri
 }
 function ColumnPicker({
   columns,
+  options,
   onChange,
   onReset,
   status,
 }: {
   columns: string[];
+  options: RequestColumn[];
   onChange: (next: string[]) => void;
   onReset: () => void;
   status: 'idle' | 'saving' | 'saved';
@@ -305,8 +316,8 @@ function ColumnPicker({
   }, [open]);
   // Shown columns first, in their order, then the hidden ones as listed.
   const ordered = [
-    ...columns.map((key) => REQUEST_COLUMNS.find((column) => column.key === key)!),
-    ...REQUEST_COLUMNS.filter((column) => !columns.includes(column.key)),
+    ...columns.map((key) => options.find((column) => column.key === key)!),
+    ...options.filter((column) => !columns.includes(column.key)),
   ];
   function move(key: string, step: number) {
     const index = columns.indexOf(key);
@@ -433,37 +444,100 @@ function localDay(offset = 0) {
   day.setDate(day.getDate() + offset);
   return new Date(day.getTime() - day.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
+type RequestListState = { filters: Filters; page: number; scrollY: number };
+
 export function Requests() {
+  const auth = useAuth();
+  const mobile = useMobileViewport();
   const navigate = useNavigate();
+  const location = useLocation();
+  const routeMemory = useOutletContext<Map<string, unknown> | undefined>();
   const [params, setParams] = useSearchParams();
-  // An address with its own filters (a link from a client card, a search) is not replaced by the saved ones.
-  const linked = ['q', 'stage', 'client_id'].some((key) => params.get(key));
-  const [filters, setFilters] = useState<Filters>({
-    ...EMPTY,
-    q: params.get('q') || '',
-    stage: params.get('stage') || '',
-  });
-  const [ready, setReady] = useState(linked);
+  const urlSearch = params.get('q') || '';
+  const urlStage = params.get('stage') || '';
+  const clientId = params.get('client_id');
+  const hasLinkedFilters = Boolean(urlSearch || urlStage || clientId);
+  const [restored] = useState(() => routeMemory?.get(location.key) as RequestListState | undefined);
+  const shouldApplySavedFilters = useRef(!restored && !hasLinkedFilters);
+  const [filters, setFilters] = useState<Filters>(
+    restored?.filters || {
+      ...EMPTY,
+      q: urlSearch,
+      stage: urlStage,
+    },
+  );
+  const [ready, setReady] = useState(Boolean(restored) || hasLinkedFilters);
   const [saved, setSaved] = useState<Filters | null>(null);
   const [notice, setNotice] = useState('');
   const [creating, setCreating] = useState(params.get('new') === '1');
-  const [page, setPage] = useState(1);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [page, setPage] = useState(restored?.page || 1);
+  const restoreScroll = useRef(restored?.scrollY);
+  const pathFilters = useRef({ urlSearch, urlStage, clientId });
+  const canRead = auth.can('requests.read');
+  const canWrite = auth.can('requests.write');
+  const canViewTotals = auth.can('finance.calculations.read');
+  const availableColumns = REQUEST_COLUMNS.filter(
+    (column) => canViewTotals || column.key !== 'last_proposal_total',
+  );
+  function rememberList() {
+    if (!routeMemory) return;
+    routeMemory.set(location.key, {
+      filters,
+      page,
+      scrollY: window.scrollY,
+    } satisfies RequestListState);
+    if (routeMemory.size > 20) {
+      const oldest = routeMemory.keys().next().value;
+      if (oldest) routeMemory.delete(oldest);
+    }
+  }
+  function openRequest(id: string, created = false) {
+    const replace = created && params.get('new') === '1';
+    rememberList();
+    navigate(`/requests/${id}`, { replace, state: { returnToRequests: !replace, created } });
+  }
   const command = useCommand();
   const [columns, setColumns] = useState<string[]>(DEFAULT_COLUMNS);
+  const allowedColumnKeys = columns.filter((key) =>
+    availableColumns.some((column) => column.key === key),
+  );
+  const selectedColumns = allowedColumnKeys.length ? allowedColumnKeys : DEFAULT_COLUMNS;
   const columnsChanged = useRef(false);
   const [columnsStatus, setColumnsStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [columnsError, setColumnsError] = useState<unknown>();
-  const { q, stage, sort, direction, view } = filters;
+  const { q, stage, sort, direction } = filters;
+  const view = mobile ? 'table' : filters.view;
   const debounced = useDebounced(q);
-  const users = useApi<Page<{ id: string; name: string }>>('/users');
+  const users = useApi<Page<{ id: string; name: string }>>(
+    canRead && (!mobile || filtersOpen) ? '/users' : null,
+  );
   useEffect(() => {
+    const previous = pathFilters.current;
+    if (
+      previous.urlSearch === urlSearch &&
+      previous.urlStage === urlStage &&
+      previous.clientId === clientId
+    )
+      return;
+    pathFilters.current = { urlSearch, urlStage, clientId };
+    shouldApplySavedFilters.current = false;
+    setFilters({ ...EMPTY, q: urlSearch, stage: urlStage });
+    setPage(1);
+    setReady(true);
+  }, [urlSearch, urlStage, clientId]);
+  useEffect(() => {
+    if (params.get('new') === '1') setCreating(true);
+  }, [params]);
+  useEffect(() => {
+    if (!canRead) return;
     let active = true;
     api<{ value: Record<string, unknown> | null }>(PREFERENCE)
       .then((result) => {
         if (!active) return;
         const value = result.value ? fromSaved(result.value) : null;
         setSaved(value);
-        if (value && !linked) setFilters(value);
+        if (value && shouldApplySavedFilters.current) setFilters(value);
       })
       .catch(() => undefined)
       .finally(() => active && setReady(true));
@@ -474,6 +548,7 @@ export function Requests() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
+    if (!canRead || mobile) return;
     let active = true;
     api<{ value: Record<string, unknown> | null }>(COLUMNS_PREFERENCE)
       .then((result) => {
@@ -484,7 +559,7 @@ export function Requests() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [canRead, mobile]);
   // Saved a moment after the last change, so quick clicks in the menu all reach the server in one request.
   useEffect(() => {
     if (!columnsChanged.current) return;
@@ -513,6 +588,7 @@ export function Requests() {
     setColumns(next);
   }
   function change(patch: Partial<Filters>) {
+    shouldApplySavedFilters.current = false;
     setFilters((current) => ({ ...current, ...patch }));
     setPage(1);
     setNotice('');
@@ -530,8 +606,19 @@ export function Requests() {
   if (filters.client_ids) query.set('client_ids', filters.client_ids);
   if (filters.proposal_from) query.set('proposal_from', filters.proposal_from);
   if (filters.proposal_to) query.set('proposal_to', filters.proposal_to);
-  if (params.get('client_id')) query.set('client_id', String(params.get('client_id')));
-  const list = useApi<Page<RequestEntity>>(ready ? `/requests?${query.toString()}` : null);
+  if (clientId) query.set('client_id', clientId);
+  const list = useApi<Page<RequestEntity>>(
+    canRead && ready ? `/requests?${query.toString()}` : null,
+  );
+  useEffect(() => {
+    if (!list.data || restoreScroll.current === undefined) return;
+    const y = restoreScroll.current;
+    const frame = window.requestAnimationFrame(() => {
+      window.scrollTo(0, y);
+      restoreScroll.current = undefined;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [list.data]);
   const changed = JSON.stringify(filters) !== JSON.stringify(saved || EMPTY);
   async function saveFilters() {
     try {
@@ -555,16 +642,135 @@ export function Requests() {
       /* ErrorBox shows the failure. */
     }
   }
+  const filterControls = (
+    <>
+      <label className="request-filter-control">
+        <span>Коммерческий этап</span>
+        <select
+          aria-label="Коммерческий этап"
+          value={stage}
+          onChange={(e) => change({ stage: e.target.value })}
+        >
+          <option value="">Все этапы</option>
+          {stages.map((s) => (
+            <option key={s} value={s}>
+              {stageLabels[s]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="request-filter-control">
+        <span>Менеджер</span>
+        <select
+          aria-label="Менеджер"
+          value={filters.owner_id}
+          onChange={(e) => change({ owner_id: e.target.value })}
+        >
+          <option value="">Все менеджеры</option>
+          {(users.data?.items || []).map((user) => (
+            <option key={user.id} value={user.id}>
+              {user.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <ClientFilter value={filters.client_ids} onChange={(client_ids) => change({ client_ids })} />
+    </>
+  );
+  const proposalFilters = (
+    <div className="filter-bar requests-filter-bar">
+      <span className="filter-label">Последнее КП выпущено</span>
+      <label>
+        с
+        <input
+          type="date"
+          aria-label="Последнее КП: с даты"
+          value={filters.proposal_from}
+          max={filters.proposal_to || undefined}
+          onChange={(e) => change({ proposal_from: e.target.value })}
+        />
+      </label>
+      <label>
+        по
+        <input
+          type="date"
+          aria-label="Последнее КП: по дату"
+          value={filters.proposal_to}
+          min={filters.proposal_from || undefined}
+          onChange={(e) => change({ proposal_to: e.target.value })}
+        />
+      </label>
+      <button
+        type="button"
+        className="chip-button"
+        onClick={() =>
+          change({
+            proposal_from: localDay(),
+            proposal_to: localDay(),
+            sort: 'last_proposal_at',
+            direction: 'desc',
+          })
+        }
+      >
+        Сегодня
+      </button>
+      <button
+        type="button"
+        className="chip-button"
+        onClick={() =>
+          change({
+            proposal_from: localDay(-6),
+            proposal_to: localDay(),
+            sort: 'last_proposal_at',
+            direction: 'desc',
+          })
+        }
+      >
+        7 дней
+      </button>
+      {(filters.proposal_from || filters.proposal_to) && (
+        <button
+          type="button"
+          className="chip-button"
+          onClick={() => change({ proposal_from: '', proposal_to: '' })}
+        >
+          Любая дата
+        </button>
+      )}
+      <span className="filter-spacer" />
+      <Button
+        variant="secondary"
+        busy={command.busy}
+        disabled={!changed && Boolean(saved)}
+        onClick={() => void saveFilters()}
+      >
+        Сохранить фильтры
+      </Button>
+      {saved && (
+        <Button variant="ghost" busy={command.busy} onClick={() => void forgetFilters()}>
+          Удалить сохранённые
+        </Button>
+      )}
+    </div>
+  );
+  if (!canRead)
+    return (
+      <p className="info-note" role="status">
+        Нет доступа к заявкам.
+      </p>
+    );
   return (
     <>
       <PageHeading
         title="Заявки"
         description="От первого запроса клиента до исполнения каждой позиции."
         actions={
-          <Button onClick={() => setCreating(true)}>
-            <Plus size={17} />
-            Новая заявка
-          </Button>
+          canWrite && (
+            <Button onClick={() => setCreating(true)}>
+              <Plus size={17} />
+              Новая заявка
+            </Button>
+          )
         }
       />
       <div className="panel">
@@ -578,133 +784,51 @@ export function Requests() {
               onChange={(e) => change({ q: e.target.value })}
             />
           </div>
-          <select
-            aria-label="Коммерческий этап"
-            value={stage}
-            onChange={(e) => change({ stage: e.target.value })}
-          >
-            <option value="">Все этапы</option>
-            {stages.map((s) => (
-              <option key={s} value={s}>
-                {stageLabels[s]}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Менеджер"
-            value={filters.owner_id}
-            onChange={(e) => change({ owner_id: e.target.value })}
-          >
-            <option value="">Все менеджеры</option>
-            {(users.data?.items || []).map((user) => (
-              <option key={user.id} value={user.id}>
-                {user.name}
-              </option>
-            ))}
-          </select>
-          <ClientFilter
-            value={filters.client_ids}
-            onChange={(client_ids) => change({ client_ids })}
-          />
-          {view === 'table' && (
+          {mobile ? (
+            <Button type="button" variant="secondary" onClick={() => setFiltersOpen(true)}>
+              <SlidersHorizontal size={17} /> Фильтры
+            </Button>
+          ) : (
+            filterControls
+          )}
+          {!mobile && view === 'table' && (
             <ColumnPicker
-              columns={columns}
+              columns={selectedColumns}
+              options={availableColumns}
               onChange={changeColumns}
               onReset={() => changeColumns(DEFAULT_COLUMNS)}
               status={columnsStatus}
             />
           )}
-          <div className="segmented">
-            <button
-              className={view === 'table' ? 'active' : ''}
-              onClick={() => setView('table')}
-              aria-label="Таблица"
-            >
-              <List size={18} />
-            </button>
-            <button
-              className={view === 'board' ? 'active' : ''}
-              onClick={() => setView('board')}
-              aria-label="Доска этапов"
-            >
-              <Columns3 size={18} />
-            </button>
-          </div>
-        </div>
-        <div className="filter-bar requests-filter-bar">
-          <span className="filter-label">Последнее КП выпущено</span>
-          <label>
-            с
-            <input
-              type="date"
-              aria-label="Последнее КП: с даты"
-              value={filters.proposal_from}
-              max={filters.proposal_to || undefined}
-              onChange={(e) => change({ proposal_from: e.target.value })}
-            />
-          </label>
-          <label>
-            по
-            <input
-              type="date"
-              aria-label="Последнее КП: по дату"
-              value={filters.proposal_to}
-              min={filters.proposal_from || undefined}
-              onChange={(e) => change({ proposal_to: e.target.value })}
-            />
-          </label>
-          <button
-            type="button"
-            className="chip-button"
-            onClick={() =>
-              change({
-                proposal_from: localDay(),
-                proposal_to: localDay(),
-                sort: 'last_proposal_at',
-                direction: 'desc',
-              })
-            }
-          >
-            Сегодня
-          </button>
-          <button
-            type="button"
-            className="chip-button"
-            onClick={() =>
-              change({
-                proposal_from: localDay(-6),
-                proposal_to: localDay(),
-                sort: 'last_proposal_at',
-                direction: 'desc',
-              })
-            }
-          >
-            7 дней
-          </button>
-          {(filters.proposal_from || filters.proposal_to) && (
-            <button
-              type="button"
-              className="chip-button"
-              onClick={() => change({ proposal_from: '', proposal_to: '' })}
-            >
-              Любая дата
-            </button>
-          )}
-          <span className="filter-spacer" />
-          <Button
-            variant="secondary"
-            busy={command.busy}
-            disabled={!changed && Boolean(saved)}
-            onClick={() => void saveFilters()}
-          >
-            Сохранить фильтры
-          </Button>
-          {saved && (
-            <Button variant="ghost" busy={command.busy} onClick={() => void forgetFilters()}>
-              Удалить сохранённые
-            </Button>
+          {!mobile && (
+            <div className="segmented">
+              <button
+                className={view === 'table' ? 'active' : ''}
+                onClick={() => setView('table')}
+                aria-label="Таблица"
+              >
+                <List size={18} />
+              </button>
+              <button
+                className={view === 'board' ? 'active' : ''}
+                onClick={() => setView('board')}
+                aria-label="Доска этапов"
+              >
+                <Columns3 size={18} />
+              </button>
+            </div>
           )}
         </div>
+        {!mobile && proposalFilters}
+        {mobile && filtersOpen && (
+          <Modal title="Фильтры заявок" onClose={() => setFiltersOpen(false)}>
+            <div className="form-body mobile-request-filters">
+              {filterControls}
+              {proposalFilters}
+              <Button onClick={() => setFiltersOpen(false)}>Показать заявки</Button>
+            </div>
+          </Modal>
+        )}
         {(notice || (saved && !changed)) && (
           <p className="filter-notice">{notice || 'Список открыт с сохранёнными фильтрами.'}</p>
         )}
@@ -716,7 +840,18 @@ export function Requests() {
         ) : view === 'table' ? (
           <DataTable
             rows={list.data?.items || []}
-            onRow={(r) => navigate(`/requests/${r.id}`)}
+            onRow={(row) => openRequest(row.id)}
+            cardsOnMobile
+            cardColumns={[
+              ...REQUEST_COLUMNS.filter((column) =>
+                ['number', 'client_name', 'commercial_stage', 'owner_name'].includes(column.key),
+              ),
+              {
+                key: 'due_at',
+                label: 'Срок',
+                render: (row) => (row.due_at ? date(row.due_at) : '—'),
+              },
+            ]}
             sort={sort}
             direction={direction}
             onSort={(key) =>
@@ -725,9 +860,13 @@ export function Requests() {
                 direction: sort === key && direction === 'desc' ? 'asc' : 'desc',
               })
             }
-            columns={columns
-              .map((key) => REQUEST_COLUMNS.find((column) => column.key === key))
-              .filter((column): column is RequestColumn => Boolean(column))}
+            columns={
+              mobile
+                ? availableColumns
+                : selectedColumns
+                    .map((key) => availableColumns.find((column) => column.key === key))
+                    .filter((column): column is RequestColumn => Boolean(column))
+            }
           />
         ) : (
           <div className="kanban">
@@ -745,7 +884,13 @@ export function Requests() {
                   {list.data?.items
                     .filter((r) => r.commercial_stage === s)
                     .map((r) => (
-                      <Link to={`/requests/${r.id}`} className="kanban-card" key={r.id}>
+                      <Link
+                        to={`/requests/${r.id}`}
+                        state={{ returnToRequests: true }}
+                        onClick={rememberList}
+                        className="kanban-card"
+                        key={r.id}
+                      >
                         <small>{r.number}</small>
                         <h3>{r.title}</h3>
                         <p>{String(r.client_name || '')}</p>
@@ -773,7 +918,7 @@ export function Requests() {
           onChange={setPage}
         />
       </div>
-      {creating && (
+      {creating && canWrite && (
         <RecordForm
           title="Новая заявка"
           endpoint="/requests"
@@ -786,10 +931,13 @@ export function Requests() {
           }
           onClose={() => {
             setCreating(false);
-            params.delete('new');
-            setParams(params);
+            if (params.has('new')) {
+              const next = new URLSearchParams(params);
+              next.delete('new');
+              setParams(next, { replace: true });
+            }
           }}
-          onSuccess={(row) => navigate(`/requests/${row.id}`)}
+          onSuccess={(row) => openRequest(row.id, true)}
         />
       )}
     </>

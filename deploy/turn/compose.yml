@@ -1,0 +1,32 @@
+name: reaktiv-crm-turn
+
+services:
+  turn:
+    image: coturn/coturn:4.19.2-r0-alpine
+    network_mode: host
+    entrypoint: ['/bin/sh', '/opt/reaktiv-turn/start.sh']
+    command: []
+    environment:
+      CRM_TURN_BIND_IP: ${CRM_TURN_BIND_IP:?Set the IPv4 address of the TURN host interface}
+      CRM_TURN_PUBLIC_IP: ${CRM_TURN_PUBLIC_IP:-}
+      CRM_TURN_SECRET: ${CRM_TURN_SECRET:?Generate a dedicated TURN shared secret}
+    volumes:
+      - ./start.sh:/opt/reaktiv-turn/start.sh:ro
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+      - /var/lib/coturn:mode=1777
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ['CMD-SHELL', 'turnutils_stunclient -p 3478 "$$CRM_TURN_BIND_IP" >/dev/null 2>&1']
+      interval: 10s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: '3'
+    restart: unless-stopped

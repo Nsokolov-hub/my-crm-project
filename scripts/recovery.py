@@ -168,6 +168,8 @@ def backup(args):
     db_args, db_name, db_user, db_pass = extract_db_args(db_url)
     container_db_user = env.get("POSTGRES_USER", db_user)
     container_db_name = env.get("POSTGRES_DB", db_name)
+    # A restored database needs the call tables, not live sessions or connection metadata.
+    dump_options = ["-Fc", "--exclude-table-data=*.chat_calls", "--exclude-table-data=*.chat_call_signals"]
 
     print(f"[{backup_id}] Starting backup in mode: {mode}")
 
@@ -191,7 +193,7 @@ def backup(args):
                 container_db_user,
                 "-d",
                 container_db_name,
-                "-Fc",
+                *dump_options,
             ]
             try:
                 with open(db_dump, "wb") as out_f:
@@ -203,7 +205,7 @@ def backup(args):
             pg_dump_bin = shutil.which("pg_dump")
             if not pg_dump_bin:
                 sys.exit("ERROR: pg_dump not found in PATH for host backup mode.")
-            cmd = [pg_dump_bin] + db_args + ["-Fc", "-f", str(db_dump), db_name]
+            cmd = [pg_dump_bin, *db_args, *dump_options, "-f", str(db_dump), db_name]
             run_env = os.environ.copy()
             if db_pass:
                 run_env["PGPASSWORD"] = db_pass

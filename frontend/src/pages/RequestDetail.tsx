@@ -1,6 +1,6 @@
 import { ArrowLeft, Paperclip, Pencil, Plus, Upload } from 'lucide-react';
 import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApi, useCommand } from '../lib/hooks';
 import { useAuth } from '../app/Auth';
 import { TableImportDialog } from '../components/TableImportDialog';
@@ -8,6 +8,7 @@ import { StockSnapshot } from '../components/StockSnapshot';
 import type { Entity, Page } from '../lib/types';
 import { requestEditFields, taskFields } from '../lib/fields';
 import { date } from '../lib/format';
+import { useMobileViewport } from '../lib/useMobileViewport';
 import {
   Badge,
   Button,
@@ -59,16 +60,25 @@ function sourceLabel(row: Entity) {
 }
 
 export function RequestDetail() {
+  const mobile = useMobileViewport();
+  const navigate = useNavigate();
+  const location = useLocation();
   const { id = '' } = useParams();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') || 'overview';
-  const request = useApi<Entity>(`/requests/${id}`);
   const auth = useAuth();
+  const canRead = auth.can('requests.read');
+  const canWrite = auth.can('requests.write');
+  const canAddTask = auth.can('tasks.write');
+  const request = useApi<Entity>(canRead ? `/requests/${id}` : null);
   const start = useCommand();
   const [importing, setImporting] = useState(false);
   const [notice, setNotice] = useState('');
   const [edit, setEdit] = useState(false);
   const [item, setItem] = useState<Entity>();
+  const [editingItem, setEditingItem] = useState(false);
+  const [comment, setComment] = useState(false);
+  const [historyRevision, setHistoryRevision] = useState(0);
   const [addingItem, setAddingItem] = useState(false);
   const [task, setTask] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -77,11 +87,15 @@ export function RequestDetail() {
   const [quoteItemIds, setQuoteItemIds] = useState<string[]>([]);
   const [reductionQuoteItemIds, setReductionQuoteItemIds] = useState<string[]>([]);
   const reductions = useApi<Page>(
-    auth.can('finance.purchase.read') ? `/requests/${id}/price-reductions` : null,
+    canRead && auth.can('finance.purchase.read') ? `/requests/${id}/price-reductions` : null,
   );
-  const counts = useApi<Page>(`/requests/${id}/items?ui_revision=${revision}`);
+  const counts = useApi<Page>(
+    canRead && !mobile ? `/requests/${id}/items?page_size=1&ui_revision=${revision}` : null,
+  );
   // The same list the attachments panel loads, so the count costs no extra request.
-  const files = useApi<Page>(`/files?entity_type=request&entity_id=${id}&page_size=100`);
+  const files = useApi<Page>(
+    canRead ? `/files?entity_type=request&entity_id=${id}&page_size=100` : null,
+  );
   const [filesOpen, setFilesOpen] = useState(false);
   const refresh = () => {
     request.refresh();
@@ -89,6 +103,12 @@ export function RequestDetail() {
     counts.refresh();
     setRevision((v) => v + 1);
   };
+  if (!canRead)
+    return (
+      <p className="info-note" role="status">
+        Нет доступа к заявкам.
+      </p>
+    );
   if (request.loading) return <Loading />;
   if (request.error) return <ErrorBox error={request.error} retry={request.refresh} />;
   if (!request.data) return null;
@@ -104,12 +124,37 @@ export function RequestDetail() {
     ...tabs.slice(4),
   ];
   const sourceColumns = (row.source_columns || []) as string[];
+  const returnToRequests = location.state?.returnToRequests === true;
+  function selectTab(nextTab: string) {
+    const next = new URLSearchParams(params);
+    next.set('tab', nextTab);
+    setParams(next, { replace: true, state: location.state });
+    request.refresh();
+  }
+  function closeItem() {
+    setItem(undefined);
+    setEditingItem(false);
+  }
   return (
     <>
-      <Link className="back-link" to="/requests">
+      <Link
+        className="back-link"
+        to="/requests"
+        onClick={(event) => {
+          if (!returnToRequests || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
+            return;
+          event.preventDefault();
+          navigate(-1);
+        }}
+      >
         <ArrowLeft size={16} />
         Все заявки
       </Link>
+      {location.state?.created && (
+        <p className="info-note" role="status">
+          Заявка {String(row.number)} создана.
+        </p>
+      )}
       <PageHeading
         eyebrow={String(row.number)}
         title={String(row.title)}
@@ -121,28 +166,42 @@ export function RequestDetail() {
               <Paperclip size={16} />
               Вложения{files.data ? ` (${files.data.total})` : ''}
             </Button>
-            <Button variant="secondary" onClick={() => setEdit(true)}>
-              <Pencil size={16} />
-              Изменить
-            </Button>
+            {canWrite && (
+              <Button variant="secondary" onClick={() => setEdit(true)}>
+                <Pencil size={16} />
+                Изменить
+              </Button>
+            )}
           </>
         }
       />
-      <nav className="tabs" aria-label="Разделы заявки">
-        {visibleTabs.map(([key, title]) => (
-          <button
-            key={key}
-            className={tab === key ? 'active' : ''}
-            onClick={() => {
-              setParams({ tab: key });
-              request.refresh();
-            }}
-          >
-            {title}
-            {key === 'items' && <span>{counts.data?.total ?? 0}</span>}
-          </button>
-        ))}
-      </nav>
+      {!mobile && (
+        <nav className="tabs request-detail-tabs" aria-label="Разделы заявки">
+          {visibleTabs.map(([key, title]) => (
+            <button
+              key={key}
+              className={tab === key ? 'active' : ''}
+              aria-current={tab === key ? 'page' : undefined}
+              onClick={() => selectTab(key)}
+            >
+              {title}
+              {key === 'items' && <span>{counts.data?.total ?? 0}</span>}
+            </button>
+          ))}
+        </nav>
+      )}
+      {mobile && (
+        <label className="mobile-request-sections">
+          Раздел заявки
+          <select value={tab} onChange={(event) => selectTab(event.target.value)}>
+            {visibleTabs.map(([key, title]) => (
+              <option key={key} value={key}>
+                {title}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {tab === 'overview' && (
         <>
           <div className="dashboard-columns">
@@ -163,10 +222,12 @@ export function RequestDetail() {
             <Section
               title="Следующее действие"
               action={
-                <Button variant="secondary" onClick={() => setTask(true)}>
-                  <Plus size={15} />
-                  Задача
-                </Button>
+                canAddTask && (
+                  <Button variant="secondary" onClick={() => setTask(true)}>
+                    <Plus size={15} />
+                    Задача
+                  </Button>
+                )
               }
             >
               {row.next_task ? (
@@ -181,19 +242,21 @@ export function RequestDetail() {
               )}
             </Section>
           </div>
-          <Section
-            title="Документы и исполнение"
-            description="Откройте этап, чтобы перейти к связанным записям."
-          >
-            <div className="workflow-links">
-              {visibleTabs.slice(2, 8).map(([key, title], i) => (
-                <button key={key} onClick={() => setParams({ tab: key })}>
-                  <span>{String(i + 1).padStart(2, '0')}</span>
-                  <strong>{title}</strong>
-                </button>
-              ))}
-            </div>
-          </Section>
+          {!mobile && (
+            <Section
+              title="Документы и исполнение"
+              description="Откройте этап, чтобы перейти к связанным записям."
+            >
+              <div className="workflow-links">
+                {visibleTabs.slice(2, 8).map(([key, title], i) => (
+                  <button key={key} onClick={() => selectTab(key)}>
+                    <span>{String(i + 1).padStart(2, '0')}</span>
+                    <strong>{title}</strong>
+                  </button>
+                ))}
+              </div>
+            </Section>
+          )}
           {!filesOpen && (
             <FilesPanel
               entityType="request"
@@ -214,51 +277,54 @@ export function RequestDetail() {
       )}
       {tab === 'items' && (
         <>
-          <div className="tab-actions">
-            <span className="selection-count">Выбрано позиций: {selectedItemIds.size}</span>
-            <Button variant="secondary" onClick={() => setAddingItem(true)}>
-              <Plus size={16} /> Добавить позицию
-            </Button>
-            {auth.can('requests.write') && (
-              <>
-                <Button variant="secondary" onClick={() => setImporting(true)}>
-                  <Upload size={16} /> Загрузить таблицу
-                </Button>
-                <Button
-                  busy={start.busy}
-                  disabled={!selectedItemIds.size}
-                  onClick={() => {
-                    void start
-                      .run<{ count: number }>(`/requests/${id}/items/start`, {
-                        item_ids: [...selectedItemIds],
-                      })
-                      .then((result) => {
-                        if (result) {
-                          setNotice(
-                            `В работу передано позиций: ${result.count}. Оплату можно внести отдельно.`,
-                          );
-                          setSelectedItemIds(new Set());
-                          refresh();
-                        }
-                      })
-                      .catch(() => undefined);
-                  }}
-                >
-                  В работу ({selectedItemIds.size})
-                </Button>
-              </>
-            )}
-            <Button
-              disabled={selectedItemIds.size === 0}
-              title={selectedItemIds.size ? undefined : 'Сначала выберите позиции заявки'}
-              onClick={() => {
-                setRfqItemIds([...selectedItemIds]);
-                setParams({ tab: 'rfqs' });
-              }}
-            >
-              Создать запрос поставщику
-            </Button>
-          </div>
+          <details className="mobile-item-tools" open={!mobile || undefined}>
+            <summary>Действия с позициями</summary>
+            <div className="tab-actions">
+              <span className="selection-count">Выбрано позиций: {selectedItemIds.size}</span>
+              {canWrite && (
+                <>
+                  <Button variant="secondary" onClick={() => setAddingItem(true)}>
+                    <Plus size={16} /> Добавить позицию
+                  </Button>
+                  <Button variant="secondary" onClick={() => setImporting(true)}>
+                    <Upload size={16} /> Загрузить таблицу
+                  </Button>
+                  <Button
+                    busy={start.busy}
+                    disabled={!selectedItemIds.size}
+                    onClick={() => {
+                      void start
+                        .run<{ count: number }>(`/requests/${id}/items/start`, {
+                          item_ids: [...selectedItemIds],
+                        })
+                        .then((result) => {
+                          if (result) {
+                            setNotice(
+                              `В работу передано позиций: ${result.count}. Оплату можно внести отдельно.`,
+                            );
+                            setSelectedItemIds(new Set());
+                            refresh();
+                          }
+                        })
+                        .catch(() => undefined);
+                    }}
+                  >
+                    В работу ({selectedItemIds.size})
+                  </Button>
+                </>
+              )}
+              <Button
+                disabled={selectedItemIds.size === 0}
+                title={selectedItemIds.size ? undefined : 'Сначала выберите позиции заявки'}
+                onClick={() => {
+                  setRfqItemIds([...selectedItemIds]);
+                  selectTab('rfqs');
+                }}
+              >
+                Создать запрос поставщику
+              </Button>
+            </div>
+          </details>
           <ErrorBox error={start.error} />
           {notice && (
             <p role="status" className="info-note">
@@ -268,6 +334,24 @@ export function RequestDetail() {
           <Collection
             title="Потребность клиента"
             onChanged={refresh}
+            cardsOnMobile
+            cardColumns={[
+              {
+                key: 'description',
+                label: 'Номенклатура',
+                render: (item) => String(item.nomenclature_name || item.description),
+              },
+              { key: 'position_number', label: 'Позиция' },
+              { key: 'quantity', label: 'Количество' },
+              { key: 'unit', label: 'Единица' },
+              { key: 'cas', label: 'CAS' },
+              { key: 'purity', label: 'Чистота' },
+              {
+                key: 'packing_name',
+                label: 'Фасовка',
+                render: (item) => String(item.packing_name || item.packaging || '—'),
+              },
+            ]}
             endpoint={`/requests/${id}/items`}
             refreshKey={revision}
             pageSize={100}
@@ -287,7 +371,10 @@ export function RequestDetail() {
                   return next;
                 }),
             }}
-            onSelect={setItem}
+            onSelect={(row) => {
+              setItem(row);
+              setEditingItem(!mobile && canWrite);
+            }}
             columns={[
               { key: 'position_number', label: '№' },
               ...(sourceColumns.length
@@ -352,11 +439,11 @@ export function RequestDetail() {
           requestId={id}
           onCalculate={(ids) => {
             setQuoteItemIds(ids);
-            setParams({ tab: 'calculations' });
+            selectTab('calculations');
           }}
           onPriceReduction={(ids) => {
             setReductionQuoteItemIds(ids);
-            setParams({ tab: 'price-reductions' });
+            selectTab('price-reductions');
           }}
         />
       )}
@@ -382,6 +469,15 @@ export function RequestDetail() {
         <>
           <Collection
             title="История изменений"
+            cardsOnMobile
+            refreshKey={historyRevision}
+            action={
+              canWrite && (
+                <Button variant="secondary" onClick={() => setComment(true)}>
+                  <Plus size={16} /> Добавить комментарий
+                </Button>
+              )
+            }
             endpoint={`/requests/${id}/history`}
             columns={[
               { key: 'created_at', label: 'Дата', render: (r) => date(r.created_at, true) },
@@ -393,7 +489,19 @@ export function RequestDetail() {
           <Chats entityType="request" entityId={id} />
         </>
       )}
-      {edit && (
+      {comment && canWrite && (
+        <RecordForm
+          title="Добавить комментарий"
+          endpoint={`/requests/${id}/history/comments`}
+          fields={[{ name: 'comment', label: 'Комментарий', type: 'textarea', required: true }]}
+          onClose={() => setComment(false)}
+          onSuccess={() => {
+            setComment(false);
+            setHistoryRevision((value) => value + 1);
+          }}
+        />
+      )}
+      {edit && canWrite && (
         <RecordForm
           title="Изменить заявку"
           endpoint={`/requests/${id}`}
@@ -418,18 +526,41 @@ export function RequestDetail() {
           }}
         />
       )}
-      {item && (
+      {item && !editingItem && (
+        <Modal title={String(item.nomenclature_name || item.description)} onClose={closeItem}>
+          <div className="form-body">
+            <DetailPairs
+              values={{
+                Позиция: item.position_number,
+                Количество: item.quantity,
+                Единица: item.unit,
+                CAS: item.cas,
+                Фасовка: item.packing_name || item.packaging,
+                Артикул: item.article,
+                Чистота: item.purity,
+                Комментарий: item.comment,
+              }}
+            />
+            {canWrite && (
+              <Button variant="secondary" onClick={() => setEditingItem(true)}>
+                Открыть полную форму позиции
+              </Button>
+            )}
+          </div>
+        </Modal>
+      )}
+      {item && editingItem && canWrite && (
         <RequestItemEditor
           requestId={id}
           initial={item}
-          onClose={() => setItem(undefined)}
+          onClose={closeItem}
           onSaved={() => {
-            setItem(undefined);
+            closeItem();
             refresh();
           }}
         />
       )}
-      {task && (
+      {task && canAddTask && (
         <RecordForm
           title="Следующее действие"
           endpoint="/tasks"

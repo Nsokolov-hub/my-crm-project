@@ -3,12 +3,13 @@
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import Field
-from sqlalchemy import or_, select
+from sqlalchemy import and_, false, func, or_, select
 
 from app.business.common import calendar_visible, managers
 from app.commerce.calculator import dec
+from app.commerce.financial import RequestAccess
 from app.commerce.models import Calculation, Execution
 from app.commerce.schemas import VersionCommand
 from app.core.db import DB, utcnow
@@ -129,10 +130,33 @@ class ReviewDecision(VersionCommand):
     outside_payment_days: bool = False
 
 
+def review_view(value: dict, access: RequestAccess) -> dict:
+    kind = value["kind"]
+    request_id = value.get("request_id")
+    snapshot = value.get("snapshot") or {}
+    if kind == "calculation" and not (
+        access.allows(request_id, "finance.calculations.read")
+        and access.allows(request_id, "finance.profit.read")
+    ):
+        snapshot = {"lines": [{"description": line.get("description")} for line in snapshot.get("lines", [])]}
+    if kind.startswith("price_reduction_") and not access.allows(request_id, "finance.purchase.read"):
+        fields = {"quote_item_id", "nomenclature_name", "supplier_name", "article"}
+        snapshot = {
+            **snapshot,
+            "items": [{key: detail for key, detail in item.items() if key in fields}
+                      for item in snapshot.get("items", [])],
+        }
+    return {**value, "snapshot": snapshot}
+
+
 @router.get("/workflow-approvals")
-def reviews(db: DB, user: Actor, status: str | None = None):
+def reviews(db: DB, user: Actor, status: str | None = None, request_id: str | None = None,
+            summary: bool = False, page_number: int = Query(1, alias="page", ge=1),
+            page_size: int = Query(100, ge=1, le=100),
+            q: str = "", sort: str = "created_at", direction: str = "desc"):
     query = select(WorkflowReview)
-    if not can(db, user, "approvals.decide"):
+    global_decision = can(db, user, "approvals.decide")
+    if not global_decision:
         query = query.where(or_(
             WorkflowReview.submitted_by == user.id,
             WorkflowReview.reviewer_id == user.id,
@@ -161,17 +185,46 @@ def reviews(db: DB, user: Actor, status: str | None = None):
     query = query.where(
         or_(WorkflowReview.kind != "calendar", WorkflowReview.entity_id.not_in(hidden_calendar))
     )
+    allowed_calendar = cashflow.visible_query(db, user).with_only_columns(CalendarEntry.id)
+    query = query.where(or_(WorkflowReview.kind != "calendar", WorkflowReview.entity_id.in_(allowed_calendar)))
+    if request_id:
+        check_request(db, user, request_id)
+        query = query.where(WorkflowReview.request_id == request_id)
     if status:
         query = query.where(WorkflowReview.status == status)
-    result = page(db, query.order_by(WorkflowReview.created_at.desc()), 1, 100)
-    global_decision = can(db, user, "approvals.decide")
-    for item in result["items"]:
-        item["can_decide"] = (
-            item.get("reviewer_id") == user.id
-            or (not item.get("reviewer_id") and global_decision)
-        ) and item.get("status") == "pending"
+    if q:
+        query = query.where(WorkflowReview.title.ilike(f"%{q}%"))
+    columns = {"title": WorkflowReview.title, "status": WorkflowReview.status, "created_at": WorkflowReview.created_at}
+    column = columns.get(sort, WorkflowReview.created_at)
+    order = column.asc() if direction == "asc" else column.desc()
+    unassigned_decision = and_(WorkflowReview.reviewer_id.is_(None), or_(
+        WorkflowReview.request_id.is_(None),
+        WorkflowReview.request_id.in_(select(CRMRequest.id).where(
+            request_predicate(db, user, "approvals.decide")
+        )),
+    )) if global_decision else false()
+    decidable = and_(WorkflowReview.status == "pending", or_(
+        WorkflowReview.reviewer_id == user.id, unassigned_decision,
+    ))
+    if summary:
+        total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+        count = db.scalar(select(func.count()).select_from(query.where(decidable).subquery())) or 0
+        items = db.execute(query.with_only_columns(WorkflowReview.id, decidable.label("can_decide"))
+                           .order_by(order, WorkflowReview.id)
+                           .offset((page_number - 1) * page_size).limit(page_size)).mappings()
+        return {"items": [dict(item) for item in items], "total": total, "decidable": count,
+                "page": page_number, "page_size": page_size}
+    result = page(db, query.order_by(order, WorkflowReview.id), page_number, page_size)
+    access = RequestAccess(db, user)
+    result["items"] = [
+        {**review_view(item, access), "can_decide": item["status"] == "pending" and (
+            item["reviewer_id"] == user.id or (not item["reviewer_id"] and global_decision and (
+                not item["request_id"] or access.allows(item["request_id"], "approvals.decide")
+            ))
+        )}
+        for item in result["items"]
+    ]
     return result
-
 
 @router.post("/workflow-approvals/{review_id}/decision")
 def review_decision(review_id: str, data: ReviewDecision, db: DB, user: Actor):
@@ -181,6 +234,18 @@ def review_decision(review_id: str, data: ReviewDecision, db: DB, user: Actor):
             error("NOT_FOUND", "Согласование недоступно", 404)
     else:
         require_permission(db, user, "approvals.decide")
+    if assigned and assigned.request_id:
+        check_request(db, user, assigned.request_id, "requests.read" if assigned.reviewer_id else "approvals.decide")
+    if assigned and assigned.kind == "calendar":
+        entry = db.get(CalendarEntry, assigned.entity_id)
+        if entry is None:
+            error("NOT_FOUND", "Платёж недоступен", 404)
+        calendar_visible(db, user, entry)
+    if assigned and assigned.kind == "task":
+        from app.crm.models import Task
+
+        if not db.scalar(select(Task.id).where(Task.id == assigned.entity_id, task_predicate(db, user))):
+            error("NOT_FOUND", "Задача недоступна", 404)
 
     def operation():
         row = lock(db, WorkflowReview, review_id)
@@ -238,5 +303,6 @@ def review_decision(review_id: str, data: ReviewDecision, db: DB, user: Actor):
         return serialize(row)
 
     return idem(
-        db, user, data.idempotency_key, f"review:{review_id}", data.model_dump(mode="json"), operation
+        db, user, data.idempotency_key, f"review:{review_id}", data.model_dump(mode="json"), operation,
+        lambda value: review_view(value, RequestAccess(db, user)),
     )

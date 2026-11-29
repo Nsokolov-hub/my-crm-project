@@ -11,7 +11,8 @@ import {
   Globe,
   LayoutDashboard,
   LogOut,
-  Menu,
+  Ellipsis,
+  Download,
   PackageCheck,
   MessageSquare,
   Phone,
@@ -19,31 +20,51 @@ import {
   Settings2,
   Truck,
   Wallet,
-  X,
   ClipboardList,
   CheckCheck,
 } from 'lucide-react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { useAuth } from './Auth';
-import { Loading } from '../components/ui';
+import { ChatCallProvider } from './ChatCalls';
+import { Button, Loading, Modal } from '../components/ui';
 import { api } from '../lib/api';
 import { useApi, usePolling } from '../lib/hooks';
-import { connectLiveEvents, disconnectLiveEvents, useLiveEvents } from '../lib/liveEvents';
+import { useLiveEvents } from '../lib/liveEvents';
 import type { Page } from '../lib/types';
 import { ErrorBoundary } from '../components/ErrorBoundary';
+import { useMobileViewport } from '../lib/useMobileViewport';
+import { requestInstall, useInstallMode, usesAppleInstallMenu } from '../pwa/install';
 import '../styles/communication-v2.scss';
 import '../styles/business.scss';
 const links = [
-  { label: 'Рабочий стол', path: '/', icon: LayoutDashboard, permission: undefined },
-  { label: 'Заявки', path: '/requests', icon: ClipboardList, permission: 'requests.read' },
+  {
+    label: 'Рабочий стол',
+    mobileLabel: 'Сегодня',
+    path: '/',
+    icon: LayoutDashboard,
+    permission: undefined,
+  },
+  {
+    label: 'Заявки',
+    mobileLabel: 'Заявки',
+    path: '/requests',
+    icon: ClipboardList,
+    permission: 'requests.read',
+  },
   {
     label: 'Заявки с сайта',
     path: '/site-requests',
     icon: Globe,
     permission: 'site_requests.read',
   },
-  { label: 'Клиенты', path: '/clients', icon: Building2, permission: 'clients.read' },
+  {
+    label: 'Клиенты',
+    mobileLabel: 'Клиенты',
+    path: '/clients',
+    icon: Building2,
+    permission: 'clients.read',
+  },
   { label: 'Контакты', path: '/contacts', icon: Building2, permission: 'clients.read' },
   { label: 'База обзвона', path: '/calls', icon: Phone, permission: 'clients.read' },
   { label: 'Задачи', path: '/tasks', icon: CheckCheck, permission: 'tasks.read' },
@@ -75,11 +96,49 @@ const operations = [
   { label: 'Согласования', path: '/approvals', icon: ClipboardCheck, permission: 'requests.read' },
   { label: 'Волны поставок', path: '/waves', icon: Truck, permission: 'requests.read' },
 ];
+const team = [
+  {
+    label: 'Аналитика',
+    path: '/analytics',
+    icon: ChartNoAxesCombined,
+    permission: 'analytics.read',
+  },
+  { label: 'Обсуждения', path: '/chats', icon: MessageSquare, permission: 'chats.use' },
+];
+const accountLinks = [
+  { label: 'Настройки', mobileLabel: 'Мой аккаунт', path: '/settings', icon: Settings2 },
+  {
+    label: 'Помощь и процессы',
+    mobileLabel: 'Помощь и процессы',
+    path: '/guide',
+    icon: CircleHelp,
+  },
+];
+
 export function Layout() {
+  return (
+    <ChatCallProvider>
+      <WorkspaceLayout />
+    </ChatCallProvider>
+  );
+}
+
+function WorkspaceLayout() {
   const auth = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const [mobile, setMobile] = useState(false);
+  const [routeMemory] = useState(() => new Map<string, unknown>());
+  useLayoutEffect(() => {
+    if (window.scrollY) window.scrollTo(0, 0);
+  }, [location.pathname]);
+  const mobile = useMobileViewport();
+  const [more, setMore] = useState(false);
+  const [installHelp, setInstallHelp] = useState(false);
+  const installMode = useInstallMode();
+  function closeMore() {
+    setMore(false);
+    setInstallHelp(false);
+  }
   const [search, setSearch] = useState('');
   const notifications = useApi<Page>('/notifications?read=false&page_size=1');
   const refreshNotifications = notifications.refresh;
@@ -93,7 +152,7 @@ export function Layout() {
     !permission || [permission].flat().some((code) => auth.can(code));
   const availableLinks = links.filter((link) => allowed(link.permission));
   const availableOperations = operations.filter((link) => allowed(link.permission));
-  const canSeeAnalytics = auth.can('analytics.read');
+  const availableTeam = team.filter((link) => allowed(link.permission));
   const canUseChats = auth.can('chats.use');
   const [unreadChats, setUnreadChats] = useState(0);
   const refreshChats = useCallback(() => {
@@ -108,11 +167,6 @@ export function Layout() {
     return () => window.removeEventListener('crm:chats-read', refreshChats);
   }, [refreshChats]);
   usePolling(refreshChats, canUseChats ? 10000 : null);
-  // One event stream per tab while signed in; the badges refresh as soon as something happens.
-  useEffect(() => {
-    connectLiveEvents();
-    return disconnectLiveEvents;
-  }, []);
   useLiveEvents((event) => {
     if (event.kind === 'notification' || event.kind === 'resync') refreshNotifications();
     if (event.kind === 'chat' || event.kind === 'resync') refreshChats();
@@ -122,94 +176,78 @@ export function Layout() {
       <a className="skip-link" href="#main-content">
         Перейти к содержимому
       </a>
-      {mobile && (
-        <button
-          className="sidebar-scrim"
-          aria-label="Закрыть меню"
-          onClick={() => setMobile(false)}
-        />
-      )}
-      <aside className={`sidebar ${mobile ? 'open' : ''}`}>
-        <NavLink to="/" className="brand" onClick={() => setMobile(false)}>
-          <span className="brand-symbol">
-            <FlaskConical size={23} />
-          </span>
-          <span>
-            реактив<span className="brand-crm"> CRM</span>
-          </span>
-        </NavLink>
-        <button className="workspace-switch" onClick={() => navigate('/settings')}>
-          <span className="workspace-avatar">Р</span>
-          <span>
-            Рабочее пространство<small>Продажи и закупки</small>
-          </span>
-          <ChevronDown size={16} />
-        </button>
-        <nav aria-label="Основная навигация">
-          <span className="nav-label">Работа</span>
-          {availableLinks.map(({ label, path, icon: Icon }) => (
-            <NavLink key={path} to={path} end={path === '/'} onClick={() => setMobile(false)}>
-              <Icon size={19} />
-              {label}
-            </NavLink>
-          ))}
-          {availableOperations.length > 0 && (
-            <>
-              <span className="nav-label">Операции</span>
-              {availableOperations.map(({ label, path, icon: Icon }) => (
-                <NavLink key={path} to={path} onClick={() => setMobile(false)}>
-                  <Icon size={19} />
-                  {label}
-                </NavLink>
-              ))}
-            </>
-          )}
-          {(canSeeAnalytics || canUseChats) && <span className="nav-label">Команда</span>}
-          {canSeeAnalytics && (
-            <NavLink to="/analytics" onClick={() => setMobile(false)}>
-              <ChartNoAxesCombined size={19} />
-              Аналитика
-            </NavLink>
-          )}
-          {canUseChats && (
-            <NavLink
-              to="/chats"
-              onClick={() => setMobile(false)}
-              aria-label={`Обсуждения, непрочитанных сообщений: ${unreadChats}`}
-            >
-              <MessageSquare size={19} />
-              Обсуждения
-              {unreadChats > 0 && (
-                <span className="nav-unread-badge" aria-hidden="true">
-                  {unreadChats > 99 ? '99+' : unreadChats}
-                </span>
-              )}
-            </NavLink>
-          )}
-        </nav>
-        <div className="sidebar-bottom">
-          <NavLink to="/settings" onClick={() => setMobile(false)}>
-            <Settings2 size={19} />
-            Настройки
+      {!mobile && (
+        <aside className="sidebar">
+          <NavLink to="/" className="brand">
+            <span className="brand-symbol">
+              <FlaskConical size={23} />
+            </span>
+            <span>
+              реактив<span className="brand-crm"> CRM</span>
+            </span>
           </NavLink>
-          <NavLink to="/guide" onClick={() => setMobile(false)}>
-            <CircleHelp size={19} />
-            Помощь и процессы
-          </NavLink>
-          <div className="sidebar-note">
-            <span className="online-dot" /> Единое пространство команды
+          <button className="workspace-switch" onClick={() => navigate('/settings')}>
+            <span className="workspace-avatar">Р</span>
+            <span>
+              Рабочее пространство<small>Продажи и закупки</small>
+            </span>
+            <ChevronDown size={16} />
+          </button>
+          <nav aria-label="Основная навигация">
+            <span className="nav-label">Работа</span>
+            {availableLinks.map(({ label, path, icon: Icon }) => (
+              <NavLink key={path} to={path} end={path === '/'}>
+                <Icon size={19} />
+                {label}
+              </NavLink>
+            ))}
+            {availableOperations.length > 0 && (
+              <>
+                <span className="nav-label">Операции</span>
+                {availableOperations.map(({ label, path, icon: Icon }) => (
+                  <NavLink key={path} to={path}>
+                    <Icon size={19} />
+                    {label}
+                  </NavLink>
+                ))}
+              </>
+            )}
+            {availableTeam.length > 0 && <span className="nav-label">Команда</span>}
+            {availableTeam.map(({ label, path, icon: Icon }) => (
+              <NavLink key={path} to={path}>
+                <Icon size={19} />
+                {label}
+                {path === '/chats' && unreadChats > 0 && (
+                  <span className="nav-unread-badge" aria-label={`Непрочитанных: ${unreadChats}`}>
+                    {unreadChats > 99 ? '99+' : unreadChats}
+                  </span>
+                )}
+              </NavLink>
+            ))}
+          </nav>
+          <div className="sidebar-bottom">
+            {accountLinks.map(({ label, path, icon: Icon }) => (
+              <NavLink key={path} to={path}>
+                <Icon size={19} />
+                {label}
+              </NavLink>
+            ))}
+            <div className="sidebar-note">
+              <span className="online-dot" /> Единое пространство команды
+            </div>
           </div>
-        </div>
-      </aside>
+        </aside>
+      )}
       <div className="main-shell">
         <header className="topbar">
-          <button
-            className="icon-button mobile-menu"
-            aria-label={mobile ? 'Закрыть меню' : 'Открыть меню'}
-            onClick={() => setMobile(!mobile)}
-          >
-            {mobile ? <X size={22} /> : <Menu size={22} />}
-          </button>
+          <NavLink to="/" className="brand mobile-brand">
+            <span className="brand-symbol">
+              <FlaskConical size={21} />
+            </span>
+            <span>
+              реактив<span className="brand-crm"> CRM</span>
+            </span>
+          </NavLink>
           <span className="topbar-label">
             CRM / <strong>Рабочее пространство</strong>
           </span>
@@ -238,7 +276,7 @@ export function Layout() {
             <NavLink
               className="icon-button notification-button"
               to="/notifications"
-              aria-label="Уведомления"
+              aria-label={`Уведомления, непрочитанных: ${notifications.data?.unread || 0}`}
             >
               <Bell size={20} />
               {Boolean(notifications.data?.unread) && (
@@ -269,10 +307,10 @@ export function Layout() {
             </button>
           </div>
         </header>
-        <main id="main-content" className="main-content">
+        <main id="main-content" className="main-content" tabIndex={-1}>
           <ErrorBoundary resetKey={location.pathname}>
             <Suspense fallback={<Loading />}>
-              <Outlet />
+              <Outlet context={routeMemory} />
             </Suspense>
           </ErrorBoundary>
         </main>
@@ -281,6 +319,75 @@ export function Layout() {
           <span>Часовой пояс: Москва, UTC+3</span>
         </footer>
       </div>
+      {mobile && (
+        <nav className="mobile-bottom-nav" aria-label="Мобильная навигация">
+          {availableLinks
+            .filter((link) => link.mobileLabel)
+            .map(({ mobileLabel, path, icon: Icon }) => (
+              <NavLink key={path} to={path} end={path === '/'}>
+                <Icon size={21} aria-hidden="true" />
+                {mobileLabel}
+              </NavLink>
+            ))}
+          <button type="button" aria-expanded={mobile && more} onClick={() => setMore(true)}>
+            <Ellipsis size={23} aria-hidden="true" />
+            Ещё
+          </button>
+        </nav>
+      )}
+      {mobile && more && (
+        <Modal title={installHelp ? 'Установить Реактив CRM' : 'Ещё'} onClose={closeMore}>
+          {installHelp ? (
+            <div className="form-body install-help">
+              {installMode === 'prompt' ? (
+                <Button onClick={() => void requestInstall().catch(() => undefined)}>
+                  <Download size={18} /> Установить приложение
+                </Button>
+              ) : usesAppleInstallMenu() ? (
+                <p>Откройте CRM в Safari, нажмите «Поделиться» и выберите «На экран „Домой“».</p>
+              ) : (
+                <p>
+                  Откройте меню браузера и выберите «Установить приложение» или «Добавить на главный
+                  экран», если этот пункт доступен.
+                </p>
+              )}
+              <Button variant="secondary" onClick={() => setInstallHelp(false)}>
+                Назад в меню
+              </Button>
+            </div>
+          ) : (
+            <nav className="mobile-more-links" aria-label="Другие разделы">
+              {[
+                ...availableLinks.filter((link) => !link.mobileLabel),
+                ...availableOperations,
+                ...availableTeam,
+              ].map(({ label, path, icon: Icon }) => (
+                <NavLink key={path} to={path} onClick={closeMore}>
+                  <Icon size={20} aria-hidden="true" /> {label}
+                  {path === '/chats' && unreadChats > 0 && (
+                    <span className="nav-unread-badge">
+                      {unreadChats > 99 ? '99+' : unreadChats}
+                    </span>
+                  )}
+                </NavLink>
+              ))}
+              {accountLinks.map(({ mobileLabel, path, icon: Icon }) => (
+                <NavLink key={path} to={path} onClick={closeMore}>
+                  <Icon size={20} aria-hidden="true" /> {mobileLabel}
+                </NavLink>
+              ))}
+              {installMode !== 'installed' && (
+                <button type="button" onClick={() => setInstallHelp(true)}>
+                  <Download size={20} aria-hidden="true" /> Установить приложение
+                </button>
+              )}
+              <button type="button" onClick={() => void auth.logout()}>
+                <LogOut size={20} aria-hidden="true" /> Выйти
+              </button>
+            </nav>
+          )}
+        </Modal>
+      )}
     </div>
   );
 }

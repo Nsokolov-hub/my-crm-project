@@ -8,15 +8,16 @@ import {
   DataTable,
   DetailPairs,
   ErrorBox,
+  Loading,
   Modal,
   PageHeading,
   Section,
 } from '../components/ui';
-import { download } from '../lib/api';
+import { DocumentFiles } from '../components/DocumentFiles';
 import { date, decimal } from '../lib/format';
 import { useApi, useCommand } from '../lib/hooks';
 import type { Entity, Page } from '../lib/types';
-import { WorkflowApprovals } from './Business';
+import { WorkflowApprovals } from './WorkflowApprovals';
 import { ApprovalDecision } from './Fulfillment';
 const names = { documents: 'Документы', payments: 'Оплаты', approvals: 'Согласования' };
 
@@ -32,7 +33,8 @@ export function ApprovalTitle({ row }: { row: Entity }) {
 
 /** Client payments declared in requests and waiting for someone to confirm the receipt. */
 export function PaymentConfirmations() {
-  const list = useApi<Page>('/payments?status=declared&page_size=100');
+  const [page, setPage] = useState(1);
+  const list = useApi<Page>(`/payments?status=declared&confirmable=true&page=${page}&page_size=25`);
   const operation = useCommand();
   const [selected, setSelected] = useState<Entity>();
   const rows = list.data?.items || [];
@@ -43,7 +45,8 @@ export function PaymentConfirmations() {
       .catch(() => undefined);
     if (!result) return;
     setSelected(undefined);
-    list.refresh();
+    if (rows.length === 1 && page > 1) setPage(page - 1);
+    else list.refresh();
     window.dispatchEvent(new Event('crm:notifications-read'));
   }
   return (
@@ -52,21 +55,53 @@ export function PaymentConfirmations() {
       description="Платежи, которые менеджеры заявили в заявках. Подтвердите поступление здесь или в заявке; распределение по счетам — во вкладке «Оплаты» заявки."
     >
       <ErrorBox error={list.error} retry={list.refresh} />
-      <DataTable
-        rows={rows}
-        onRow={setSelected}
-        empty={<p className="muted form-body">Неподтверждённых оплат нет.</p>}
-        columns={[
-          { key: 'request_number', label: 'Заявка', render: (r) => `№${String(r.request_number)}` },
-          { key: 'client_name', label: 'Клиент' },
-          { key: 'number', label: 'Платёжный документ' },
-          { key: 'payment_date', label: 'Дата', render: (r) => date(r.payment_date) },
-          { key: 'amount', label: 'Сумма', render: (r) => `${decimal(r.amount)} ${r.currency}` },
-          { key: 'declared_by_name', label: 'Заявил' },
-        ]}
-      />
+      {list.loading ? (
+        <Loading />
+      ) : list.error ? null : (
+        <DataTable
+          cardsOnMobile
+          rows={rows}
+          onRow={setSelected}
+          empty={<p className="muted form-body">Неподтверждённых оплат нет.</p>}
+          columns={[
+            {
+              key: 'request_number',
+              label: 'Заявка',
+              render: (r) => `№${String(r.request_number)}`,
+            },
+            { key: 'client_name', label: 'Клиент' },
+            { key: 'number', label: 'Платёжный документ' },
+            { key: 'payment_date', label: 'Дата', render: (r) => date(r.payment_date) },
+            { key: 'amount', label: 'Сумма', render: (r) => `${decimal(r.amount)} ${r.currency}` },
+            { key: 'declared_by_name', label: 'Заявил' },
+          ]}
+        />
+      )}
+      {(page > 1 || rows.length === 25) && (
+        <div className="inline-actions">
+          <Button
+            variant="secondary"
+            disabled={page === 1 || list.loading}
+            onClick={() => setPage((value) => value - 1)}
+          >
+            Назад
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={rows.length < 25 || list.loading}
+            onClick={() => setPage((value) => value + 1)}
+          >
+            Дальше
+          </Button>
+        </div>
+      )}
       {selected && (
-        <Modal title={`Платёж ${String(selected.number)}`} onClose={() => setSelected(undefined)}>
+        <Modal
+          title={`Платёж ${String(selected.number)}`}
+          onClose={() => {
+            if (!operation.busy && !operation.uncertain) setSelected(undefined);
+          }}
+        >
           <div className="form-body">
             <ErrorBox error={operation.error} />
             <DetailPairs
@@ -81,7 +116,7 @@ export function PaymentConfirmations() {
             />
             <div className="inline-actions">
               <Button busy={operation.busy} onClick={() => void confirm()}>
-                Подтвердить поступление
+                {operation.uncertain ? 'Повторить подтверждение' : 'Подтвердить поступление'}
               </Button>
               <Link
                 className="button secondary"
@@ -101,14 +136,13 @@ export function Registry({ kind }: { kind: keyof typeof names }) {
   const [selected, setSelected] = useState<Entity>();
   const [decision, setDecision] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [error, setError] = useState<unknown>();
   return (
     <>
       <PageHeading title={names[kind]} description="Общий реестр доступных вам заявок." />
-      <ErrorBox error={error} />
       {kind === 'approvals' && auth.can('payments.confirm') && <PaymentConfirmations />}
       {kind === 'approvals' && <WorkflowApprovals />}
       <Collection
+        cardsOnMobile
         title={names[kind]}
         endpoint={`/${kind}`}
         refreshKey={revision}
@@ -187,23 +221,14 @@ export function Registry({ kind }: { kind: keyof typeof names }) {
                 Открыть заявку
               </Link>
               {kind === 'documents' &&
-                ['pdf', 'xlsx'].map((format) => (
-                  <Button
-                    key={format}
-                    variant="secondary"
-                    onClick={() =>
-                      void download(
-                        `/documents/${selected.id}/file?format=${format}`,
-                        `${String(selected.file_name || selected.number)}.${format}`,
-                      ).catch(setError)
-                    }
-                  >
-                    {format.toUpperCase()}
-                  </Button>
-                ))}
-              {kind === 'approvals' && selected.status === 'pending' && (
-                <Button onClick={() => setDecision(true)}>Принять решение</Button>
-              )}
+                auth.can('exports.download') &&
+                selected.can_download !== false && <DocumentFiles row={selected} />}
+              {kind === 'approvals' &&
+                selected.status === 'pending' &&
+                auth.can('approvals.decide') &&
+                selected.can_decide !== false && (
+                  <Button onClick={() => setDecision(true)}>Принять решение</Button>
+                )}
             </div>
           </div>
         </Modal>

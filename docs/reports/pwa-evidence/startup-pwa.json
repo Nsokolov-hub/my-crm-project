@@ -1,0 +1,118 @@
+{
+  "browser": "158.0.8127.88",
+  "workingApi": "/api/v1/tasks?page_size=5",
+  "cold": [
+    {
+      "milliseconds": 677,
+      "initialBytes": 478369,
+      "apiRequests": 9,
+      "offlineReadyMilliseconds": 698
+    },
+    {
+      "milliseconds": 684,
+      "initialBytes": 478369,
+      "apiRequests": 9,
+      "offlineReadyMilliseconds": 705
+    },
+    {
+      "milliseconds": 669,
+      "initialBytes": 478369,
+      "apiRequests": 9,
+      "offlineReadyMilliseconds": 691
+    },
+    {
+      "milliseconds": 700,
+      "initialBytes": 478369,
+      "apiRequests": 9,
+      "offlineReadyMilliseconds": 720
+    },
+    {
+      "milliseconds": 689,
+      "initialBytes": 478369,
+      "apiRequests": 9,
+      "offlineReadyMilliseconds": 710
+    },
+    {
+      "milliseconds": 699,
+      "initialBytes": 478369,
+      "apiRequests": 9,
+      "offlineReadyMilliseconds": 718
+    },
+    {
+      "milliseconds": 699,
+      "initialBytes": 478369,
+      "apiRequests": 9,
+      "offlineReadyMilliseconds": 718
+    },
+    {
+      "milliseconds": 699,
+      "initialBytes": 478369,
+      "apiRequests": 9,
+      "offlineReadyMilliseconds": 717
+    },
+    {
+      "milliseconds": 651,
+      "initialBytes": 478369,
+      "apiRequests": 9,
+      "offlineReadyMilliseconds": 671
+    },
+    {
+      "milliseconds": 684,
+      "initialBytes": 478369,
+      "apiRequests": 9,
+      "offlineReadyMilliseconds": 703
+    }
+  ],
+  "warm": [
+    {
+      "milliseconds": 235,
+      "initialBytes": 0,
+      "apiRequests": 9
+    },
+    {
+      "milliseconds": 235,
+      "initialBytes": 0,
+      "apiRequests": 9
+    },
+    {
+      "milliseconds": 231,
+      "initialBytes": 0,
+      "apiRequests": 9
+    },
+    {
+      "milliseconds": 225,
+      "initialBytes": 0,
+      "apiRequests": 9
+    },
+    {
+      "milliseconds": 232,
+      "initialBytes": 0,
+      "apiRequests": 9
+    },
+    {
+      "milliseconds": 233,
+      "initialBytes": 0,
+      "apiRequests": 9
+    },
+    {
+      "milliseconds": 234,
+      "initialBytes": 0,
+      "apiRequests": 9
+    },
+    {
+      "milliseconds": 230,
+      "initialBytes": 0,
+      "apiRequests": 9
+    },
+    {
+      "milliseconds": 234,
+      "initialBytes": 0,
+      "apiRequests": 9
+    },
+    {
+      "milliseconds": 224,
+      "initialBytes": 0,
+      "apiRequests": 9
+    }
+  ]
+}

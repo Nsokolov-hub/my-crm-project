@@ -99,6 +99,33 @@ describe('hooks/useCommand', () => {
 
     expect(providedKey).toBe(firstKey);
   });
+
+  it('keeps an uncertain chat message replayable after refreshing data', async () => {
+    const path = '/chats/team/messages';
+    const body = { content: '', file_ids: ['voice-id'] };
+    vi.mocked(apiModule.api)
+      .mockRejectedValueOnce(
+        Object.assign(new Error('Connection lost'), { code: 'result_unknown' }),
+      )
+      .mockResolvedValueOnce({ id: 'message-id' });
+    const { result } = renderHook(() => useCommand());
+
+    await act(async () => {
+      await expect(result.current.run(path, body)).rejects.toThrow('Connection lost');
+    });
+    expect(result.current.uncertain).toBe(true);
+    const firstKey = vi.mocked(apiModule.api).mock.calls[0][1]?.key;
+
+    await act(async () => result.current.reconcile());
+    expect(result.current.uncertain).toBe(false);
+    await act(async () => {
+      await expect(result.current.run(path, body)).resolves.toEqual({ id: 'message-id' });
+    });
+    expect(apiModule.api).toHaveBeenLastCalledWith(
+      path,
+      expect.objectContaining({ key: firstKey }),
+    );
+  });
 });
 
 describe('hooks/useDirtyProtection', () => {

@@ -1,85 +1,77 @@
-import { test, expect } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { seedRequest } from './pwa-fixtures';
 
-/**
- * E2E tests for the key authentication and role-based access path.
- * These verify the critical user flow: login → dashboard → navigate.
- *
- * NOTE: These tests require a running backend at the configured baseURL.
- * They are designed to run against the dev environment or a test docker-compose stack.
- */
+const email = process.env.CRM_E2E_EMAIL;
+const password = process.env.CRM_E2E_PASSWORD;
 
-test.describe('Authentication and Role-Based Access', () => {
-  test('login page renders and rejects invalid credentials', async ({ page }) => {
-    await page.goto('/');
-    // Should redirect to login page if not authenticated
-    await expect(page).toHaveURL(/login/);
-    // Login form should be visible
-    await expect(page.getByLabel(/почта|email/i)).toBeVisible();
-    await expect(page.getByLabel(/пароль|password/i)).toBeVisible();
+async function login(page: Page, user = email) {
+  await page.getByLabel('Рабочая почта').fill(user!);
+  await page.getByLabel('Пароль', { exact: true }).fill(password!);
+  await page.getByRole('button', { name: 'Войти в CRM' }).click();
+}
 
-    // Submit with invalid credentials
-    await page.getByLabel(/почта|email/i).fill('invalid@test.com');
-    await page.getByLabel(/пароль|password/i).fill('wrongpassword123');
-    await page.getByRole('button', { name: /войти/i }).click();
-
-    // Should show error and stay on login page
-    await expect(page.locator('.error-box, [role="alert"]')).toBeVisible({ timeout: 5000 });
-    await expect(page).toHaveURL(/login/);
-  });
-
-  test('unauthenticated user cannot access dashboard', async ({ page }) => {
-    await page.goto('/dashboard');
-    // Should redirect to login
-    await expect(page).toHaveURL(/login/);
-  });
-
-  test('unauthenticated user cannot access settings', async ({ page }) => {
-    await page.goto('/settings');
-    // Should redirect to login
-    await expect(page).toHaveURL(/login/);
-  });
-
-  test('unauthenticated user cannot access requests', async ({ page }) => {
-    await page.goto('/requests');
-    // Should redirect to login
-    await expect(page).toHaveURL(/login/);
-  });
+test('keeps the deep link and distinguishes a rejected login', async ({ page }) => {
+  await page.goto('/requests/record-for-deep-link?tab=documents');
+  await expect(page.getByLabel('Рабочая почта')).toBeVisible();
+  await expect(page.getByLabel('Пароль', { exact: true })).toHaveAttribute('type', 'password');
+  await expect(page).toHaveURL(/\/requests\/record-for-deep-link\?tab=documents$/);
+  await page.getByLabel('Рабочая почта').fill('invalid@pwa.example.com');
+  await page.getByLabel('Пароль', { exact: true }).fill('incorrect-password');
+  await page.getByRole('button', { name: 'Войти в CRM' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page).toHaveURL(/\/requests\/record-for-deep-link\?tab=documents$/);
 });
 
-test.describe('Navigation Structure', () => {
-  test('login page has required form elements', async ({ page }) => {
-    await page.goto('/login');
-
-    // Check form structure
-    const emailInput = page.getByLabel(/почта|email/i);
-    const passwordInput = page.getByLabel(/пароль|password/i);
-    const submitButton = page.getByRole('button', { name: /войти/i });
-
-    await expect(emailInput).toBeVisible();
-    await expect(passwordInput).toBeVisible();
-    await expect(submitButton).toBeVisible();
-
-    // Password field should be of type password
-    await expect(passwordInput).toHaveAttribute('type', 'password');
-  });
+test('keeps an existing request and its tab through login and a reopen', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  test.skip(!email || !password, 'Requires a synthetic CRM account');
+  const { id, title } = await seedRequest(request, baseURL!);
+  const route = `/requests/${id}?tab=documents`;
+  await page.goto(route);
+  await expect(page.getByLabel('Рабочая почта')).toBeVisible();
+  await login(page);
+  await expect(page).toHaveURL(route);
+  await expect(page.getByRole('heading', { name: title })).toBeVisible();
+  await page.reload();
+  await expect(page).toHaveURL(route);
+  await expect(page.getByRole('heading', { name: title })).toBeVisible();
 });
 
-test.describe('Datetime Handling', () => {
-  test('datetime-local fields display correctly on login page (smoke)', async ({ page }) => {
-    // This is a smoke test to verify the app loads without JS errors
-    await page.goto('/login');
+test('surfaces unavailable session verification separately from login', async ({ page }) => {
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ status: 503, json: {} }));
+  await page.goto('/');
+  await expect(page.getByText('Не удалось проверить сессию', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Повторить проверку' })).toBeVisible();
+  await expect(page.getByLabel('Рабочая почта')).toHaveCount(0);
+});
 
-    // Listen for console errors
-    const errors: string[] = [];
-    page.on('console', (msg) => {
-      if (msg.type() === 'error') errors.push(msg.text());
-    });
+test('hides a forbidden section from a limited account', async ({ page, request }) => {
+  const limited = process.env.CRM_E2E_LIMITED_EMAIL;
+  test.skip(!limited || !password, 'Requires a separate synthetic limited account');
+  await page.goto('/');
+  await login(page, limited);
+  await expect(page.getByLabel('Рабочая почта')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Заявки', exact: true })).toHaveCount(0);
+  const restricted = await page.evaluate(() =>
+    fetch('/api/v1/requests', { cache: 'no-store' }).then((response) => response.status),
+  );
+  expect(restricted).toBe(403);
+  expect((await request.get('/release.json')).ok()).toBeTruthy();
+});
 
-    // Wait for page to settle
-    await page.waitForTimeout(1000);
-
-    // No critical JS errors should occur during page load
-    const criticalErrors = errors.filter((e) => !e.includes('favicon') && !e.includes('net::ERR'));
-    expect(criticalErrors).toHaveLength(0);
+test('runs the authenticated web app without PWA browser APIs', async ({ page }) => {
+  test.skip(!email || !password, 'Requires a synthetic CRM account');
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'serviceWorker', { value: undefined });
+    Object.defineProperty(window, 'BroadcastChannel', { value: undefined });
   });
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/tasks');
+  await login(page);
+  await expect(page.getByRole('button', { name: 'Создать задачу' })).toBeVisible();
+  expect(errors).toEqual([]);
 });

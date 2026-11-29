@@ -2,6 +2,7 @@ import { Pencil } from 'lucide-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../app/Auth';
+import { EmailLink, PhoneLinks } from '../components/ContactActions';
 import { Collection } from '../components/Collection';
 import { RecordForm } from '../components/Form';
 import { Button, DetailPairs, ErrorBox, Loading, Modal, PageHeading } from '../components/ui';
@@ -47,6 +48,10 @@ export function ContactCard({
             <ErrorBox error={contact.error} retry={contact.refresh} />
             {contact.data && (
               <DetailPairs
+                rendered={{
+                  Телефон: <PhoneLinks value={contact.data.phone} />,
+                  Почта: <EmailLink value={contact.data.email} />,
+                }}
                 values={{
                   Контрагент: contact.data.client_name,
                   Имя: contact.data.name,
@@ -85,6 +90,7 @@ export function Contacts() {
       <Collection
         title="Контактные лица"
         endpoint="/contacts"
+        cardsOnMobile
         refreshKey={revision}
         canCreate={auth.can('clients.write')}
         createLabel="Добавить контакт"
@@ -98,20 +104,36 @@ export function Contacts() {
           },
           ...contactFields,
         ]}
-        onSelect={(row) => setParams({ contact_id: row.id })}
+        onSelect={(row) =>
+          setParams((current) => {
+            const next = new URLSearchParams(current);
+            next.set('contact_id', row.id);
+            return next;
+          })
+        }
         columns={[
           { key: 'name', label: 'Имя' },
           { key: 'client_name', label: 'Контрагент' },
+          { key: 'position', label: 'Должность' },
           { key: 'department', label: 'Отдел' },
           { key: 'purchase_area', label: 'Направление закупок' },
-          { key: 'phone', label: 'Телефон' },
-          { key: 'email', label: 'Почта' },
+          { key: 'phone', label: 'Телефон', render: (row) => <PhoneLinks value={row.phone} /> },
+          { key: 'email', label: 'Почта', render: (row) => <EmailLink value={row.email} /> },
         ]}
       />
       {contactId && (
         <ContactCard
           contactId={contactId}
-          onClose={() => setParams({})}
+          onClose={() =>
+            setParams(
+              (current) => {
+                const next = new URLSearchParams(current);
+                next.delete('contact_id');
+                return next;
+              },
+              { replace: true },
+            )
+          }
           onSaved={() => setRevision((v) => v + 1)}
         />
       )}

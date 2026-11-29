@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   CalendarDays,
   CheckCheck,
+  ClipboardCheck,
   ClipboardList,
   Clock3,
   Plus,
@@ -14,7 +15,8 @@ import { useAuth } from '../app/Auth';
 import { Badge, DataTable, Empty, ErrorBox, Loading, Section, TextLink } from '../components/ui';
 import { date, decimal, stageLabels } from '../lib/format';
 import { useApi } from '../lib/hooks';
-import type { Entity } from '../lib/types';
+import type { Entity, Page } from '../lib/types';
+import { useMobileViewport } from '../lib/useMobileViewport';
 export type DashboardData = {
   period: { from: string; to: string; basis: string; timezone: string; generated_at: string };
   new_requests: number;
@@ -32,6 +34,140 @@ export type DashboardData = {
   drilldown: Record<string, string>;
 };
 export function Dashboard() {
+  const mobile = useMobileViewport();
+  return mobile ? <Today /> : <DesktopDashboard />;
+}
+
+function Today() {
+  const auth = useAuth();
+  const accountId = auth.session?.user.id;
+  const readRequests = auth.can('requests.read');
+  const readTasks = auth.can('tasks.read') && Boolean(accountId);
+  const showApprovals = readRequests || auth.can('approvals.decide');
+  const myTasks = readTasks
+    ? `/tasks?assignee_id=${encodeURIComponent(accountId!)}&status=active`
+    : null;
+  const tasks = useApi<Page>(myTasks ? `${myTasks}&page_size=5` : null);
+  const overdue = useApi<Page>(myTasks ? `${myTasks}&due=overdue&page_size=1` : null);
+  const requests = useApi<Page>(readRequests ? '/requests?page_size=4&summary=true' : null);
+  const approvals = useApi<{ decidable: number }>(
+    showApprovals ? '/workflow-approvals?status=pending&summary=true&page_size=1' : null,
+  );
+  const today = new Intl.DateTimeFormat('ru-RU', {
+    day: 'numeric',
+    month: 'long',
+    weekday: 'long',
+    timeZone: 'Europe/Moscow',
+  }).format(new Date());
+  return (
+    <div className="mobile-dashboard">
+      <div className="page-heading">
+        <div>
+          <h1>Сегодня</h1>
+          <p>{today}</p>
+        </div>
+        {readRequests && auth.can('requests.write') && (
+          <Link className="button primary" to="/requests?new=1">
+            <Plus size={17} /> Новая заявка
+          </Link>
+        )}
+      </div>
+      {readTasks && (
+        <Section title="Мои задачи" action={<TextLink to="/tasks?mine=true">Все задачи</TextLink>}>
+          <div className="today-shortcuts">
+            <Link className="button secondary" to="/tasks?mine=true&due=today">
+              На сегодня
+            </Link>
+            <Link className="button secondary" to="/tasks?mine=true&due=overdue">
+              <Clock3 size={17} /> Просрочено{overdue.data ? `: ${overdue.data.total ?? 0}` : ''}
+            </Link>
+          </div>
+          {tasks.loading ? (
+            <Loading />
+          ) : tasks.error ? (
+            <ErrorBox error={tasks.error} retry={tasks.refresh} />
+          ) : tasks.data?.items.length ? (
+            <div className="task-preview">
+              {tasks.data.items.map((task) => (
+                <Link key={task.id} to={`/tasks?mine=true&task_id=${encodeURIComponent(task.id)}`}>
+                  <span className="task-check">
+                    <CheckCheck size={17} />
+                  </span>
+                  <span>
+                    <strong>{String(task.title)}</strong>
+                    <small>{date(task.due_at, true)}</small>
+                  </span>
+                  <ArrowUpRight size={16} />
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <Empty
+              compact
+              title="Открытых задач нет"
+              description="Назначенные вам задачи появятся здесь."
+            />
+          )}
+        </Section>
+      )}
+      {showApprovals && (
+        <Section title="Согласования" action={<TextLink to="/approvals">Открыть</TextLink>}>
+          {approvals.loading ? (
+            <Loading />
+          ) : approvals.error ? (
+            <ErrorBox error={approvals.error} retry={approvals.refresh} />
+          ) : (
+            <div className="today-shortcuts">
+              <Link className="button secondary" to="/approvals">
+                <ClipboardCheck size={17} /> Ожидают решения
+                {approvals.data ? `: ${approvals.data.decidable}` : ''}
+              </Link>
+            </div>
+          )}
+        </Section>
+      )}
+      {readRequests && (
+        <Section title="Последние заявки" action={<TextLink to="/requests">Все заявки</TextLink>}>
+          {requests.loading ? (
+            <Loading />
+          ) : requests.error ? (
+            <ErrorBox error={requests.error} retry={requests.refresh} />
+          ) : requests.data?.items.length ? (
+            <div className="task-preview">
+              {requests.data.items.map((request) => (
+                <Link to={`/requests/${request.id}`} key={request.id}>
+                  <span className="task-check">
+                    <ClipboardList size={17} />
+                  </span>
+                  <span>
+                    <strong>
+                      {String(request.number)} · {String(request.title)}
+                    </strong>
+                    <small>{String(request.client_name || '')}</small>
+                  </span>
+                  <ArrowUpRight size={16} />
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <Empty
+              compact
+              title="Доступных заявок пока нет"
+              description="Новые заявки появятся здесь."
+            />
+          )}
+        </Section>
+      )}
+      {!readTasks && !showApprovals && !readRequests && (
+        <Section title="Мой аккаунт" action={<TextLink to="/settings">Настройки</TextLink>}>
+          <p className="form-body">Доступные разделы находятся в меню «Ещё».</p>
+        </Section>
+      )}
+    </div>
+  );
+}
+
+function DesktopDashboard() {
   const auth = useAuth();
   const navigate = useNavigate();
   const canReadAnalytics = auth.can('analytics.read');
@@ -272,31 +408,33 @@ export function Dashboard() {
                   ))}
                 </div>
               </Section>
-              <Section
-                title="Расчёты с клиентами"
-                description="Остатки по подтверждённым распределениям"
-              >
-                {data.receivables?.length ? (
-                  <div className="balances">
-                    {data.receivables.map((row) => (
-                      <Link to="/payments" key={row.currency}>
-                        <span>
-                          {row.currency}
-                          <small>К оплате</small>
-                        </span>
-                        <strong>{decimal(row.balance)}</strong>
-                        <ArrowUpRight size={17} />
-                      </Link>
-                    ))}
-                  </div>
-                ) : (
-                  <Empty
-                    compact
-                    title="Открытых сумм пока нет"
-                    description="Здесь появятся остатки по выставленным счетам — отдельно по каждой валюте."
-                  />
-                )}
-              </Section>
+              {auth.can('finance.calculations.read') && (
+                <Section
+                  title="Расчёты с клиентами"
+                  description="Остатки по подтверждённым распределениям"
+                >
+                  {data.receivables?.length ? (
+                    <div className="balances">
+                      {data.receivables.map((row) => (
+                        <Link to="/payments" key={row.currency}>
+                          <span>
+                            {row.currency}
+                            <small>К оплате</small>
+                          </span>
+                          <strong>{decimal(row.balance)}</strong>
+                          <ArrowUpRight size={17} />
+                        </Link>
+                      ))}
+                    </div>
+                  ) : (
+                    <Empty
+                      compact
+                      title="Открытых сумм пока нет"
+                      description="Здесь появятся остатки по выставленным счетам — отдельно по каждой валюте."
+                    />
+                  )}
+                </Section>
+              )}
             </div>
             <p className="report-footnote">
               Период: {date(data.period?.from)} — {date(data.period?.to)} ·{' '}

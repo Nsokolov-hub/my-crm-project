@@ -1,0 +1,108 @@
+{
+  "browser": "158.0.8127.88",
+  "workingApi": "/api/v1/analytics/dashboard",
+  "cold": [
+    {
+      "milliseconds": 619,
+      "initialBytes": 391635,
+      "apiRequests": 6
+    },
+    {
+      "milliseconds": 642,
+      "initialBytes": 391635,
+      "apiRequests": 7
+    },
+    {
+      "milliseconds": 598,
+      "initialBytes": 391635,
+      "apiRequests": 7
+    },
+    {
+      "milliseconds": 630,
+      "initialBytes": 391635,
+      "apiRequests": 6
+    },
+    {
+      "milliseconds": 651,
+      "initialBytes": 391635,
+      "apiRequests": 7
+    },
+    {
+      "milliseconds": 599,
+      "initialBytes": 391635,
+      "apiRequests": 7
+    },
+    {
+      "milliseconds": 616,
+      "initialBytes": 391635,
+      "apiRequests": 7
+    },
+    {
+      "milliseconds": 642,
+      "initialBytes": 391635,
+      "apiRequests": 7
+    },
+    {
+      "milliseconds": 618,
+      "initialBytes": 391635,
+      "apiRequests": 7
+    },
+    {
+      "milliseconds": 646,
+      "initialBytes": 391635,
+      "apiRequests": 7
+    }
+  ],
+  "warm": [
+    {
+      "milliseconds": 274,
+      "initialBytes": 0,
+      "apiRequests": 6
+    },
+    {
+      "milliseconds": 280,
+      "initialBytes": 0,
+      "apiRequests": 6
+    },
+    {
+      "milliseconds": 272,
+      "initialBytes": 0,
+      "apiRequests": 6
+    },
+    {
+      "milliseconds": 287,
+      "initialBytes": 0,
+      "apiRequests": 6
+    },
+    {
+      "milliseconds": 271,
+      "initialBytes": 0,
+      "apiRequests": 6
+    },
+    {
+      "milliseconds": 279,
+      "initialBytes": 0,
+      "apiRequests": 6
+    },
+    {
+      "milliseconds": 261,
+      "initialBytes": 0,
+      "apiRequests": 6
+    },
+    {
+      "milliseconds": 266,
+      "initialBytes": 0,
+      "apiRequests": 6
+    },
+    {
+      "milliseconds": 268,
+      "initialBytes": 0,
+      "apiRequests": 6
+    },
+    {
+      "milliseconds": 277,
+      "initialBytes": 0,
+      "apiRequests": 6
+    }
+  ]
+}

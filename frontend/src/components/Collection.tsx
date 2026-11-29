@@ -3,6 +3,8 @@ import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useApi, useDebounced } from '../lib/hooks';
 import type { Column, Entity, Field, Page } from '../lib/types';
+import { useAuth } from '../app/Auth';
+import { scopedPreferenceKey } from '../pwa/preferences';
 import { RecordForm } from './Form';
 import { Button, DataTable, ErrorBox, Loading, Pagination, Section } from './ui';
 export type CollectionProps = {
@@ -24,6 +26,8 @@ export type CollectionProps = {
   deriveValues?: (values: Record<string, unknown>, changedField: string) => Record<string, unknown>;
   pageSize?: number;
   filterKeys?: string[];
+  cardsOnMobile?: boolean;
+  cardColumns?: Column[];
   selection?: {
     selectedIds: Set<string>;
     onToggle: (id: string) => void;
@@ -49,8 +53,12 @@ export function Collection({
   onChanged,
   pageSize = 25,
   filterKeys = [],
+  cardsOnMobile,
+  cardColumns,
   selection,
 }: CollectionProps) {
+  const accountId = useAuth().session?.user.id;
+  const preferenceKey = accountId && scopedPreferenceKey(accountId, `filters:${endpoint}`);
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState('created_at');
@@ -106,7 +114,11 @@ export function Collection({
     : columns;
   const [saved, setSaved] = useState<string[]>(() => {
     try {
-      return JSON.parse(localStorage.getItem(`filters:${endpoint}`) || '[]');
+      if (!preferenceKey) return [];
+      const value: unknown = JSON.parse(localStorage.getItem(preferenceKey) || '[]');
+      return Array.isArray(value)
+        ? value.filter((item): item is string => typeof item === 'string')
+        : [];
     } catch {
       return [];
     }
@@ -115,7 +127,11 @@ export function Collection({
     if (!q) return;
     const next = [...new Set([...saved, q])].slice(-8);
     setSaved(next);
-    localStorage.setItem(`filters:${endpoint}`, JSON.stringify(next));
+    try {
+      if (preferenceKey) localStorage.setItem(preferenceKey, JSON.stringify(next));
+    } catch {
+      // The saved filter remains available until this screen closes.
+    }
   }
   return (
     <Section
@@ -181,6 +197,8 @@ export function Collection({
         <DataTable
           rows={rows}
           columns={visibleColumns}
+          cardsOnMobile={cardsOnMobile}
+          cardColumns={cardColumns && selection ? [visibleColumns[0], ...cardColumns] : cardColumns}
           onRow={onSelect}
           rowClassName={(row) => (selection?.selectedIds.has(row.id) ? 'selected-table-row' : '')}
           sort={sort}
@@ -192,6 +210,7 @@ export function Collection({
             setPage(1);
           }}
           onSort={(key) => {
+            setPage(1);
             setDirection((v) => (key === sort ? (v === 'asc' ? 'desc' : 'asc') : 'asc'));
             setSort(key);
           }}

@@ -2,6 +2,7 @@ import { Archive, ArchiveRestore, History, Merge, Pencil, Phone, Plus, Upload } 
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../app/Auth';
+import { EmailLink, PhoneLinks } from '../components/ContactActions';
 import { Collection } from '../components/Collection';
 import { RecordForm } from '../components/Form';
 import { ImportDialog } from '../components/ImportDialog';
@@ -151,6 +152,15 @@ export function Clients() {
             : undefined
         }
         endpoint="/counterparties"
+        cardsOnMobile
+        cardColumns={[
+          { key: 'name', label: 'Организация' },
+          { key: 'internal_code', label: 'Код' },
+          { key: 'kind', label: 'Тип', render: (row) => <Badge value={row.kind} /> },
+          { key: 'owner_name', label: 'Ответственный' },
+          { key: 'phone', label: 'Телефон', render: (row) => <PhoneLinks value={row.phone} /> },
+          { key: 'email', label: 'Почта', render: (row) => <EmailLink value={row.email} /> },
+        ]}
         query={archive ? '&archived=true' : '&client_base=working'}
         fields={editableClientFields}
         createLabel="Добавить контрагента"
@@ -273,6 +283,10 @@ export function Clients() {
             <div className="client-card-columns">
               <div>
                 <DetailPairs
+                  rendered={{
+                    Телефон: <PhoneLinks value={selected.phone} />,
+                    Почта: <EmailLink value={selected.email} />,
+                  }}
                   values={{
                     Код: selected.internal_code,
                     Тип: selected.kind,
@@ -290,6 +304,7 @@ export function Clients() {
               <aside>
                 <Collection
                   title="Контакты"
+                  cardsOnMobile
                   endpoint={`/counterparties/${selected.id}/contacts`}
                   fields={contactFields}
                   createLabel="Добавить контакт"
@@ -315,6 +330,7 @@ export function Clients() {
             />
             <Collection
               title="История звонков"
+              cardsOnMobile
               endpoint={`/calls?client_id=${selected.id}`}
               columns={[
                 { key: 'created_at', label: 'Дата', render: (r) => date(r.created_at, true) },

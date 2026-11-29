@@ -1,3 +1,4 @@
+import { scopedPreferenceKey } from '../pwa/preferences';
 import { Download } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -19,11 +20,10 @@ import { BarChart } from '../components/BarChart';
 import { api, download } from '../lib/api';
 import { useApi, useCommand } from '../lib/hooks';
 import { date, decimal, today } from '../lib/format';
-import { FilesPanel } from './Communication';
 import type { Entity, Field, Page } from '../lib/types';
 
 export { PaymentCalendar } from './PaymentCalendar';
-import { paymentDecisionFields } from './PaymentCalendar';
+export { WorkflowApprovals } from './WorkflowApprovals';
 
 // Delivery of an ordered position: the logistician moves it on, procurement may also cancel it.
 const lineStatuses = [
@@ -38,9 +38,11 @@ function OrderStatus({ value }: { value: unknown }) {
   return <Badge value={status?.label || value} tone={status?.tone} />;
 }
 const STATUS_KEY = 'supplier-orders:statuses';
-function savedStatuses(): string[] {
+function savedStatuses(settingsKey?: string): string[] {
   try {
-    const saved = JSON.parse(localStorage.getItem(STATUS_KEY) || '[]') as unknown;
+    const saved = JSON.parse(
+      settingsKey ? localStorage.getItem(settingsKey) || '[]' : '[]',
+    ) as unknown;
     return Array.isArray(saved) ? saved.filter((value) => typeof value === 'string') : [];
   } catch {
     return [];
@@ -115,12 +117,13 @@ export function SupplierOrders() {
   ).filter(([key]) => canOrder || key === 'ordered');
   const [tab, setTab] = useState<string>(tabs[0][0]);
   const [supplier, setSupplier] = useState('');
-  const [statuses, setStatuses] = useState<string[]>(savedStatuses);
+  const settingsKey = auth.session && scopedPreferenceKey(auth.session.user.id, STATUS_KEY);
+  const [statuses, setStatuses] = useState<string[]>(() => savedStatuses(settingsKey));
   function chooseStatuses(next: string[]) {
     setStatuses(next);
     setSelection([]);
     try {
-      localStorage.setItem(STATUS_KEY, JSON.stringify(next));
+      if (settingsKey) localStorage.setItem(settingsKey, JSON.stringify(next));
     } catch {
       /* The choice is a convenience: without storage it lasts until the page closes. */
     }
@@ -667,164 +670,6 @@ export function SupplierOrders() {
             <ErrorBox error={error} />
           </div>
         </Modal>
-      )}
-    </>
-  );
-}
-
-export function WorkflowApprovals() {
-  const auth = useAuth();
-  const [selected, setSelected] = useState<Entity>();
-  const [revision, setRevision] = useState(0);
-  const [deciding, setDeciding] = useState(false);
-  const reduction = String(selected?.kind || '').startsWith('price_reduction_');
-  return (
-    <>
-      <Collection
-        title="Согласования расчётов, задач и платежей"
-        endpoint="/workflow-approvals"
-        refreshKey={revision}
-        onSelect={setSelected}
-        columns={[
-          { key: 'title', label: 'Вопрос' },
-          { key: 'status', label: 'Состояние', render: (r) => <Badge value={r.status} /> },
-          { key: 'created_at', label: 'Передано', render: (r) => date(r.created_at, true) },
-        ]}
-      />
-      {selected && !deciding && (
-        <Modal title={String(selected.title)} onClose={() => setSelected(undefined)}>
-          <div className="form-body">
-            <DetailPairs
-              values={{ Тип: selected.kind, Состояние: selected.status, Решение: selected.reason }}
-            />
-            {Boolean(selected.request_id) && (
-              <Link
-                className="button secondary"
-                to={`/requests/${selected.request_id}?tab=${reduction ? 'price-reductions' : 'calculations'}`}
-              >
-                {reduction ? 'Открыть запрос и заявку' : 'Открыть расчёт и заявку'}
-              </Link>
-            )}
-            {selected.kind === 'calculation' && (
-              <DataTable<Entity>
-                rows={(((selected.snapshot as Entity)?.lines || []) as Entity[]).map((line, i) => ({
-                  ...line,
-                  id: String(i),
-                }))}
-                columns={[
-                  { key: 'description', label: 'Позиция' },
-                  {
-                    key: 'markup_coefficient',
-                    label: 'Наценка',
-                    render: (row) => `${((Number(row.markup_coefficient) - 1) * 100).toFixed(2)}%`,
-                  },
-                ]}
-              />
-            )}
-            {selected.kind === 'calculation' && (
-              <p>
-                Для исправления создайте новую версию расчёта в заявке. Согласование применяется к
-                выбранной сохранённой версии.
-              </p>
-            )}
-            {reduction && (
-              <>
-                <DetailPairs
-                  values={{
-                    'Клиент ждёт до': date((selected.snapshot as Entity)?.client_due_date),
-                    Комментарий: (selected.snapshot as Entity)?.comment,
-                  }}
-                />
-                <DataTable<Entity>
-                  rows={(((selected.snapshot as Entity)?.items || []) as Entity[]).map((item) => ({
-                    ...item,
-                    id: String(item.quote_item_id),
-                  }))}
-                  columns={[
-                    { key: 'nomenclature_name', label: 'Номенклатура' },
-                    { key: 'supplier_name', label: 'Поставщик' },
-                    { key: 'article', label: 'Артикул' },
-                    {
-                      key: 'unit_price',
-                      label: 'Текущий закуп',
-                      render: (item) =>
-                        `${decimal(item.unit_price)} ${String(item.currency_code || '')}`,
-                    },
-                    {
-                      key: 'target_sale_price',
-                      label: 'Желаемая продажа, ₽',
-                      render: (item) => decimal(item.target_sale_price),
-                    },
-                    {
-                      key: 'required_purchase_rub',
-                      label: 'Нужный закуп, ₽',
-                      render: (item) => decimal(item.required_purchase_rub),
-                    },
-                  ]}
-                />
-              </>
-            )}
-            {selected.kind === 'calendar' && (
-              <DetailPairs
-                values={{
-                  Сумма: `${decimal((selected.snapshot as Entity)?.amount)} ${(selected.snapshot as Entity)?.currency}`,
-                  Назначение: (selected.snapshot as Entity)?.purpose,
-                  'Плановая дата': date((selected.snapshot as Entity)?.planned_date),
-                }}
-              />
-            )}
-            {selected.kind === 'calendar' && (
-              <FilesPanel entityType="calendar_entry" entityId={String(selected.entity_id)} />
-            )}
-            {selected.kind === 'task' && (
-              <p>Результат: {String((selected.snapshot as Entity)?.result || '—')}</p>
-            )}
-            {(selected.can_decide ?? auth.can('approvals.decide')) &&
-              selected.status === 'pending' && (
-                <Button onClick={() => setDeciding(true)}>Принять решение</Button>
-              )}
-          </div>
-        </Modal>
-      )}
-      {selected && deciding && (
-        <RecordForm
-          title="Решение руководителя"
-          endpoint={`/workflow-approvals/${selected.id}/decision`}
-          command
-          extra={{ version: selected.version }}
-          initial={
-            selected.kind === 'calendar'
-              ? {
-                  id: 'calendar-decision',
-                  actual_date: today(),
-                  outside_payment_days: (selected.snapshot as Entity)?.outside_payment_days,
-                }
-              : undefined
-          }
-          fields={[
-            {
-              name: 'decision',
-              label: 'Решение',
-              type: 'select',
-              required: true,
-              options: [
-                {
-                  value: 'approved',
-                  label: selected.kind === 'calendar' ? 'Согласовать оплату' : 'Согласовать',
-                },
-                { value: 'rejected', label: 'Отказать' },
-              ],
-            },
-            ...(selected.kind === 'calendar' ? paymentDecisionFields : []),
-            { name: 'reason', label: 'Комментарий', type: 'textarea', required: true },
-          ]}
-          onClose={() => setDeciding(false)}
-          onSuccess={() => {
-            setSelected(undefined);
-            setDeciding(false);
-            setRevision((r) => r + 1);
-          }}
-        />
       )}
     </>
   );

@@ -2,13 +2,14 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 /** What changed for the signed-in user: pages reload it through the usual API calls. */
 export type LiveEvent = {
-  kind: 'notification' | 'chat' | 'file' | 'resync';
+  kind: 'notification' | 'chat' | 'file' | 'call' | 'resync';
   chat?: string;
   file?: string;
+  call?: string;
 };
 type Handler = (event: LiveEvent) => void;
 
-const KINDS: LiveEvent['kind'][] = ['notification', 'chat', 'file', 'resync'];
+const KINDS: LiveEvent['kind'][] = ['notification', 'chat', 'file', 'call', 'resync'];
 const handlers = new Set<Handler>();
 const watchers = new Set<() => void>();
 let source: EventSource | undefined;
@@ -34,15 +35,18 @@ export function connectLiveEvents() {
   const stream = new EventSource('/api/v1/events');
   source = stream;
   stream.onopen = () => {
+    if (source !== stream) return;
     setLive(true);
     emit({ kind: 'resync' });
   };
   stream.onerror = () => {
+    if (source !== stream) return;
     setLive(false);
-    if (stream.readyState === EventSource.CLOSED && source === stream) source = undefined;
+    if (stream.readyState === EventSource.CLOSED) source = undefined;
   };
   for (const kind of KINDS)
     stream.addEventListener(kind, (message) => {
+      if (source !== stream) return;
       try {
         emit(JSON.parse((message as MessageEvent<string>).data) as LiveEvent);
       } catch {

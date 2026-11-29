@@ -1,3 +1,4 @@
+import { scopedPreferenceKey } from '../pwa/preferences';
 import {
   ArrowLeft,
   ArrowRight,
@@ -340,13 +341,13 @@ export function Analytics() {
   );
 }
 
-function initialSettings(report: Report): Settings {
+function initialSettings(report: Report, settingsKey?: string): Settings {
   const preset = PRESETS.find((item) => item.id === report.defaultPreset) || PRESETS[0];
   const [from, to] = preset.range?.() || [today(), today()];
   const fallback = { preset: preset.id, from, to, charts: report.charts };
   try {
     const saved = JSON.parse(
-      localStorage.getItem(`report:${report.id}`) || 'null',
+      settingsKey ? localStorage.getItem(settingsKey) || 'null' : 'null',
     ) as Settings | null;
     if (!saved) return fallback;
     // A named period is recalculated from today; a custom one is kept as entered.
@@ -359,13 +360,15 @@ function initialSettings(report: Report): Settings {
 
 function ReportView({ report }: { report: Report }) {
   const auth = useAuth();
-  const [settings, setSettings] = useState<Settings>(() => initialSettings(report));
+  const settingsKey =
+    auth.session && scopedPreferenceKey(auth.session.user.id, `report:${report.id}`);
+  const [settings, setSettings] = useState<Settings>(() => initialSettings(report, settingsKey));
   const [error, setError] = useState<unknown>();
   function change(next: Partial<Settings>) {
     setSettings((current) => {
       const value = { ...current, ...next };
       try {
-        localStorage.setItem(`report:${report.id}`, JSON.stringify(value));
+        if (settingsKey) localStorage.setItem(settingsKey, JSON.stringify(value));
       } catch {
         /* Настройки просто не запомнятся. */
       }

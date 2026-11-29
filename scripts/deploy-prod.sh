@@ -3,6 +3,7 @@
 #
 #   ./scripts/deploy-prod.sh           выкатить origin/main на прод
 #   ./scripts/deploy-prod.sh --check   только проверить: что на проде, что уйдёт, есть ли связь
+#   CRM_DEPLOY_KEEP_ROLLBACKS=1 ./scripts/deploy-prod.sh   сохранить образы после релиза
 #
 # Шаги: проверки (ветка main, всё закоммичено и запушено) → сборка фронта здесь (на сервере нет npm)
 # → бэкап на сервере → код до origin/main → текущие образы помечаются rollback-<коммит> → сборка api
@@ -62,7 +63,7 @@ fi
 [[ $live != "$sha" ]] || echo "Этот коммит уже на проде: пересобираю и перезапускаю."
 
 step "Сборка фронта здесь"
-(cd frontend && npm run build >/dev/null)
+(cd frontend && CRM_BUILD_ID="$sha" npm run build >/dev/null)
 bundle=$(grep -o 'assets/index-[^"]*\.js' frontend/dist/index.html | head -1)
 [[ -n $bundle ]] || die "в собранном index.html нет основного скрипта"
 
@@ -72,6 +73,12 @@ remote_job backup "./scripts/backup.sh --mode docker --compose-storage"
 step "Код до origin/main, образы для отката: rollback-$live"
 remote "git fetch -q origin && git merge --ff-only origin/main && git log --oneline -1"
 remote "docker tag reaktiv-crm-backend:local reaktiv-crm-backend:rollback-$live && docker tag reaktiv-crm-web:local reaktiv-crm-web:rollback-$live"
+
+turn_enabled=$(remote "if grep -Eq '^CRM_TURN_URLS=.+' .env; then echo yes; else echo no; fi") || die "не удалось проверить конфигурацию TURN"
+if [[ $turn_enabled == yes ]]; then
+  step "Ретранслятор внутренних звонков"
+  remote_job turn "docker compose --env-file .env -f deploy/turn/compose.yml up -d --wait"
+fi
 
 step "Образ web из собранного фронта"
 tmp=/tmp/crm-web-$sha
@@ -99,11 +106,17 @@ echo "$URL/ready: 200"
 remote "docker compose ps -a migrate --format '{{.State}} {{.ExitCode}}'" | grep -q 'exited 0' || die "миграции не завершились успешно: docker compose logs migrate"
 remote "docker compose exec -T api alembic current 2>/dev/null | tail -1" | sed 's/^/alembic: /'
 curl -s "$URL/" | grep -q "$bundle" || die "сайт CRM отдаёт не новый фронт (ждали $bundle)"
-echo "фронт: $bundle"
+curl -fsS "$URL/release.json" | grep -Fq "$(printf '"build_id":"%s"' "$sha")" || die "метаданные на сайте CRM отличаются от сборки $sha"
+echo "фронт: $bundle · build ID: $sha"
 remote "docker compose ps --format '{{.Name}} {{.Status}}'" | sed 's/^/  /'
 
-step "Уборка старых образов отката (остаются три последних)"
-remote "for repo in reaktiv-crm-backend reaktiv-crm-web; do docker images \$repo --format '{{.CreatedAt}}|{{.Tag}}' | grep '|rollback-' | sort -r | tail -n +4 | cut -d'|' -f2 | while read -r tag; do docker rmi -f \$repo:\$tag >/dev/null; done; done; docker image prune -f >/dev/null; df -h / | tail -1"
+if [[ ${CRM_DEPLOY_KEEP_ROLLBACKS:-0} == 1 ]]; then
+  step "Сохраняем прежние образы"
+  remote "df -h / | tail -1"
+else
+  step "Уборка старых образов отката (остаются три последних)"
+  remote "for repo in reaktiv-crm-backend reaktiv-crm-web; do docker images \$repo --format '{{.CreatedAt}}|{{.Tag}}' | grep '|rollback-' | sort -r | tail -n +4 | cut -d'|' -f2 | while read -r tag; do docker rmi -f \$repo:\$tag >/dev/null; done; done; docker image prune -f >/dev/null; df -h / | tail -1"
+fi
 
 cat <<EOF
 

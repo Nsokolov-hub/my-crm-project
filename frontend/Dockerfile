@@ -5,7 +5,10 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY index.html tsconfig.json vite.config.ts ./
 COPY src ./src
-RUN pnpm build
+COPY public ./public
+ARG CRM_BUILD_ID
+ARG CRM_DISABLE_SERVICE_WORKER=0
+RUN CRM_BUILD_ID="$CRM_BUILD_ID" CRM_DISABLE_SERVICE_WORKER="$CRM_DISABLE_SERVICE_WORKER" pnpm build
 
 FROM nginx:1.28-alpine
 COPY nginx.conf /etc/nginx/nginx.conf

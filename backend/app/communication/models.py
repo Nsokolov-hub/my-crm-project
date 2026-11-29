@@ -98,3 +98,41 @@ class MessageFile(Entity):
     __table_args__ = (UniqueConstraint('message_id', 'file_id'),)
     message_id: Mapped[str] = mapped_column(ForeignKey('messages.id'), index=True)
     file_id: Mapped[str] = mapped_column(ForeignKey('files.id'), index=True)
+
+
+class ChatCall(Entity):
+    __tablename__ = 'chat_calls'
+    __table_args__ = (
+        CheckConstraint('caller_id <> callee_id'),
+        CheckConstraint("status IN ('ringing','accepted','ended','declined','cancelled','missed','failed')"),
+        UniqueConstraint('caller_id', 'start_key'),
+    )
+
+    chat_id: Mapped[str] = mapped_column(ForeignKey('chats.id'))
+    caller_id: Mapped[str] = mapped_column(ForeignKey('users.id'), index=True)
+    callee_id: Mapped[str] = mapped_column(ForeignKey('users.id'), index=True)
+    caller_device_id: Mapped[str] = mapped_column(String(36))
+    callee_device_id: Mapped[str | None] = mapped_column(String(36))
+    start_key: Mapped[str | None] = mapped_column(String(36))
+    status: Mapped[str] = mapped_column(String(16))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    caller_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    callee_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    last_sequence: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ChatCallSignal(Entity):
+    __tablename__ = 'chat_call_signals'
+    __table_args__ = (
+        CheckConstraint("kind IN ('offer','answer','ice')"),
+        UniqueConstraint('call_id', 'sequence'),
+        UniqueConstraint('call_id', 'author_id', 'signal_key'),
+    )
+
+    call_id: Mapped[str] = mapped_column(ForeignKey('chat_calls.id', ondelete='CASCADE'))
+    author_id: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    signal_key: Mapped[str] = mapped_column(String(36))
+    sequence: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(8))
+    data: Mapped[dict] = mapped_column(JSON)

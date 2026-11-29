@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.db import get_db, utcnow
 from app.core.models import User
-from app.core.security import current_user, request_predicate, require_permission, task_predicate
+from app.core.security import can, current_user, request_predicate, require_permission, task_predicate
 from app.core.service import audit, plain, serialize
 from app.crm.models import Call, Counterparty, Request, Task
 
@@ -108,45 +108,47 @@ def report_data(
         )
         or 0
     )
-    invoice_ids = select(CommercialDocument.id).where(
-        CommercialDocument.request_id.in_(allowed),
-        CommercialDocument.kind == "invoice",
-        CommercialDocument.status != "cancelled",
-    )
-    totals = dict(
-        db.execute(
-            select(CommercialDocument.currency, func.sum(CommercialDocument.total))
-            .where(CommercialDocument.id.in_(invoice_ids))
-            .group_by(CommercialDocument.currency)
-        ).all()
-    )
-    paid = dict(
-        db.execute(
-            select(CommercialDocument.currency, func.sum(PaymentAllocation.amount))
-            .join(PaymentAllocation, PaymentAllocation.invoice_id == CommercialDocument.id)
-            .join(Payment, Payment.id == PaymentAllocation.payment_id)
-            .where(CommercialDocument.id.in_(invoice_ids), Payment.status == "confirmed")
-            .group_by(CommercialDocument.currency)
-        ).all()
-    )
-    reversed_totals = dict(
-        db.execute(
-            select(CommercialDocument.currency, func.sum(PaymentReversal.amount))
-            .join(PaymentAllocation, PaymentAllocation.invoice_id == CommercialDocument.id)
-            .join(PaymentReversal, PaymentReversal.allocation_id == PaymentAllocation.id)
-            .where(CommercialDocument.id.in_(invoice_ids))
-            .group_by(CommercialDocument.currency)
-        ).all()
-    )
-    receivables = [
-        {
-            "currency": currency,
-            "total": total,
-            "paid": paid.get(currency, Decimal(0)) - reversed_totals.get(currency, Decimal(0)),
-            "balance": total - paid.get(currency, Decimal(0)) + reversed_totals.get(currency, Decimal(0)),
-        }
-        for currency, total in totals.items()
-    ]
+    receivables = []
+    if can(db, user, "finance.calculations.read"):
+        invoice_ids = select(CommercialDocument.id).where(
+            CommercialDocument.request_id.in_(allowed.where(request_predicate(db, user, "finance.calculations.read"))),
+            CommercialDocument.kind == "invoice",
+            CommercialDocument.status != "cancelled",
+        )
+        totals = dict(
+            db.execute(
+                select(CommercialDocument.currency, func.sum(CommercialDocument.total))
+                .where(CommercialDocument.id.in_(invoice_ids))
+                .group_by(CommercialDocument.currency)
+            ).all()
+        )
+        paid = dict(
+            db.execute(
+                select(CommercialDocument.currency, func.sum(PaymentAllocation.amount))
+                .join(PaymentAllocation, PaymentAllocation.invoice_id == CommercialDocument.id)
+                .join(Payment, Payment.id == PaymentAllocation.payment_id)
+                .where(CommercialDocument.id.in_(invoice_ids), Payment.status == "confirmed")
+                .group_by(CommercialDocument.currency)
+            ).all()
+        )
+        reversed_totals = dict(
+            db.execute(
+                select(CommercialDocument.currency, func.sum(PaymentReversal.amount))
+                .join(PaymentAllocation, PaymentAllocation.invoice_id == CommercialDocument.id)
+                .join(PaymentReversal, PaymentReversal.allocation_id == PaymentAllocation.id)
+                .where(CommercialDocument.id.in_(invoice_ids))
+                .group_by(CommercialDocument.currency)
+            ).all()
+        )
+        receivables = [
+            {
+                "currency": currency,
+                "total": total,
+                "paid": paid.get(currency, Decimal(0)) - reversed_totals.get(currency, Decimal(0)),
+                "balance": total - paid.get(currency, Decimal(0)) + reversed_totals.get(currency, Decimal(0)),
+            }
+            for currency, total in totals.items()
+        ]
     recent = db.scalars(cohort.order_by(Request.created_at.desc()).limit(8)).all()
     recent_view = [
         {

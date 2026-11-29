@@ -155,7 +155,7 @@ def postgres_commerce(tmp_path, monkeypatch):
             admin.dispose()
 
 
-def concurrent_posts(env, requests):
+def concurrent_posts(env, requests, *, headers=None):
     """Perform simultaneous API calls and prove they used distinct PostgreSQL sessions."""
     env["barrier"] = Barrier(len(requests))
     env["backend_pids"] = []
@@ -163,7 +163,7 @@ def concurrent_posts(env, requests):
     def post(request):
         path, payload = request
         with TestClient(env["app"]) as client:
-            return client.post("/api/v1" + path, json=payload)
+            return client.post("/api/v1" + path, json=payload, headers=headers)
 
     try:
         with ThreadPoolExecutor(max_workers=len(requests)) as executor:

@@ -103,6 +103,14 @@ def idem(db: Session, user: User, key: str | None, scope: str, payload: Any, ope
     return result
 
 
+def replayable(db: Session, user: User, key: str | None, scope: str, payload: Any,
+               operation: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    # Older clients may omit the key on routes that did not previously accept one.
+    if key is None:
+        return operation()
+    return idem(db, user, key, scope, payload, operation)
+
+
 def audit(db: Session, user: User | None, entity_type: str, entity_id: str, action: str, before: Any = None, after: Any = None, reason: str | None = None) -> None:
     hidden = {'password', 'password_hash', 'token', 'token_hash', 'csrf_token', 'mfa_secret', 'secret', 'secret_key'}
     def clean(value: Any) -> Any:

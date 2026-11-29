@@ -1,0 +1,36 @@
+.pwa-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.5rem max(1rem, env(safe-area-inset-right)) 0.5rem max(1rem, env(safe-area-inset-left));
+  border-bottom: 1px solid #c5d1e3;
+  background-color: #edf3ff;
+  color: #172c4c;
+  overflow-wrap: anywhere;
+
+  [role='status'] {
+    flex: 1 1 16rem;
+  }
+
+  p,
+  small {
+    margin: 0.25rem 0 0;
+    font-size: 0.875rem;
+  }
+}
+
+.pwa-session-screen {
+  display: grid;
+  justify-items: start;
+  align-content: center;
+  min-height: 65dvh;
+  max-width: 36rem;
+  padding: 1.5rem;
+  margin: 0 auto;
+  gap: 0.75rem;
+
+  p {
+    margin: 0;
+  }
+}
