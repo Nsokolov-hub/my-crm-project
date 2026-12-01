@@ -2,6 +2,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AuthProvider, useAuth } from '../app/Auth';
 import { api, clearSession, setWriteStatus } from '../lib/api';
+import { supportsPwaReplay } from '../pwa/replay';
 import { setLogoutPending } from '../pwa/sessionSignals';
 
 function renderAuth() {
@@ -84,4 +85,48 @@ it('hides a locally signed-out account until the server confirms it', async () =
   offline.mockReturnValue(true);
   renderAuth();
   await waitFor(() => expect(screen.getByText('signed-out')).toBeInTheDocument());
+});
+
+it('recovers automatically after a transient outage longer than the initial retry', async () => {
+  vi.useFakeTimers();
+  try {
+    const session = {
+      user: { id: 'account', name: 'Сотрудник', permissions: {} },
+      csrf_token: 'example',
+      permissions: {},
+    };
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(session))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(Response.json(session));
+    vi.stubGlobal('fetch', fetcher);
+    renderAuth();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('ready')).toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new Event('crm:network-error'));
+    });
+    expect(screen.getByText('offline')).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1200);
+    });
+    expect(screen.getByText('offline')).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(screen.getByText('ready')).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('allows idempotent replay for wave allocation transfer', () => {
+  expect(supportsPwaReplay('/allocations/alloc-1/transfer', 'POST')).toBe(true);
 });

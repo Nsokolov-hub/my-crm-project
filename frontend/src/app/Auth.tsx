@@ -55,14 +55,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const check = useCallback(
-    async (refresh = true) => {
+    async (refresh = true, silent = false) => {
       if (flight.current || logoutInProgress.current || loginInProgress.current) return;
       const controller = new AbortController();
       flight.current = controller;
       const locked = isLogoutPending();
-      setWriteStatus('verifying');
-      disconnectLiveEvents();
-      setState({ phase: locked ? 'logout' : 'checking' });
+      if (!silent) {
+        setWriteStatus('verifying');
+        disconnectLiveEvents();
+        setState({ phase: locked ? 'logout' : 'checking' });
+      }
       try {
         const value = await api<Session>('/auth/me', { signal: controller.signal });
         if (controller.signal.aborted) return;
@@ -149,7 +151,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (navigator.onLine && reconnect === undefined) {
         reconnect = window.setTimeout(() => {
           reconnect = undefined;
-          recheck();
+          void check(true, true);
         }, 1200);
       }
     };
@@ -197,6 +199,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       disconnectLiveEvents();
     };
   }, [check, hideSession, recheck]);
+
+  useEffect(() => {
+    if (!session || (state.phase !== 'offline' && state.phase !== 'error')) return;
+    const retry = window.setInterval(() => {
+      if (navigator.onLine === false || document.visibilityState === 'hidden' || isLogoutPending())
+        return;
+      void check(true, true);
+    }, 5000);
+    return () => window.clearInterval(retry);
+  }, [check, session, state.phase]);
 
   async function login(email: string, password: string, otp?: string) {
     if (loginInProgress.current) return;

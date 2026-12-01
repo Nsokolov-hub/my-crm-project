@@ -1,7 +1,7 @@
 // These paths use a server-side idempotency contract.
 const id = '[^/]+';
 const replayablePosts = new RegExp(
-  `^/(requests|tasks|counterparties|contacts|calls|files|requests/${id}/(history/comments|approvals)|counterparties/${id}/contacts|(workflow-)?approvals/${id}/decision|payments/${id}/confirm|chats/${id}/messages|notifications/(read-all|${id}/read))$`,
+  `^/(requests|tasks|counterparties|contacts|calls|files|requests/${id}/(history/comments|approvals)|counterparties/${id}/contacts|(workflow-)?approvals/${id}/decision|allocations/${id}/transfer|payments/${id}/confirm|chats/${id}/messages|notifications/(read-all|${id}/read))$`,
 );
 const replayableEdits = new RegExp(`^/(requests|tasks|counterparties|contacts|calls)/${id}$`);
 
