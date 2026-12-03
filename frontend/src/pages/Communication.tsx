@@ -41,6 +41,7 @@ import { isVoiceAudio, useVoiceDelivery } from '../lib/useVoiceDelivery';
 import { useVoiceRecorder } from '../lib/useVoiceRecorder';
 import { useLiveEvents } from '../lib/liveEvents';
 import type { Entity, Field, Page } from '../lib/types';
+import { isAppleStandalone } from '../pwa/install';
 import { confirmNavigation } from '../pwa/work';
 const FILE_CLASSIFICATIONS = [
   { value: 'general', label: 'Общий для объекта' },
@@ -531,10 +532,14 @@ function useChatHeight(active: boolean) {
     const room = ref.current;
     if (!active || !room) return;
     const viewport = window.visualViewport;
+    const appleStandalone = isAppleStandalone();
     let frame = 0;
+    let keyboardTimer = 0;
     let shift = 0;
     const measure = () => {
-      const viewportTop = viewport?.offsetTop ?? 0;
+      // iOS standalone can report a keyboard offset even when the visible origin has not moved.
+      // The room rectangle still accounts for actual document scrolling.
+      const viewportTop = appleStandalone && viewport?.scale === 1 ? 0 : (viewport?.offsetTop ?? 0);
       const bottom = viewportTop + (viewport?.height ?? window.innerHeight);
       const roomTop = room.getBoundingClientRect().top - shift;
       shift = Math.max(0, Math.round(viewportTop - roomTop));
@@ -546,6 +551,13 @@ function useChatHeight(active: boolean) {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(measure);
     };
+    const onFieldFocus = (event: FocusEvent) => {
+      if (!(event.target instanceof HTMLTextAreaElement)) return;
+      schedule();
+      // WebKit can settle the viewport after the keyboard animation and its resize event.
+      window.clearTimeout(keyboardTimer);
+      keyboardTimer = window.setTimeout(schedule, 450);
+    };
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
     observer?.observe(document.body);
     window.scrollTo(0, 0);
@@ -554,13 +566,18 @@ function useChatHeight(active: boolean) {
     window.addEventListener('scroll', schedule, { passive: true });
     viewport?.addEventListener('resize', schedule);
     viewport?.addEventListener('scroll', schedule);
+    room.addEventListener('focusin', onFieldFocus);
+    room.addEventListener('focusout', onFieldFocus);
     return () => {
       cancelAnimationFrame(frame);
+      window.clearTimeout(keyboardTimer);
       observer?.disconnect();
       window.removeEventListener('resize', schedule);
       window.removeEventListener('scroll', schedule);
       viewport?.removeEventListener('resize', schedule);
       viewport?.removeEventListener('scroll', schedule);
+      room.removeEventListener('focusin', onFieldFocus);
+      room.removeEventListener('focusout', onFieldFocus);
       room.style.removeProperty('--chat-viewport-shift');
       room.style.removeProperty('--chat-available-height');
     };

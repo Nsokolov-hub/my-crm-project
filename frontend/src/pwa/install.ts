@@ -40,11 +40,7 @@ function subscribe(listener: () => void) {
 }
 
 function installMode() {
-  if (
-    installed ||
-    window.matchMedia?.(standaloneQuery).matches ||
-    (navigator as Navigator & { standalone?: boolean }).standalone
-  )
+  if (installed || window.matchMedia?.(standaloneQuery).matches || isAppleStandalone())
     return 'installed';
   return promptEvent ? 'prompt' : 'manual';
 }
@@ -65,5 +61,12 @@ export function usesAppleInstallMenu() {
   return (
     /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
     (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+  );
+}
+
+export function isAppleStandalone() {
+  return (
+    ('standalone' in navigator && navigator.standalone === true) ||
+    (usesAppleInstallMenu() && window.matchMedia?.(standaloneQuery).matches === true)
   );
 }

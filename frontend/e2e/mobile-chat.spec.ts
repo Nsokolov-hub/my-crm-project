@@ -163,6 +163,64 @@ test('mobile chat keeps the conversation and composer in view and preserves the 
   await expect(team).toBeVisible();
 });
 
+test('installed iOS chat keeps the input above the keyboard when the viewport reports a false offset', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'mobile-webkit');
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'standalone', { value: true });
+  });
+  const sent = await mockChats(page);
+  await page.setViewportSize({ width: 390, height: 750 });
+  await page.goto('/chats?chat=team');
+  const room = page.locator('.chat-room');
+  const compose = room.getByRole('textbox', { name: 'Сообщение' });
+  const send = room.getByRole('button', { name: 'Отправить' });
+  await expect(compose).toBeInViewport({ ratio: 1 });
+  const fullRoom = (await room.boundingBox())!;
+  await compose.focus();
+
+  const visibleHeight = 380;
+  await page.evaluate((height) => {
+    const viewport = window.visualViewport!;
+    Object.defineProperties(viewport, {
+      height: { configurable: true, value: height + 45 },
+      offsetTop: { configurable: true, value: 320 },
+    });
+    viewport.dispatchEvent(new Event('resize'));
+    // The final keyboard height can settle without another resize notification.
+    window.setTimeout(
+      () => Object.defineProperty(viewport, 'height', { configurable: true, value: height }),
+      120,
+    );
+  }, visibleHeight);
+
+  await expect.poll(async () => (await room.boundingBox())!.y).toBeLessThanOrEqual(fullRoom.y + 1);
+  for (const control of [compose, send]) {
+    await expect
+      .poll(async () => {
+        const box = (await control.boundingBox())!;
+        return box.y + box.height;
+      })
+      .toBeLessThanOrEqual(visibleHeight);
+  }
+  await expect(compose).toBeFocused();
+  await compose.fill('Вижу сообщение\nпри наборе');
+  await expect(compose).toHaveValue('Вижу сообщение\nпри наборе');
+  await send.click();
+  await expect.poll(() => sent).toEqual(['Вижу сообщение\nпри наборе']);
+
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!;
+    Reflect.deleteProperty(viewport, 'height');
+    viewport.dispatchEvent(new Event('resize'));
+  });
+  await expect
+    .poll(async () => (await room.boundingBox())!.height)
+    .toBeGreaterThanOrEqual(fullRoom.height - 1);
+  await expect.poll(async () => (await room.boundingBox())!.y).toBeLessThanOrEqual(fullRoom.y + 1);
+});
+
 test('desktop chat keeps the list and the keyboard shortcut with a compact composer', async ({
   page,
 }, info) => {
