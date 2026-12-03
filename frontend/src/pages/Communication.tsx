@@ -39,7 +39,7 @@ import { useApi, useCommand, useDirtyProtection, usePolling } from '../lib/hooks
 import { useMobileViewport } from '../lib/useMobileViewport';
 import { isVoiceAudio, useVoiceDelivery } from '../lib/useVoiceDelivery';
 import { useVoiceRecorder } from '../lib/useVoiceRecorder';
-import { useLiveEvents } from '../lib/liveEvents';
+import { useLive, useLiveEvents } from '../lib/liveEvents';
 import type { Entity, Field, Page } from '../lib/types';
 import { isAppleStandalone } from '../pwa/install';
 import { confirmNavigation } from '../pwa/work';
@@ -1230,20 +1230,28 @@ export function Chats({
     `/chats${entityId ? `?entity_id=${encodeURIComponent(entityId)}` : scopeQuery}`,
   );
   const [embeddedSelection, setEmbeddedSelection] = useState<Entity>();
-  const [createdChat, setCreatedChat] = useState<Entity>();
+  const [openedChat, setOpenedChat] = useState<{ chat: Entity; auditView: boolean }>();
   const [creating, setCreating] = useState(false);
   const mobile = useMobileViewport();
   const chatId = params.get('chat');
   const listed = chats.data?.items.find((chat) => chat.id === chatId);
-  const known = listed || (!auditView && chatId === createdChat?.id ? createdChat : undefined);
   const linked = useApi<Entity>(
-    !entityId && chatId && !known
+    !entityId && chatId && !listed
       ? `/chats/${encodeURIComponent(chatId)}${auditView ? '?scope=other' : ''}`
       : null,
   );
-  const selected = entityId ? embeddedSelection : known || linked.data;
+  const accessDenied =
+    linked.error instanceof ApiError && [401, 403, 404].includes(linked.error.status);
+  const currentChat = listed || (accessDenied ? undefined : linked.data);
+  // Keep the composer mounted while a chat that left the first page loads by ID.
+  const rememberedChat =
+    !accessDenied && openedChat?.chat.id === chatId && openedChat.auditView === auditView
+      ? openedChat.chat
+      : undefined;
+  const selected = entityId ? embeddedSelection : currentChat || rememberedChat;
   const compact = Boolean(mobile && !entityId && selected);
   const room = useChatHeight(compact);
+  const live = useLive();
   const sidebar = useRef<HTMLElement>(null);
   const lastChatId = useRef<string | undefined>(undefined);
   const openedEmbeddedLink = useRef<string | undefined>(undefined);
@@ -1256,6 +1264,7 @@ export function Chats({
     const next = new URLSearchParams(params);
     if (chat) next.set('chat', chat.id);
     else next.delete('chat');
+    setOpenedChat(chat ? { chat, auditView } : undefined);
     setParams(next);
   }
 
@@ -1296,6 +1305,11 @@ export function Chats({
     { name: 'member_ids', label: 'Участники', type: 'multiselect', source: '/users' },
   ];
   useEffect(() => {
+    if (entityId) return;
+    if (currentChat) setOpenedChat({ chat: currentChat, auditView });
+    else if (accessDenied) setOpenedChat(undefined);
+  }, [entityId, currentChat, auditView, accessDenied]);
+  useEffect(() => {
     if (!chatId) openedEmbeddedLink.current = undefined;
     else if (entityId && listed && openedEmbeddedLink.current !== chatId) {
       openedEmbeddedLink.current = chatId;
@@ -1317,6 +1331,7 @@ export function Chats({
   useLiveEvents((event) => {
     if (event.kind === 'resync' || (!auditView && event.kind === 'chat')) chats.refresh();
   });
+  usePolling(chats.refresh, auditView || live ? null : 10000);
   const content = (
     <>
       {!entityId && !compact && (
@@ -1441,7 +1456,6 @@ export function Chats({
           note="Участники группового обсуждения получают доступ к его истории. Файлы сохраняют права исходного объекта."
           onClose={() => setCreating(false)}
           onSuccess={(row) => {
-            if (!entityId) setCreatedChat(row);
             select(row);
             setCreating(false);
             chats.refresh();

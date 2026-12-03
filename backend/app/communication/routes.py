@@ -179,7 +179,15 @@ def chats(page: int = 1, page_size: int = 25, q: str = '', entity_id: str | None
         statement = statement.where(or_(Chat.request_id == entity_id, Chat.wave_id == entity_id))
     if q:
         statement = statement.where(Chat.title.ilike(f'%{q[:200]}%'))
-    result = paginate(db, statement.order_by(Chat.created_at.desc(), Chat.id), page, page_size)
+    last_message_at = (
+        select(Message.created_at)
+        .where(Message.chat_id == Chat.id, Message.deleted_at.is_(None))
+        .order_by(Message.sequence.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    activity_at = func.coalesce(last_message_at, Chat.created_at)
+    result = paginate(db, statement.order_by(activity_at.desc(), Chat.created_at.desc(), Chat.id), page, page_size)
     result['items'] = [
         chat_view(db, db.get(Chat, item['id'])) if scope == 'other' else chat_view(db, *check_chat(db, user, item['id']))
         for item in result['items']

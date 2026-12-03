@@ -6,6 +6,42 @@ from tests.crm.test_chat_voice import mp4
 from tests.support.crm import login, post
 
 
+def test_incoming_message_moves_an_older_chat_to_the_first_page(crm):
+    manager = crm['manager']
+    with crm['sessions'].begin() as db:
+        db.add(PermissionGrant(user_id=manager.id, code='chats.use', scope='all'))
+
+    client = crm['client']
+    login(crm)
+    older = post(crm, '/chats', {'kind': 'group', 'title': 'Старый чат', 'member_ids': [manager.id]})
+    path = f'/chats/{older["id"]}/messages'
+    post(crm, path, {'content': 'Раннее сообщение'})
+    newer = post(crm, '/chats', {'kind': 'group', 'title': 'Новый чат', 'member_ids': [manager.id]})
+
+    def first_chat():
+        response = client.get('/api/v1/chats', params={'page_size': 1})
+        assert response.status_code == 200, response.text
+        assert response.json()['total'] == 2
+        return response.json()['items'][0]
+
+    assert first_chat()['id'] == newer['id']
+
+    login(crm, manager.email)
+    latest = post(crm, path, {'content': 'Входящее сообщение'})
+    login(crm)
+    first = first_chat()
+    assert first['id'] == older['id'] and first['unread'] == 1
+
+    post(crm, f'/chats/{older["id"]}/read', {'through': latest['sequence']}, status=200)
+    first = first_chat()
+    assert first['id'] == older['id'] and first['unread'] == 0
+
+    login(crm, manager.email)
+    assert client.delete(f'/api/v1{path}/{latest["id"]}').status_code == 200
+    login(crm)
+    assert first_chat()['id'] == newer['id']
+
+
 def test_read_receipts_and_deleted_messages_are_visible_to_an_admin_without_membership(crm):
     manager = crm['manager']
     with crm['sessions'].begin() as db:

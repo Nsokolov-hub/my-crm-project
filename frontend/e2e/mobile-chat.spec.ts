@@ -11,7 +11,7 @@ const chats = [
   { id: 'warehouse', title: 'Склад', description: 'Операции', members },
 ];
 
-async function mockChats(page: Page) {
+async function mockChats(page: Page, listChats = () => chats) {
   const sent: string[] = [];
   const messages = Array.from({ length: 30 }, (_, index) => ({
     id: `message-${index}`,
@@ -32,7 +32,8 @@ async function mockChats(page: Page) {
       return route.fulfill({ contentType: 'text/event-stream', body: ': test\n\n' });
     }
     if (path.endsWith('/chats')) {
-      return route.fulfill({ json: { items: chats, page: 1, total: chats.length } });
+      const items = listChats();
+      return route.fulfill({ json: { items, page: 1, total: items.length } });
     }
     if (path.endsWith('/messages')) {
       if (route.request().method() === 'POST') {
@@ -238,6 +239,77 @@ test('desktop chat keeps the list and the keyboard shortcut with a compact compo
   await compose.press('Enter');
   await expect(room.getByText('Проверка с компьютера')).toBeVisible();
   expect(sent).toEqual(['Проверка с компьютера']);
+});
+
+test('new chat activity reorders the list without losing the open chat draft', async ({ page }) => {
+  await page.addInitScript(() => {
+    class TestEventSource extends EventTarget {
+      onopen?: () => void;
+      forward = (event: Event) => {
+        this.dispatchEvent(
+          new MessageEvent('chat', { data: (event as CustomEvent<string>).detail }),
+        );
+      };
+
+      constructor() {
+        super();
+        window.addEventListener('test:chat-activity', this.forward);
+        queueMicrotask(() => this.onopen?.());
+      }
+
+      close() {
+        window.removeEventListener('test:chat-activity', this.forward);
+      }
+    }
+
+    Object.defineProperty(window, 'EventSource', { value: TestEventSource });
+  });
+
+  let orderedChats = chats;
+  await mockChats(page, () => orderedChats);
+  let releaseDetails!: () => void;
+  const pendingDetails = new Promise<void>((resolve) => {
+    releaseDetails = resolve;
+  });
+  await page.route('**/api/v1/chats/team', async (route) => {
+    await pendingDetails;
+    await route.fulfill({ json: chats[0] });
+  });
+
+  async function receiveChatActivity(items: typeof chats) {
+    orderedChats = items;
+    await page.evaluate(() => {
+      window.dispatchEvent(
+        new CustomEvent('test:chat-activity', {
+          detail: JSON.stringify({ kind: 'chat', chat: 'warehouse' }),
+        }),
+      );
+    });
+  }
+
+  try {
+    await page.goto('/chats');
+    const list = page.locator('.chat-list-item');
+    await expect(list.first()).toContainText('Команда');
+    await list.first().click();
+    const room = page.locator('.chat-room');
+    const compose = room.getByRole('textbox', { name: 'Сообщение' });
+    await compose.fill('Сохраняю черновик');
+
+    await receiveChatActivity([chats[1], chats[0]]);
+    await expect(list.first()).toContainText('Склад');
+    await expect(compose).toHaveValue('Сохраняю черновик');
+
+    const detailRequest = page.waitForRequest('**/api/v1/chats/team');
+    await receiveChatActivity([chats[1]]);
+    await detailRequest;
+    await expect(list).toHaveCount(1);
+    await expect(room.getByRole('heading', { name: 'Команда' })).toBeVisible();
+    await expect(compose).toHaveValue('Сохраняю черновик');
+    await expect(page).toHaveURL(/\/chats\?chat=team$/);
+  } finally {
+    releaseDetails();
+  }
 });
 
 test('mobile chat shows read receipts and keeps deleted messages in the administrator history', async ({
