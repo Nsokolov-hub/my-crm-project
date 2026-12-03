@@ -241,7 +241,9 @@ test('desktop chat keeps the list and the keyboard shortcut with a compact compo
   expect(sent).toEqual(['Проверка с компьютера']);
 });
 
-test('new chat activity reorders the list without losing the open chat draft', async ({ page }) => {
+test('new chat activity reorders the list without losing the open chat draft', async ({
+  page,
+}, info) => {
   await page.addInitScript(() => {
     class TestEventSource extends EventTarget {
       onopen?: () => void;
@@ -307,6 +309,16 @@ test('new chat activity reorders the list without losing the open chat draft', a
     await expect(room.getByRole('heading', { name: 'Команда' })).toBeVisible();
     await expect(compose).toHaveValue('Сохраняю черновик');
     await expect(page).toHaveURL(/\/chats\?chat=team$/);
+    if (info.project.name.startsWith('mobile-')) {
+      const dialog = page.waitForEvent('dialog');
+      const back = room.getByRole('button', { name: 'Назад к обсуждениям' }).click();
+      const confirmation = await dialog;
+      expect(confirmation.message()).toContain('несохранённые изменения');
+      await confirmation.dismiss();
+      await back;
+      await expect(compose).toHaveValue('Сохраняю черновик');
+      await expect(page).toHaveURL(/\/chats\?chat=team$/);
+    }
   } finally {
     releaseDetails();
   }

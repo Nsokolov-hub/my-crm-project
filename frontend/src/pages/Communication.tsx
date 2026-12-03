@@ -1264,7 +1264,6 @@ export function Chats({
     const next = new URLSearchParams(params);
     if (chat) next.set('chat', chat.id);
     else next.delete('chat');
-    setOpenedChat(chat ? { chat, auditView } : undefined);
     setParams(next);
   }
 
@@ -1456,6 +1455,7 @@ export function Chats({
           note="Участники группового обсуждения получают доступ к его истории. Файлы сохраняют права исходного объекта."
           onClose={() => setCreating(false)}
           onSuccess={(row) => {
+            if (!entityId) setOpenedChat({ chat: row, auditView: false });
             select(row);
             setCreating(false);
             chats.refresh();
