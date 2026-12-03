@@ -986,6 +986,9 @@ export interface paths {
          *     Business remark of 31 October 2026: the date and time of the latest proposal of each request, a filter by it
          *     (`proposal_from`/`proposal_to`, days in the company's time zone, both included) and sorting by it
          *     (`sort=last_proposal_at`), so the proposals issued lately can be checked one by one.
+         *
+         *     `quote_wait_min_days` filters open requests awaiting a supplier quote by elapsed working days. Zero shows all
+         *     waiting requests. The wait starts with the oldest unanswered RFQ, or at creation if no RFQ send is recorded.
          */
         get: operations["requests_api_v1_requests_get"];
         put?: never;
@@ -2754,6 +2757,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/chats/{entity_id}/messages/{message_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Message */
+        delete: operations["delete_message_api_v1_chats__entity_id__messages__message_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/chats/{entity_id}/read": {
         parameters: {
             query?: never;
@@ -3014,6 +3034,25 @@ export interface paths {
         /** Send Signal */
         post: operations["send_signal_api_v1_chat_calls__call_id__signals_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/push/subscription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Push Status */
+        get: operations["push_status_api_v1_push_subscription_get"];
+        /** Save Subscription */
+        put: operations["save_subscription_api_v1_push_subscription_put"];
+        post?: never;
+        /** Delete Subscription */
+        delete: operations["delete_subscription_api_v1_push_subscription_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4216,6 +4255,8 @@ export interface components {
              * @default general
              */
             classification: string;
+            /** Voice Duration Seconds */
+            voice_duration_seconds?: number | null;
         };
         /** BulkCallTaskInput */
         BulkCallTaskInput: {
@@ -5897,6 +5938,26 @@ export interface components {
             /** Terms */
             terms: string;
         };
+        /** PushInput */
+        PushInput: {
+            /** Endpoint */
+            endpoint: string;
+            keys: components["schemas"]["PushKeys"];
+        };
+        /** PushKeys */
+        PushKeys: {
+            /** P256Dh */
+            p256dh: string;
+            /** Auth */
+            auth: string;
+        };
+        /** PushStatus */
+        PushStatus: {
+            /** Active */
+            active: boolean;
+            /** Public Key */
+            public_key: string | null;
+        };
         /** QuoteIn */
         QuoteIn: {
             /** Idempotency Key */
@@ -6366,6 +6427,12 @@ export interface components {
             permissions: {
                 [key: string]: string;
             };
+            /**
+             * Appearance Theme
+             * @default basic
+             * @enum {string}
+             */
+            appearance_theme: "basic" | "custom";
         };
         /** SettingInput */
         SettingInput: {
@@ -11459,6 +11526,7 @@ export interface operations {
                 proposal_from?: string | null;
                 proposal_to?: string | null;
                 with_proposal?: boolean;
+                quote_wait_min_days?: number | null;
                 page?: number;
                 page_size?: number;
                 sort?: string;
@@ -17280,6 +17348,7 @@ export interface operations {
                 page_size?: number;
                 q?: string;
                 entity_id?: string | null;
+                scope?: "mine" | "other";
             };
             header?: never;
             path?: never;
@@ -17436,7 +17505,9 @@ export interface operations {
     };
     get_chat_api_v1_chats__entity_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                scope?: "mine" | "other";
+            };
             header?: never;
             path: {
                 entity_id: string;
@@ -17658,6 +17729,8 @@ export interface operations {
             query?: {
                 after?: string | null;
                 limit?: number;
+                scope?: "mine" | "other";
+                deleted_after?: number | null;
             };
             header?: never;
             path: {
@@ -17727,6 +17800,59 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_message_api_v1_chats__entity_id__messages__message_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -18203,7 +18329,9 @@ export interface operations {
     };
     play_voice_api_v1_files__entity_id__audio_get: {
         parameters: {
-            query?: never;
+            query?: {
+                audit_chat_id?: string | null;
+            };
             header?: {
                 Range?: string | null;
             };
@@ -18275,7 +18403,9 @@ export interface operations {
     };
     download_file_api_v1_files__entity_id__download_get: {
         parameters: {
-            query?: never;
+            query?: {
+                audit_chat_id?: string | null;
+            };
             header?: never;
             path: {
                 entity_id: string;
@@ -18613,6 +18743,152 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SignalAck"];
                 };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    push_status_api_v1_push_subscription_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushStatus"];
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    save_subscription_api_v1_push_subscription_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushStatus"];
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_subscription_api_v1_push_subscription_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Сеанс отсутствует или отозван */
             401: {

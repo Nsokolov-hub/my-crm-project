@@ -12,9 +12,9 @@
   gap: 12px;
   align-content: space-between;
   padding: 14px 16px;
-  border: 1px solid #ece4f6;
+  border: 1px solid var(--theme-border, #ece4f6);
   border-radius: 10px;
-  background: #fcfbff;
+  background: var(--theme-surface, #fcfbff);
 }
 
 .manufacturer-duplicates ul {
@@ -32,7 +32,7 @@
 }
 
 .manufacturer-duplicates li span {
-  color: #808394;
+  color: var(--theme-muted, #808394);
   font-size: 12px;
 }
 
@@ -41,7 +41,7 @@
   gap: 10px;
   margin: 0;
   padding: 14px 16px;
-  border: 1px solid #e9eaf0;
+  border: 1px solid var(--theme-border, #e9eaf0);
   border-radius: 10px;
 }
 
@@ -62,7 +62,7 @@
   flex-wrap: nowrap;
   gap: 4px;
   padding: 3px;
-  border: 1px solid #e9eaf0;
+  border: 1px solid var(--theme-border, #e9eaf0);
   border-radius: 8px;
 }
 
@@ -71,13 +71,13 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #6e7283;
+  color: var(--theme-muted, #6e7283);
   font-size: 13px;
   font-weight: 600;
   padding: 6px 10px;
 }
 
 .segmented-text button.active {
-  background: #f2eef9;
-  color: #6a4fc4;
+  background: var(--theme-tint, #f2eef9);
+  color: var(--theme-accent, #6a4fc4);
 }

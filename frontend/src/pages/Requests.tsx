@@ -35,11 +35,37 @@ import { date, decimal, stages, stageLabels } from '../lib/format';
 import { useApi, useCommand, useDebounced } from '../lib/hooks';
 import type { Column, Page, RequestEntity } from '../lib/types';
 import { useMobileViewport } from '../lib/useMobileViewport';
+import './Requests.scss';
 
 /** Business remark of 31 October 2026: the filters an employee saves; the list always opens with them. */
 const PREFERENCE = '/me/preferences/requests.filters';
 /** Business remark of 3 November 2026: the columns an employee shows, in their order, kept for them. */
 const COLUMNS_PREFERENCE = '/me/preferences/requests.columns';
+
+const OVERDUE_QUOTE_DAYS = 5;
+
+function quoteWaitClass(request: RequestEntity) {
+  return (request.quote_wait_days ?? 0) >= OVERDUE_QUOTE_DAYS ? 'request-quote-overdue' : '';
+}
+
+function RequestIdentity({
+  request,
+  showClient = false,
+}: {
+  request: RequestEntity;
+  showClient?: boolean;
+}) {
+  return (
+    <span className={`request-identity${showClient ? ' with-client' : ''}`}>
+      <strong className="request-number">{request.number}</strong>{' '}
+      {showClient && <span className="request-card-client">{request.client_name}</span>}{' '}
+      <span className="request-list-title">{request.title}</span>{' '}
+      {request.quote_wait_days != null && (
+        <small className="request-quote-wait">Ждём квоту {request.quote_wait_days} раб. дн.</small>
+      )}
+    </span>
+  );
+}
 
 type RequestColumn = Column<RequestEntity> & { title: string };
 const REQUEST_COLUMNS: RequestColumn[] = [
@@ -47,12 +73,7 @@ const REQUEST_COLUMNS: RequestColumn[] = [
     key: 'number',
     label: 'Заявка',
     title: 'Заявка (номер и название)',
-    render: (r) => (
-      <span className="stacked">
-        <strong>{r.number}</strong>
-        <small>{r.title}</small>
-      </span>
-    ),
+    render: (r) => <RequestIdentity request={r} />,
   },
   { key: 'client_name', label: 'Клиент', title: 'Клиент' },
   {
@@ -410,6 +431,7 @@ type Filters = {
   client_ids: string;
   proposal_from: string;
   proposal_to: string;
+  quote_wait_min_days: string;
   sort: string;
   direction: string;
   view: 'table' | 'board';
@@ -421,6 +443,7 @@ const EMPTY: Filters = {
   client_ids: '',
   proposal_from: '',
   proposal_to: '',
+  quote_wait_min_days: '',
   sort: 'created_at',
   direction: 'desc',
   view: 'table',
@@ -434,6 +457,7 @@ function fromSaved(value: Record<string, unknown> | null | undefined): Filters {
     client_ids: text('client_ids'),
     proposal_from: text('proposal_from'),
     proposal_to: text('proposal_to'),
+    quote_wait_min_days: text('quote_wait_min_days'),
     sort: text('sort') || EMPTY.sort,
     direction: text('direction') === 'asc' ? 'asc' : 'desc',
     view: text('view') === 'board' ? 'board' : 'table',
@@ -593,6 +617,15 @@ export function Requests() {
     setPage(1);
     setNotice('');
   }
+  function changeQuoteWait(value: string) {
+    change({
+      quote_wait_min_days: value,
+      ...(value ? { proposal_from: '', proposal_to: '' } : {}),
+      ...(value && sort === 'last_proposal_at'
+        ? { sort: EMPTY.sort, direction: EMPTY.direction }
+        : {}),
+    });
+  }
   const setView = (next: 'table' | 'board') => change({ view: next });
   const query = new URLSearchParams({
     page: String(page),
@@ -606,6 +639,7 @@ export function Requests() {
   if (filters.client_ids) query.set('client_ids', filters.client_ids);
   if (filters.proposal_from) query.set('proposal_from', filters.proposal_from);
   if (filters.proposal_to) query.set('proposal_to', filters.proposal_to);
+  if (filters.quote_wait_min_days) query.set('quote_wait_min_days', filters.quote_wait_min_days);
   if (clientId) query.set('client_id', clientId);
   const list = useApi<Page<RequestEntity>>(
     canRead && ready ? `/requests?${query.toString()}` : null,
@@ -674,6 +708,21 @@ export function Requests() {
           ))}
         </select>
       </label>
+      <label className="request-filter-control">
+        <span>Ожидание квоты</span>
+        <select
+          aria-label="Ожидание квоты"
+          value={filters.quote_wait_min_days}
+          onChange={(e) => changeQuoteWait(e.target.value)}
+        >
+          <option value="">Любое ожидание</option>
+          <option value="0">Ждём квоту</option>
+          <option value="1">От 1 рабочего дня</option>
+          <option value="3">От 3 рабочих дней</option>
+          <option value={OVERDUE_QUOTE_DAYS}>Более 4 рабочих дней</option>
+          <option value="10">От 10 рабочих дней</option>
+        </select>
+      </label>
       <ClientFilter value={filters.client_ids} onChange={(client_ids) => change({ client_ids })} />
     </>
   );
@@ -687,7 +736,7 @@ export function Requests() {
           aria-label="Последнее КП: с даты"
           value={filters.proposal_from}
           max={filters.proposal_to || undefined}
-          onChange={(e) => change({ proposal_from: e.target.value })}
+          onChange={(e) => change({ proposal_from: e.target.value, quote_wait_min_days: '' })}
         />
       </label>
       <label>
@@ -697,7 +746,7 @@ export function Requests() {
           aria-label="Последнее КП: по дату"
           value={filters.proposal_to}
           min={filters.proposal_from || undefined}
-          onChange={(e) => change({ proposal_to: e.target.value })}
+          onChange={(e) => change({ proposal_to: e.target.value, quote_wait_min_days: '' })}
         />
       </label>
       <button
@@ -707,6 +756,7 @@ export function Requests() {
           change({
             proposal_from: localDay(),
             proposal_to: localDay(),
+            quote_wait_min_days: '',
             sort: 'last_proposal_at',
             direction: 'desc',
           })
@@ -721,6 +771,7 @@ export function Requests() {
           change({
             proposal_from: localDay(-6),
             proposal_to: localDay(),
+            quote_wait_min_days: '',
             sort: 'last_proposal_at',
             direction: 'desc',
           })
@@ -773,7 +824,7 @@ export function Requests() {
           )
         }
       />
-      <div className="panel">
+      <div className="panel request-list">
         <div className="request-toolbar">
           <div className="search-input">
             <Search size={17} />
@@ -841,10 +892,17 @@ export function Requests() {
           <DataTable
             rows={list.data?.items || []}
             onRow={(row) => openRequest(row.id)}
+            className="requests-table"
+            rowClassName={quoteWaitClass}
             cardsOnMobile
             cardColumns={[
+              {
+                key: 'number',
+                label: 'Заявка',
+                render: (row) => <RequestIdentity request={row} showClient />,
+              },
               ...REQUEST_COLUMNS.filter((column) =>
-                ['number', 'client_name', 'commercial_stage', 'owner_name'].includes(column.key),
+                ['commercial_stage', 'owner_name'].includes(column.key),
               ),
               {
                 key: 'due_at',
@@ -888,12 +946,10 @@ export function Requests() {
                         to={`/requests/${r.id}`}
                         state={{ returnToRequests: true }}
                         onClick={rememberList}
-                        className="kanban-card"
+                        className={`kanban-card ${quoteWaitClass(r)}`}
                         key={r.id}
                       >
-                        <small>{r.number}</small>
-                        <h3>{r.title}</h3>
-                        <p>{String(r.client_name || '')}</p>
+                        <RequestIdentity request={r} showClient />
                         <footer>
                           <span>{date(r.due_at)}</span>
                           <span className="mini-avatar">{String(r.owner_name || '?')[0]}</span>

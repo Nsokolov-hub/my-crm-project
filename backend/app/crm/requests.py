@@ -2,11 +2,11 @@
 
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Query
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
@@ -14,6 +14,7 @@ from app.core.config import settings
 from app.core.db import as_utc, get_db, utcnow
 from app.core.errors import DomainError
 from app.core.models import AppSetting, AuditEvent, User
+from app.core.production_calendar import elapsed_workdays, workday_cutoff
 from app.core.security import (
     check_client,
     check_request,
@@ -152,10 +153,47 @@ def local_day_start(day: date) -> datetime:
     return datetime.combine(day, time.min, ZoneInfo(settings.company_timezone))
 
 
+def quote_wait_starts(now: datetime, request_ids: list[str] | None = None):
+    """Requests without a price, dated from the oldest unanswered RFQ that was sent."""
+    from app.business.models import SupplierMail
+    from app.commerce.models import CommercialDocument, Quote, SupplierRequest
+
+    mails = select(
+        SupplierMail.request_id,
+        sa.case((SupplierMail.replied_at.is_(None), SupplierMail.sent_at)).label('unanswered_since'),
+    ).where(SupplierMail.kind == 'rfq', SupplierMail.sent_at <= now)
+    manual = select(
+        SupplierRequest.request_id, SupplierRequest.sent_at.label('unanswered_since'),
+    ).where(SupplierRequest.sent_at <= now)
+    if request_ids is not None:
+        mails = mails.where(SupplierMail.request_id.in_(request_ids))
+        manual = manual.where(SupplierRequest.request_id.in_(request_ids))
+    sent = mails.union_all(manual).subquery()
+    rfq = (select(sent.c.request_id, sa.func.min(sent.c.unanswered_since).label('unanswered_since'))
+           .group_by(sent.c.request_id).subquery())
+    has_quote = (select(QuoteSheet.id).join(QuoteItem, QuoteItem.quote_id == QuoteSheet.id)
+                 .where(QuoteSheet.request_id == Request.id, QuoteSheet.archived.is_(False),
+                        QuoteItem.archived.is_(False)).exists())
+    has_legacy_quote = (select(Quote.id).join(RequestItem, RequestItem.id == Quote.item_id)
+                        .where(Quote.request_id == Request.id, RequestItem.archived.is_(False)).exists())
+    has_proposal = select(CommercialDocument.id).where(
+        CommercialDocument.request_id == Request.id, CommercialDocument.kind == 'proposal',
+        CommercialDocument.status != 'cancelled',
+    ).exists()
+    started_at = sa.case((rfq.c.request_id.is_(None), Request.created_at), else_=rfq.c.unanswered_since)
+    stmt = (select(Request.id, started_at.label('started_at'))
+            .outerjoin(rfq, rfq.c.request_id == Request.id)
+            .where(Request.closed_at.is_(None),
+                   Request.commercial_stage.in_(('new', 'clarification', 'collecting_quotes', 'quotes', 'quote_given')),
+                   ~has_quote, ~has_legacy_quote, ~has_proposal))
+    return stmt.where(Request.id.in_(request_ids)) if request_ids is not None else stmt
+
+
 @router.get('/requests')
 def requests(q: str = '', stage: str | None = None, client_id: str | None = None, client_ids: str = '',
              owner_id: str | None = None,
              proposal_from: date | None = None, proposal_to: date | None = None, with_proposal: bool = False,
+             quote_wait_min_days: Annotated[int | None, Query(ge=0, le=3660)] = None,
              page: int = 1, page_size: int = 25, sort: str = 'created_at', direction: str = 'desc', summary: bool = False,
              user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
     """Requests visible to the user.
@@ -163,6 +201,9 @@ def requests(q: str = '', stage: str | None = None, client_id: str | None = None
     Business remark of 31 October 2026: the date and time of the latest proposal of each request, a filter by it
     (`proposal_from`/`proposal_to`, days in the company's time zone, both included) and sorting by it
     (`sort=last_proposal_at`), so the proposals issued lately can be checked one by one.
+
+    `quote_wait_min_days` filters open requests awaiting a supplier quote by elapsed working days. Zero shows all
+    waiting requests. The wait starts with the oldest unanswered RFQ, or at creation if no RFQ send is recorded.
     """
     require_permission(db, user, 'requests.read')
     latest = last_proposals()
@@ -190,6 +231,14 @@ def requests(q: str = '', stage: str | None = None, client_id: str | None = None
         stmt = stmt.where(latest.c.last_proposal_at >= local_day_start(proposal_from))
     if proposal_to:
         stmt = stmt.where(latest.c.last_proposal_at < local_day_start(proposal_to + timedelta(days=1)))
+    now = utcnow()
+    timezone = ZoneInfo(settings.company_timezone)
+    today = now.astimezone(timezone).date()
+    if quote_wait_min_days is not None:
+        waiting = quote_wait_starts(now).subquery()
+        cutoff = workday_cutoff(today, quote_wait_min_days)
+        cutoff_end = as_utc(local_day_start(cutoff + timedelta(days=1)))
+        stmt = stmt.join(waiting, waiting.c.id == Request.id).where(waiting.c.started_at < cutoff_end)
     client_name = select(Counterparty.name).where(Counterparty.id == Request.client_id).scalar_subquery()
     columns = {'created_at': Request.created_at, 'title': Request.title, 'number': Request.number,
                'due_at': Request.due_at, 'last_proposal_at': latest.c.last_proposal_at, 'client_name': client_name}
@@ -211,9 +260,11 @@ def requests(q: str = '', stage: str | None = None, client_id: str | None = None
             for item in result['items']
         ]
         return result
-    counts = supplier_counts(db, [item['id'] for item in result['items']])
+    request_ids = [item['id'] for item in result['items']]
+    counts = supplier_counts(db, request_ids)
     proposals = dict(db.execute(select(latest.c.request_id, latest.c.last_proposal_at).where(
-        latest.c.request_id.in_([item['id'] for item in result['items']]))).tuples().all()) if result['items'] else {}
+        latest.c.request_id.in_(request_ids))).tuples().all()) if request_ids else {}
+    quote_waiting = dict(db.execute(quote_wait_starts(now, request_ids)).tuples().all()) if request_ids else {}
     extra = list_extras(db, user, result['items'])
     for item in result['items']:
         item['client_name'] = clients[item['client_id']].name
@@ -221,6 +272,10 @@ def requests(q: str = '', stage: str | None = None, client_id: str | None = None
         item['owner_name'] = owners[item['owner_id']].name
         moment = proposals.get(item['id'])
         item['last_proposal_at'] = as_utc(moment).isoformat() if moment else None
+        waiting_since = quote_waiting.get(item['id'])
+        item['quote_wait_days'] = (
+            elapsed_workdays(as_utc(waiting_since).astimezone(timezone).date(), today) if waiting_since else None
+        )
         item.update(counts.get(item['id'], {'quoted_suppliers': 0, 'answered_suppliers': 0, 'asked_suppliers': 0}))
         item.update(extra.get(item['id'], {}))
     return result
@@ -318,6 +373,7 @@ def request_detail(entity_id: str, user: User = Depends(current_user), db: Sessi
     result = serialize(row)
     client = db.get(Counterparty, row.client_id)
     result['client_name'] = client.name
+    result['client_tax_id'] = client.tax_id
     # Business remark of 21 October 2026: the calculation form sells to such a client with VAT 0 %.
     result['client_in_belarus'] = bool(client.in_belarus)
     result['owner_name'] = db.get(User, row.owner_id).name

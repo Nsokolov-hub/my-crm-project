@@ -1,17 +1,19 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AuthProvider, useAuth } from '../app/Auth';
+import { AppearanceSettings } from '../components/AppearanceSettings';
 import { api, clearSession, setWriteStatus } from '../lib/api';
 import { supportsPwaReplay } from '../pwa/replay';
 import { setLogoutPending } from '../pwa/sessionSignals';
 
-function renderAuth() {
+function renderAuth(showAppearance = false) {
   function State() {
     const auth = useAuth();
     return (
       <main>
         <output>{auth.phase}</output>
         {auth.session && <p>{auth.session.user.name}</p>}
+        {auth.session && showAppearance && <AppearanceSettings />}
         <button onClick={() => void auth.logout()}>Выйти</button>
       </main>
     );
@@ -29,6 +31,46 @@ afterEach(() => {
   setWriteStatus(undefined);
   setLogoutPending(false);
   vi.unstubAllGlobals();
+});
+
+it('applies appearance only after saving and restores it from the signed-in session', async () => {
+  let theme = 'basic';
+  const fetcher = vi.fn(async (path: string, options: RequestInit) => {
+    if (path === '/api/v1/auth/me') {
+      return Response.json({
+        user: { id: 'account', name: 'Сотрудник', permissions: {} },
+        csrf_token: 'example',
+        permissions: {},
+        appearance_theme: theme,
+      });
+    }
+    if (path === '/api/v1/me/preferences/appearance' && typeof options.body === 'string') {
+      theme = JSON.parse(options.body).value.theme;
+      return Response.json({ value: { theme } });
+    }
+    throw new Error(`Unexpected request ${path}`);
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const page = renderAuth(true);
+  const select = await screen.findByLabelText('Вариант оформления');
+  const save = screen.getByRole('button', { name: 'Сохранить оформление' });
+  expect(select).toHaveValue('basic');
+  expect(save).toBeDisabled();
+  expect(document.documentElement).not.toHaveAttribute('data-theme');
+
+  fireEvent.change(select, { target: { value: 'custom' } });
+  expect(document.documentElement).not.toHaveAttribute('data-theme');
+  fireEvent.click(save);
+  await waitFor(() => expect(document.documentElement).toHaveAttribute('data-theme', 'custom'));
+
+  page.unmount();
+  expect(document.documentElement).not.toHaveAttribute('data-theme');
+  renderAuth(true);
+  expect(await screen.findByLabelText('Вариант оформления')).toHaveValue('custom');
+  expect(document.documentElement).toHaveAttribute('data-theme', 'custom');
+  fireEvent.change(screen.getByLabelText('Вариант оформления'), { target: { value: 'basic' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить оформление' }));
+  await waitFor(() => expect(document.documentElement).not.toHaveAttribute('data-theme'));
 });
 
 it.each([

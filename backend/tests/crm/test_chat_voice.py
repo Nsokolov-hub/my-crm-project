@@ -71,15 +71,17 @@ def test_voice_upload_quarantine_send_playback_and_membership(crm):
     chat = post(crm, '/chats', {'kind': 'group', 'title': 'Голосовые', 'member_ids': [manager.id]})
     chat_id = chat['id']
     data = {'entity_type': 'chat', 'entity_id': chat_id}
+    upload = {**data, 'voice_duration_seconds': '17'}
     headers = {'Idempotency-Key': str(uuid4())}
     payload = mp4(b'soun')
     media = {'file': ('Голосовое.m4a', payload, 'audio/mp4;codecs=mp4a.40.2')}
-    response = client.post('/api/v1/files', data=data, files=media, headers=headers)
+    response = client.post('/api/v1/files', data=upload, files=media, headers=headers)
     assert response.status_code == 201, response.text
     uploaded = response.json()
     assert uploaded['media_type'] == 'audio/mp4' and uploaded['status'] == 'quarantined'
+    assert uploaded['voice_duration_seconds'] == 17
     assert 'storage_key' not in uploaded
-    assert client.post('/api/v1/files', data=data, files=media, headers=headers).json() == uploaded
+    assert client.post('/api/v1/files', data=upload, files=media, headers=headers).json() == uploaded
     oversized = client.post('/api/v1/files', data=data, files={
         'file': ('large.webm ', b'x' * (VOICE_MAX_SIZE + 1), 'audio/webm')
     }, headers={'Idempotency-Key': str(uuid4())})
@@ -96,7 +98,8 @@ def test_voice_upload_quarantine_send_playback_and_membership(crm):
     assert client.get(path).status_code == 404
     assert client.get('/api/v1/files', params=data).json()['items'] == []
     login(crm)
-    assert post(crm, f'/chats/{chat_id}/messages', message)['files'][0]['id'] == uploaded['id']
+    attached = post(crm, f'/chats/{chat_id}/messages', message)['files'][0]
+    assert (attached['id'], attached['voice_duration_seconds']) == (uploaded['id'], 17)
 
     # A recipient can play a recording even without the right to export other documents.
     login(crm, 'manager@example.com')

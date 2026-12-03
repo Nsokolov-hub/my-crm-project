@@ -28,7 +28,7 @@ export function useVoiceDelivery(chatId: string) {
     };
   }, []);
 
-  async function prepare(clip: File): Promise<string | undefined> {
+  async function prepare(clip: File, durationSeconds: number): Promise<string | undefined> {
     if (active.current) return;
     const controller = new AbortController();
     const { signal } = controller;
@@ -43,6 +43,7 @@ export function useVoiceDelivery(chatId: string) {
         body.set('entity_type', 'chat');
         body.set('entity_id', chatId);
         body.set('classification', 'general');
+        body.set('voice_duration_seconds', String(durationSeconds));
         const file = await upload.run<Entity>('/files', body);
         if (!file) return;
         uploaded.current = { clip, file };

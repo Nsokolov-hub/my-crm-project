@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     require_mfa: bool = False
     crm_turn_urls: str = ''
     crm_turn_secret: str = ''
+    crm_push_vapid_private_key: str = ''
+    crm_push_vapid_subject: str = ''
     # Role passwords are read only by app.core.init_roles; there are deliberately no defaults.
     crm_api_password: str = ''
     crm_backup_password: str = ''

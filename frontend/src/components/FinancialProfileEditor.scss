@@ -1,7 +1,7 @@
 .profile-editor {
   .profile-section {
     padding: 22px 0;
-    border-bottom: 1px solid #e9eaf0;
+    border-bottom: 1px solid var(--theme-border, #e9eaf0);
 
     &:last-child {
       padding-bottom: 0;
@@ -16,7 +16,7 @@
     > p,
     .profile-advanced > p {
       margin-bottom: 16px;
-      color: #6c7080;
+      color: var(--theme-muted, #6c7080);
       font-size: 12px;
       line-height: 1.6;
     }
@@ -57,20 +57,20 @@
   .profile-steps {
     margin: 0 0 18px;
     padding-left: 20px;
-    color: #6c7080;
+    color: var(--theme-muted, #6c7080);
     font-size: 12px;
     line-height: 1.8;
   }
 
   .profile-effective-note {
     margin: 0;
-    color: #6c7080;
+    color: var(--theme-muted, #6c7080);
     font-size: 12px;
   }
 
   .profile-advanced {
     summary {
-      color: #6653ac;
+      color: var(--theme-accent, #6653ac);
       font-weight: 650;
       cursor: pointer;
     }
@@ -85,7 +85,7 @@
     flex-wrap: wrap;
     gap: 8px 15px;
     margin-bottom: 20px;
-    color: #6c7080;
+    color: var(--theme-muted, #6c7080);
     font-size: 11px;
   }
 

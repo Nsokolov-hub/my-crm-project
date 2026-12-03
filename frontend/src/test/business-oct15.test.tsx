@@ -28,6 +28,7 @@ function signIn(permissions: string[]) {
         permissions: {},
       },
       csrf_token: 'test',
+      appearance_theme: 'basic',
       permissions: {},
     },
     phase: 'ready',
@@ -35,6 +36,7 @@ function signIn(permissions: string[]) {
     loading: false,
     login: vi.fn(),
     logout: vi.fn(),
+    saveAppearance: vi.fn(),
     can: (code: string) => permissions.includes(code),
   });
 }

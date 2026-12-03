@@ -6,13 +6,13 @@
 
 .permission-group {
   overflow: hidden;
-  border: 1px solid #e9eaf0;
+  border: 1px solid var(--theme-border, #e9eaf0);
   border-radius: 10px;
 
   h3 {
     padding: 12px 16px;
-    background: #f7f5fb;
-    border-bottom: 1px solid #e9eaf0;
+    background: var(--theme-surface, #f7f5fb);
+    border-bottom: 1px solid var(--theme-border, #e9eaf0);
   }
 }
 
@@ -22,7 +22,7 @@
   gap: 16px;
   align-items: center;
   padding: 12px 16px;
-  border-bottom: 1px solid #f0f0f3;
+  border-bottom: 1px solid var(--theme-border, #f0f0f3);
 
   &:last-child {
     border-bottom: 0;
@@ -39,7 +39,7 @@
   }
 
   small {
-    color: #808394;
+    color: var(--theme-muted, #808394);
     font-size: 10px;
     line-height: 1.5;
   }
@@ -59,7 +59,7 @@
   display: block;
   max-width: 350px;
   margin-top: 4px;
-  color: #808394;
+  color: var(--theme-muted, #808394);
   line-height: 1.5;
 }
 
@@ -77,7 +77,7 @@
     align-items: center;
     gap: 8px;
     padding: 9px 10px;
-    border: 1px solid #e9eaf0;
+    border: 1px solid var(--theme-border, #e9eaf0);
     border-radius: 8px;
     cursor: pointer;
   }

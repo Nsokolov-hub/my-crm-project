@@ -4,9 +4,9 @@
   flex-wrap: wrap;
   gap: 0.5rem;
   padding: 0.5rem max(1rem, env(safe-area-inset-right)) 0.5rem max(1rem, env(safe-area-inset-left));
-  border-bottom: 1px solid #c5d1e3;
-  background-color: #edf3ff;
-  color: #172c4c;
+  border-bottom: 1px solid var(--theme-border, #c5d1e3);
+  background-color: var(--theme-surface, #edf3ff);
+  color: var(--theme-text, #172c4c);
   overflow-wrap: anywhere;
 
   [role='status'] {

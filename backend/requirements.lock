@@ -28,7 +28,10 @@ charset-normalizer==3.5.1
 click==8.5.0
     # via uvicorn
 cryptography==50.0.1
-    # via reaktiv-crm-backend (pyproject.toml)
+    # via
+    #   reaktiv-crm-backend (pyproject.toml)
+    #   http-ece
+    #   py-vapid
 defusedxml==0.7.1
     # via reaktiv-crm-backend (pyproject.toml)
 dnspython==2.9.2
@@ -45,6 +48,8 @@ h11==0.16.0
     # via
     #   httpcore
     #   uvicorn
+http-ece==1.2.1
+    # via reaktiv-crm-backend (pyproject.toml)
 httpcore==1.0.9
     # via httpx
 httptools==0.8.0
@@ -70,6 +75,8 @@ psycopg==3.3.5
     # via reaktiv-crm-backend (pyproject.toml)
 psycopg-binary==3.3.5 ; implementation_name != 'pypy'
     # via psycopg
+py-vapid==1.9.6
+    # via reaktiv-crm-backend (pyproject.toml)
 pycparser==3.0 ; implementation_name != 'PyPy'
     # via cffi
 pydantic==2.13.5

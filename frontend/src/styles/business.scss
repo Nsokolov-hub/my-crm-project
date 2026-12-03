@@ -36,19 +36,19 @@
 .cash-chart-bars i {
   width: 22px;
   min-height: 2px;
-  background: #339767;
+  background: var(--theme-accent, #339767);
   border-radius: 5px 5px 0 0;
 }
 
 .cash-chart-bars i + i {
-  background: #7a5acc;
+  background: var(--theme-chart-secondary, #7a5acc);
 }
 
 .mail-preview {
   padding: 16px;
   white-space: pre-wrap;
   overflow: auto;
-  border: 1px solid #ddd;
+  border: 1px solid var(--theme-border, #ddd);
   border-radius: 8px;
   font-size: 14px;
 }
@@ -84,7 +84,7 @@
 }
 
 .notification-list article {
-  border-left: 4px solid #7a5acc;
+  border-left: 4px solid var(--theme-border, #7a5acc);
 }
 
 .notification-list {
@@ -97,15 +97,15 @@
   align-items: center;
   gap: 16px;
   padding: 20px;
-  border: 1px solid #e5e7ee;
+  border: 1px solid var(--theme-border, #e5e7ee);
   border-radius: 14px;
-  background: #fff;
+  background: var(--theme-surface, #fff);
   box-shadow: 0 3px 14px #25334a08;
 }
 
 .notification-list .notification-card.unread {
-  border-left: 4px solid #7657c9;
-  background: #fbfaff;
+  border-left: 4px solid var(--theme-border, #7657c9);
+  background: var(--theme-surface, #fbfaff);
 }
 
 .notification-list .notification-card > div {
@@ -119,8 +119,8 @@
   width: 42px;
   height: 42px;
   border-radius: 12px;
-  background: #efeafa;
-  color: #7657c9;
+  background: var(--theme-tint, #efeafa);
+  color: var(--theme-accent, #7657c9);
 }
 
 .notification-card .notification-meta {
@@ -128,7 +128,7 @@
   align-items: center;
   gap: 10px;
   margin-bottom: 6px;
-  color: #687283;
+  color: var(--theme-muted, #687283);
   font-size: 12px;
 }
 
@@ -141,7 +141,7 @@
 .notification-card small {
   display: block;
   margin-top: 6px;
-  color: #778191;
+  color: var(--theme-muted, #778191);
 }
 
 @media (width <= 700px) {
@@ -165,7 +165,7 @@
 
 .supplier-responses th small {
   margin-top: 4px;
-  color: #808394;
+  color: var(--theme-muted, #808394);
   font-weight: 500;
 }
 
@@ -211,8 +211,8 @@
   cursor: pointer;
   min-height: 40px;
   padding: 10px 12px;
-  background: white;
-  border: 1px solid #dedfe8;
+  background: var(--theme-surface, white);
+  border: 1px solid var(--theme-border, #dedfe8);
   border-radius: 8px;
 }
 
@@ -224,8 +224,8 @@
   min-width: 100%;
   margin-top: 4px;
   padding: 12px;
-  background: #fff;
-  border: 1px solid #e3e4ec;
+  background: var(--theme-surface, #fff);
+  border: 1px solid var(--theme-border, #e3e4ec);
   border-radius: 10px;
   box-shadow: 0 10px 24px rgb(23 26 46 / 10%);
 }

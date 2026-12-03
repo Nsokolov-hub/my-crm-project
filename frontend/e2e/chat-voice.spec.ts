@@ -19,6 +19,7 @@ const file = {
   classification: 'general',
   chat_id: chat.id,
   status: 'quarantined',
+  voice_duration_seconds: 1,
 };
 
 async function mockMicrophone(page: Page) {
@@ -77,7 +78,7 @@ async function mockMicrophone(page: Page) {
 
 type PostedMessage = { content: string; file_ids: string[]; mention_ids: string[] };
 
-async function mockChat(page: Page) {
+async function mockChat(page: Page, legacy = false) {
   const voice = {
     uploads: [] as FormData[],
     posted: [] as PostedMessage[],
@@ -123,7 +124,20 @@ async function mockChat(page: Page) {
           },
         });
       }
-      return route.fulfill({ json: { items: [], next_cursor: 0, has_more: false } });
+      const after = new URL(request.url()).searchParams.get('after');
+      const items =
+        legacy && after === '0'
+          ? [
+              {
+                id: 'legacy',
+                sequence: 1,
+                author_id: 'maria',
+                author_name: 'Мария',
+                files: [{ ...file, voice_duration_seconds: null, status: 'clean' }],
+              },
+            ]
+          : [];
+      return route.fulfill({ json: { items, next_cursor: legacy ? 1 : 0, has_more: false } });
     }
     if (path === '/api/v1/files') {
       if (request.method() === 'POST') {
@@ -202,6 +216,7 @@ test('mobile chat records, previews and sends a voice message after the file is 
   await stop.click();
   await expect(preview).toHaveAttribute('src', /^blob:/);
   await expect(preview).toHaveAttribute('controls', '');
+  await expect(room.locator('.message-voice-preview').getByText('0:01')).toBeVisible();
   await expect(sendVoice).toBeEnabled();
   await room.getByRole('button', { name: 'Удалить запись' }).click();
   await expect(preview).toHaveCount(0);
@@ -219,6 +234,7 @@ test('mobile chat records, previews and sends a voice message after the file is 
   expect(upload.get('entity_type')).toBe('chat');
   expect(upload.get('entity_id')).toBe(chat.id);
   expect(upload.get('classification')).toBe('general');
+  expect(upload.get('voice_duration_seconds')).toBe('1');
   const sound = upload.get('file');
   expect(sound).toMatchObject({ name: file.name, type: file.media_type });
   // WebKit interception preserves the form fields and file headers. Check its Blob bytes in the page.
@@ -235,6 +251,8 @@ test('mobile chat records, previews and sends a voice message after the file is 
   const player = room.locator('.message-list audio');
   await expect(player).toHaveAttribute('src', '/api/v1/files/voice-file/audio');
   await expect(player).toHaveAttribute('controls', '');
+  await expect(player).toHaveAttribute('preload', 'none');
+  await expect(room.locator('.message-list').getByText('0:01')).toBeVisible();
   await expect(preview).toHaveCount(0);
   await expect(record).toBeVisible();
   const capture = await page.evaluate(
@@ -245,4 +263,16 @@ test('mobile chat records, previews and sends a voice message after the file is 
     released: 2,
     uploaded: [Array.from(Buffer.from(audioSample, 'base64'))],
   });
+});
+
+test('mobile chat displays duration from metadata for old voice messages before playback', async ({
+  page,
+}, info) => {
+  test.skip(!info.project.name.startsWith('mobile-'));
+  await mockChat(page, true);
+  await page.goto('/chats?chat=team');
+  const player = page.locator('.message-list audio');
+  await expect(player).toHaveAttribute('preload', 'metadata');
+  await expect(page.locator('.message-list .voice-duration')).toHaveText('0:01');
+  await expect(player).toHaveJSProperty('paused', true);
 });

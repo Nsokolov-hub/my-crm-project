@@ -3,6 +3,7 @@
 import { PrecacheController } from 'workbox-precaching';
 import type { PrecacheEntry } from 'workbox-precaching';
 import { BUILD_ID } from './pwa/buildInfo';
+import { handlePushEvents } from './pwa/pushEvents';
 import { handleWorkerMessages, removeVersionCaches, scopedWindows } from './pwa/workerLifecycle';
 import { isSpaPath, VERSION_CACHE_PREFIX, versionedAsset } from './pwa/workerPolicy';
 
@@ -84,3 +85,4 @@ self.addEventListener('fetch', (event) => {
 });
 
 handleWorkerMessages(self);
+handlePushEvents(self);

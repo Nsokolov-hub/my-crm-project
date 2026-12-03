@@ -65,6 +65,14 @@ def check_chat_entity(db: Session, user: User, chat: Chat) -> None:
         check_wave(db, user, chat.wave_id)
 
 
+def check_chat_audit(db: Session, user: User, chat_id: str) -> Chat:
+    require_permission(db, user, 'admin.users')
+    chat = db.get(Chat, chat_id)
+    if chat is None:
+        raise DomainError('NOT_FOUND', 'Обсуждение не найдено', 404)
+    return chat
+
+
 def check_entity(db: Session, user: User, entity_type: str, entity_id: str):
     if entity_type == "request":
         return check_request(db, user, entity_id)
@@ -105,25 +113,33 @@ def check_entity(db: Session, user: User, entity_type: str, entity_id: str):
 
 
 def file_visibility(user: User):
-    # A recording may be saved while its sender is waiting for the scan. It is
-    # visible to other chat members only after a message links to it.
-    sent = select(MessageFile.id).join(Message, Message.id == MessageFile.message_id).where(
+    attached = select(MessageFile.id).join(Message, Message.id == MessageFile.message_id).where(
         MessageFile.file_id == FileRecord.id, Message.chat_id == FileRecord.chat_id
-    ).exists()
+    )
+    # An attachment remains visible while it belongs to a visible message. Other
+    # users cannot see standalone voice uploads while the sender waits for the scan.
     return or_(
-        FileRecord.chat_id.is_(None), FileRecord.media_type.not_in(sorted(VOICE_MEDIA_TYPES)),
-        FileRecord.author_id == user.id, sent,
+        FileRecord.chat_id.is_(None),
+        attached.where(Message.deleted_at.is_(None)).exists(),
+        ~attached.exists() & or_(FileRecord.media_type.not_in(sorted(VOICE_MEDIA_TYPES)), FileRecord.author_id == user.id),
     )
 
 
-def check_file(db: Session, user: User, file_id: str) -> FileRecord:
-    row = db.scalar(select(FileRecord).where(FileRecord.id == file_id, file_visibility(user)))
+def check_file(db: Session, user: User, file_id: str, *, audit_chat_id: str | None = None) -> FileRecord:
+    audit_chat = check_chat_audit(db, user, audit_chat_id) if audit_chat_id else None
+    if audit_chat is None:
+        row = db.scalar(select(FileRecord).where(FileRecord.id == file_id, file_visibility(user)))
+    else:
+        linked = select(MessageFile.file_id).join(Message, Message.id == MessageFile.message_id).where(
+            Message.chat_id == audit_chat.id, MessageFile.file_id == file_id,
+        ).exists()
+        row = db.scalar(select(FileRecord).where(FileRecord.id == file_id, linked))
     if row is None:
         raise DomainError("NOT_FOUND", "Файл не найден или недоступен", 404)
     entity_type, entity_id = next(
         (kind, getattr(row, column)) for kind, column in ENTITY_COLUMNS.items() if getattr(row, column)
     )
-    entity = check_entity(db, user, entity_type, entity_id)
+    entity = audit_chat if audit_chat and row.chat_id == audit_chat.id else check_entity(db, user, entity_type, entity_id)
     if permission := FILE_PERMISSIONS.get(row.classification):
         # A financial read grant with own scope must still match the originating request.
         request_id = getattr(entity, "request_id", None)

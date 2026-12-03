@@ -181,3 +181,91 @@ test('desktop chat keeps the list and the keyboard shortcut with a compact compo
   await expect(room.getByText('Проверка с компьютера')).toBeVisible();
   expect(sent).toEqual(['Проверка с компьютера']);
 });
+
+test('mobile chat shows read receipts and keeps deleted messages in the administrator history', async ({
+  page,
+}, info) => {
+  test.skip(!info.project.name.startsWith('mobile-'));
+  let through = 0;
+  let deletedAt: string | null = null;
+  let otherRead = false;
+  const ownChat = chats[0];
+  const otherChat = { ...chats[1], members: [members[1], { id: 'mike', name: 'Михаил' }] };
+  const ownMessage = {
+    id: 'own',
+    sequence: 1,
+    author_id: 'staff',
+    author_name: members[0].name,
+    content: 'Моё сообщение',
+    created_at: '2026-11-29T12:10:00Z',
+  };
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path.endsWith('/auth/me'))
+      return route.fulfill({
+        json: {
+          csrf_token: 'test',
+          permissions: { 'chats.use': 'all', 'admin.users': 'all' },
+          user: members[0],
+        },
+      });
+    if (path.endsWith('/events'))
+      return route.fulfill({ contentType: 'text/event-stream', body: ': test\n\n' });
+    if (path.endsWith('/chats'))
+      return route.fulfill({
+        json: {
+          items: [url.searchParams.get('scope') === 'other' ? otherChat : ownChat],
+          total: 1,
+        },
+      });
+    if (path.endsWith('/messages/own') && route.request().method() === 'DELETE') {
+      deletedAt = '2026-11-29T12:18:00Z';
+      return route.fulfill({ json: { id: ownMessage.id, deleted_at: deletedAt } });
+    }
+    if (path.endsWith('/warehouse/read')) otherRead = true;
+    if (path.endsWith('/messages')) {
+      const other = url.searchParams.get('scope') === 'other';
+      const item = other
+        ? {
+            ...ownMessage,
+            id: 'other',
+            author_id: 'maria',
+            author_name: 'Мария',
+            content: 'Архив склада',
+            deleted_at: '2026-11-29T12:20:00Z',
+          }
+        : { ...ownMessage, deleted_at: deletedAt };
+      return route.fulfill({
+        json: {
+          items: url.searchParams.get('after') === '0' ? [item] : [],
+          next_cursor: 1,
+          has_more: false,
+          read_sequence: 1,
+          read_receipts: { staff: 1, maria: through },
+          last_deletion: deletedAt ? 1 : 0,
+        },
+      });
+    }
+    return route.fulfill({ json: { items: [], total: 0 } });
+  });
+
+  await page.goto('/chats');
+  await page.getByRole('button', { name: /Команда/ }).click();
+  const room = page.locator('.chat-room');
+  await expect(room.getByText('Отправлено')).toBeVisible();
+  through = 1;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(room.getByText('Прочитано')).toBeVisible();
+  await room.getByRole('button', { name: 'Удалить сообщение' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Удалить', exact: true }).click();
+  await expect(room.getByText('Удалено')).toBeVisible();
+  await expect(room.getByText('Моё сообщение')).toBeVisible();
+  await room.getByRole('button', { name: 'Назад к обсуждениям' }).click();
+  await page.getByRole('button', { name: 'Чужие чаты' }).click();
+  await page.getByRole('button', { name: /Склад/ }).click();
+  await expect(room.getByText('Архив склада')).toBeVisible();
+  await expect(room.getByText('Удалено')).toBeVisible();
+  await expect(room.getByRole('textbox', { name: 'Сообщение' })).toBeHidden();
+  expect(otherRead).toBe(false);
+});

@@ -23,16 +23,16 @@
   gap: 4px 12px;
   align-items: start;
   padding: 12px 14px;
-  border: 1px solid #ece4f6;
+  border: 1px solid var(--theme-border, #ece4f6);
   border-radius: 10px;
-  background: #fcfbff;
+  background: var(--theme-surface, #fcfbff);
   font-size: 11px;
   cursor: pointer;
 }
 
 .convert-option:has(input:checked) {
-  border-color: #b8a3df;
-  background: #f6f1fd;
+  border-color: var(--theme-border, #b8a3df);
+  background: var(--theme-surface, #f6f1fd);
 }
 
 .convert-option input {
@@ -41,7 +41,7 @@
 
 .convert-option small {
   grid-column: 2;
-  color: #8a789f;
+  color: var(--theme-muted, #8a789f);
   line-height: 1.6;
 }
 
@@ -52,10 +52,10 @@
 .convert-warning {
   margin: 0 0 16px;
   padding: 12px 14px;
-  border: 1px solid #f1dcae;
+  border: 1px solid var(--theme-warning-border, #f1dcae);
   border-radius: 8px;
-  background: #fdf7e9;
-  color: #8a6a2a;
+  background: var(--theme-warning-surface, #fdf7e9);
+  color: var(--theme-warning, #8a6a2a);
   font-size: 11px;
   line-height: 1.7;
 }

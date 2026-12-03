@@ -6,6 +6,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -32,6 +33,7 @@ class Chat(Entity):
     wave_id: Mapped[str | None] = mapped_column(ForeignKey('waves.id'), index=True)
     direct_key: Mapped[str | None] = mapped_column(String(80), unique=True)
     last_sequence: Mapped[int] = mapped_column(Integer, default=0)
+    last_deletion: Mapped[int] = mapped_column(Integer, default=0, server_default='0', info={'internal': True})
 
 
 class ChatMember(Entity):
@@ -46,13 +48,19 @@ class ChatMember(Entity):
 
 class Message(Entity):
     __tablename__ = 'messages'
-    __table_args__ = (UniqueConstraint('chat_id', 'sequence'), CheckConstraint('sequence > 0'))
+    __table_args__ = (
+        UniqueConstraint('chat_id', 'sequence'),
+        CheckConstraint('sequence > 0'),
+        Index('ix_messages_chat_deletion', 'chat_id', 'deletion_sequence'),
+    )
     chat_id: Mapped[str] = mapped_column(ForeignKey('chats.id'), index=True)
     author_id: Mapped[str] = mapped_column(ForeignKey('users.id'), index=True)
     sequence: Mapped[int] = mapped_column(Integer)
     content: Mapped[str] = mapped_column(Text)
     mention_ids: Mapped[list] = mapped_column(JSON, default=list)
     document_refs: Mapped[list] = mapped_column(JSON, default=list)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deletion_sequence: Mapped[int | None] = mapped_column(Integer, info={'internal': True})
 
 
 class FileRecord(Entity):
@@ -73,6 +81,7 @@ class FileRecord(Entity):
     )
     name: Mapped[str] = mapped_column(String(250))
     media_type: Mapped[str] = mapped_column(String(100))
+    voice_duration_seconds: Mapped[int | None] = mapped_column(Integer)
     size: Mapped[int] = mapped_column(Integer)
     sha256: Mapped[str] = mapped_column(String(64), index=True)
     storage_key: Mapped[str] = mapped_column(String(200), unique=True)

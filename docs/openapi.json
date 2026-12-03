@@ -4466,7 +4466,7 @@
           "CRM"
         ],
         "summary": "Requests",
-        "description": "Requests visible to the user.\n\nBusiness remark of 31 October 2026: the date and time of the latest proposal of each request, a filter by it\n(`proposal_from`/`proposal_to`, days in the company's time zone, both included) and sorting by it\n(`sort=last_proposal_at`), so the proposals issued lately can be checked one by one.",
+        "description": "Requests visible to the user.\n\nBusiness remark of 31 October 2026: the date and time of the latest proposal of each request, a filter by it\n(`proposal_from`/`proposal_to`, days in the company's time zone, both included) and sorting by it\n(`sort=last_proposal_at`), so the proposals issued lately can be checked one by one.\n\n`quote_wait_min_days` filters open requests awaiting a supplier quote by elapsed working days. Zero shows all\nwaiting requests. The wait starts with the oldest unanswered RFQ, or at creation if no RFQ send is recorded.",
         "operationId": "requests_api_v1_requests_get",
         "parameters": [
           {
@@ -4579,6 +4579,24 @@
               "type": "boolean",
               "default": false,
               "title": "With Proposal"
+            }
+          },
+          {
+            "name": "quote_wait_min_days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 3660,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Quote Wait Min Days"
             }
           },
           {
@@ -11105,6 +11123,20 @@
               ],
               "title": "Entity Id"
             }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mine",
+                "other"
+              ],
+              "type": "string",
+              "default": "mine",
+              "title": "Scope"
+            }
           }
         ],
         "responses": {
@@ -11187,6 +11219,20 @@
             "schema": {
               "type": "string",
               "title": "Entity Id"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mine",
+                "other"
+              ],
+              "type": "string",
+              "default": "mine",
+              "title": "Scope"
             }
           }
         ],
@@ -11507,6 +11553,37 @@
               "default": 50,
               "title": "Limit"
             }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mine",
+                "other"
+              ],
+              "type": "string",
+              "default": "mine",
+              "title": "Scope"
+            }
+          },
+          {
+            "name": "deleted_after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Deleted After"
+            }
           }
         ],
         "responses": {
@@ -11518,6 +11595,61 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Messages Api V1 Chats  Entity Id  Messages Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
+    "/api/v1/chats/{entity_id}/messages/{message_id}": {
+      "delete": {
+        "tags": [
+          "Общение и файлы"
+        ],
+        "summary": "Delete Message",
+        "operationId": "delete_message_api_v1_chats__entity_id__messages__message_id__delete",
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Message Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Delete Message Api V1 Chats  Entity Id  Messages  Message Id  Delete"
                 }
               }
             }
@@ -12066,6 +12198,22 @@
             }
           },
           {
+            "name": "audit_chat_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Audit Chat Id"
+            }
+          },
+          {
             "name": "Range",
             "in": "header",
             "required": false,
@@ -12162,6 +12310,22 @@
             "schema": {
               "type": "string",
               "title": "Entity Id"
+            }
+          },
+          {
+            "name": "audit_chat_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Audit Chat Id"
             }
           }
         ],
@@ -12517,6 +12681,104 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
+    "/api/v1/push/subscription": {
+      "get": {
+        "tags": [
+          "Пуш-уведомления"
+        ],
+        "summary": "Push Status",
+        "operationId": "push_status_api_v1_push_subscription_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Пуш-уведомления"
+        ],
+        "summary": "Save Subscription",
+        "operationId": "save_subscription_api_v1_push_subscription_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Пуш-уведомления"
+        ],
+        "summary": "Delete Subscription",
+        "operationId": "delete_subscription_api_v1_push_subscription_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "401": {
             "description": "Сеанс отсутствует или отозван"
@@ -16542,6 +16804,19 @@
             "type": "string",
             "title": "Classification",
             "default": "general"
+          },
+          "voice_duration_seconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice Duration Seconds"
           }
         },
         "type": "object",
@@ -21768,6 +22043,73 @@
         ],
         "title": "ProposalIn"
       },
+      "PushInput": {
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "maxLength": 2048,
+            "title": "Endpoint"
+          },
+          "keys": {
+            "$ref": "#/components/schemas/PushKeys"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "endpoint",
+          "keys"
+        ],
+        "title": "PushInput"
+      },
+      "PushKeys": {
+        "properties": {
+          "p256dh": {
+            "type": "string",
+            "maxLength": 87,
+            "minLength": 87,
+            "title": "P256Dh"
+          },
+          "auth": {
+            "type": "string",
+            "maxLength": 22,
+            "minLength": 22,
+            "title": "Auth"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "p256dh",
+          "auth"
+        ],
+        "title": "PushKeys"
+      },
+      "PushStatus": {
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          },
+          "public_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "active",
+          "public_key"
+        ],
+        "title": "PushStatus"
+      },
       "QuoteIn": {
         "properties": {
           "idempotency_key": {
@@ -23286,6 +23628,15 @@
             },
             "type": "object",
             "title": "Permissions"
+          },
+          "appearance_theme": {
+            "type": "string",
+            "enum": [
+              "basic",
+              "custom"
+            ],
+            "title": "Appearance Theme",
+            "default": "basic"
           }
         },
         "type": "object",

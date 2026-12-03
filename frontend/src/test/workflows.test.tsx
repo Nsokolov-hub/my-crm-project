@@ -22,6 +22,7 @@ beforeEach(() => {
       loading: false,
       login: vi.fn(),
       logout: vi.fn(),
+      saveAppearance: vi.fn(),
       recheck: vi.fn(),
       can: () => false,
     });
@@ -40,6 +41,7 @@ describe('everyday CRM forms', () => {
       loading: false,
       login: vi.fn(),
       logout: vi.fn(),
+      saveAppearance: vi.fn(),
       recheck: vi.fn(),
       session: {
         user: {
@@ -55,6 +57,7 @@ describe('everyday CRM forms', () => {
           permissions: {},
         },
         csrf_token: 'test',
+        appearance_theme: 'basic',
         permissions: { 'tasks.read': 'all', 'tasks.write': 'all' },
       },
       can: (key) => key === 'tasks.read' || key === 'tasks.write',

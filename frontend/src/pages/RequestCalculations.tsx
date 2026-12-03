@@ -4,19 +4,14 @@ import { useAuth } from '../app/Auth';
 import { Collection } from '../components/Collection';
 import { Badge, Button, DataTable, DetailPairs, ErrorBox, Modal } from '../components/ui';
 import { api, ApiError } from '../lib/api';
-import {
-  commerceColumns,
-  displayCalculationMetrics,
-  positionsLabel,
-  selectedTransportSummary,
-  visibleTransportHazard,
-} from '../lib/calculations';
+import { commerceColumns, displayCalculationMetrics } from '../lib/calculations';
 import { normalizeLogisticsExpense } from '../lib/logistics';
 import { date, decimal, display, label, metric } from '../lib/format';
 import { useApi, useCommand, useDirtyProtection } from '../lib/hooks';
 import type { Entity, Page } from '../lib/types';
 import { waveKindLabel } from '../lib/waves';
 import { CalculationBreakdown } from './calculations/CalculationBreakdown';
+import { QuoteTransport, TransportSummary } from './calculations/CalculationTransport';
 import { SalePriceHistory } from './calculations/SalePriceHistory';
 import { WavePickerDialog } from './calculations/WavePicker';
 import {
@@ -56,38 +51,6 @@ function fixedFeeGroups(profile: Entity | undefined, rows: Entity[]): FixedFeeGr
   }
   return result;
 }
-export function QuoteTransport({ row }: { row: Entity }) {
-  const hazard = visibleTransportHazard(row.transport_hazard);
-  return (
-    <small className="calculation-transport">
-      <span>
-        Температурный режим: {String(row.storage_temperature ?? '').trim() || 'не указан'}
-      </span>
-      {hazard && <span>Опасность: {hazard}</span>}
-    </small>
-  );
-}
-
-export function TransportSummary({ rows }: { rows: Entity[] }) {
-  const summary = selectedTransportSummary(rows);
-  if (!rows.length) return null;
-  return (
-    <div className="transport-summary" aria-label="Транспортная сводка">
-      <strong>Транспортные условия выбранных позиций</strong>
-      {summary.hazards.map((group) => (
-        <span key={`hazard-${group.value}`}>
-          {group.value}: {positionsLabel(group.count)}
-        </span>
-      ))}
-      {summary.temperatures.map((group) => (
-        <span key={`temperature-${group.value}`}>
-          {group.value}: {positionsLabel(group.count)}
-        </span>
-      ))}
-    </div>
-  );
-}
-
 type FreightNote = {
   key: string;
   quote: string;
@@ -192,6 +155,7 @@ type WaveChooser = {
   error: unknown;
   onOpen: () => void;
 };
+
 function CalculationEditor({
   request,
   previous,
@@ -694,6 +658,7 @@ function CalculationEditor({
           ? `Копия расчёта ${String(previous.calculation_number || previous.selection_label || '')}`
           : 'Новый расчёт') + (request.client_name ? ` · ${String(request.client_name)}` : '')
       }
+      description={`ИНН: ${String(request.client_tax_id || '—')}`}
       wide
       className="calculation-modal"
       onClose={close}
@@ -2390,6 +2355,7 @@ export function RequestCalculations({
             ) +
             (request.client_name ? ` · ${String(request.client_name)}` : '')
           }
+          description={`ИНН: ${String(request.client_tax_id || '—')}`}
           wide
           className="calculation-modal"
           onClose={() => setSelected(undefined)}

@@ -123,11 +123,16 @@ def audit(db: Session, user: User | None, entity_type: str, entity_id: str, acti
 
 
 def notify(db: Session, user_id: str, event_key: str, title: str, entity_type: str, entity_id: str) -> None:
+    from app.communication.web_push import queue_push
+
     advisory(db, f'notification:{user_id}:{event_key}')
     if not db.scalar(select(Notification.id).where(Notification.user_id == user_id, Notification.event_key == event_key)):
-        db.add(Notification(user_id=user_id, event_key=event_key, title=title, entity_type=entity_type, entity_id=entity_id))
+        notification = Notification(user_id=user_id, event_key=event_key, title=title, entity_type=entity_type,
+                                    entity_id=entity_id)
+        db.add(notification)
         db.flush()
         publish(db, 'notification', [user_id])
+        queue_push(db, notification)
 
 
 def notify_many(db: Session, notices: Iterable[tuple[str, str, str, str, str]]) -> None:

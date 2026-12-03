@@ -57,7 +57,9 @@ it('shows every temperature and only meaningful hazards in a saved calculation',
     />,
   );
   const summary = screen.getByLabelText('Транспортные условия расчёта');
-  expect(within(summary).getByText('Опасность UN1234: 1 позиция')).toBeVisible();
+  const hazard = within(summary).getByText('Опасность UN1234: 1 позиция');
+  expect(hazard).toBeVisible();
+  expect(hazard.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
   expect(within(summary).getByText('Температура 2-8: 2 позиции')).toBeVisible();
   expect(within(summary).getByText('Температура не указана: 1 позиция')).toBeVisible();
   expect(screen.queryByText(/Не опасный/)).not.toBeInTheDocument();

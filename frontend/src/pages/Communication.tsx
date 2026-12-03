@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   Bell,
   Check,
+  CheckCheck,
   Download,
   MessageSquare,
   Mic,
@@ -29,6 +30,7 @@ import {
   Loading,
   Modal,
   PageHeading,
+  Pagination,
   Section,
 } from '../components/ui';
 import { ApiError, api, download } from '../lib/api';
@@ -420,7 +422,108 @@ function fileSize(bytes: number) {
   return `${bytes} Б`;
 }
 
-type MessagePage = Page & { next_cursor: number; has_more: boolean };
+type MessagePage = Page & {
+  next_cursor: number;
+  has_more: boolean;
+  read_sequence: number;
+  read_receipts: Record<string, number>;
+  last_deletion: number;
+  deleted_messages: { id: string; deleted_at: string | null }[];
+};
+
+function VoiceDuration({ seconds }: { seconds: number }) {
+  return (
+    <time
+      className="voice-duration"
+      dateTime={`PT${seconds}S`}
+      aria-label={`Длительность ${seconds} сек.`}
+    >
+      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+    </time>
+  );
+}
+
+function VoiceMessage({
+  src,
+  duration,
+  onError,
+}: {
+  src: string;
+  duration: unknown;
+  onError: () => void;
+}) {
+  const [discovered, setDiscovered] = useState<number>();
+  const probing = useRef(false);
+  const saved = typeof duration === 'number' && duration > 0 ? duration : undefined;
+  const seconds = saved ?? discovered;
+
+  function updateDuration(audio: HTMLAudioElement) {
+    if (!saved && Number.isFinite(audio.duration) && audio.duration > 0) {
+      setDiscovered(Math.max(1, Math.round(audio.duration)));
+    }
+  }
+
+  return (
+    <div className="message-voice-player">
+      <audio
+        className="message-voice"
+        aria-label="Голосовое сообщение"
+        controls
+        preload={saved ? 'none' : 'metadata'}
+        src={src}
+        onError={onError}
+        onLoadedMetadata={({ currentTarget: audio }) => {
+          updateDuration(audio);
+          // Chromium reports an infinite duration for older streaming WebM recordings
+          // until a seek lets it find the end of the last cluster.
+          if (!saved && audio.duration === Infinity && audio.paused && !audio.currentTime) {
+            try {
+              audio.currentTime = 1e10;
+              probing.current = true;
+            } catch {
+              // Duration may become available when playback starts.
+            }
+          }
+        }}
+        onDurationChange={({ currentTarget }) => updateDuration(currentTarget)}
+        onSeeked={({ currentTarget: audio }) => {
+          if (!probing.current) return;
+          probing.current = false;
+          updateDuration(audio);
+          if (audio.paused && audio.currentTime) audio.currentTime = 0;
+        }}
+      />
+      {seconds !== undefined && <VoiceDuration seconds={seconds} />}
+    </div>
+  );
+}
+
+function MessageReceipt({
+  authorId,
+  sequence,
+  receipts,
+}: {
+  authorId: string;
+  sequence: number;
+  receipts: Record<string, number>;
+}) {
+  const others = Object.entries(receipts).filter(([id]) => id !== authorId);
+  if (!others.length) return null;
+  const read = others.filter(([, through]) => through >= sequence).length;
+  const Icon = read ? CheckCheck : Check;
+  const label =
+    read === 0
+      ? 'Отправлено'
+      : read === others.length
+        ? 'Прочитано'
+        : `Прочитано ${read} из ${others.length}`;
+  return (
+    <span className="message-receipt">
+      <Icon size={14} aria-hidden="true" />
+      {label}
+    </span>
+  );
+}
 
 function useChatHeight(active: boolean) {
   const ref = useRef<HTMLDivElement>(null);
@@ -469,16 +572,23 @@ export function ChatRoom({
   chat,
   onBack,
   compact = false,
+  auditView = false,
 }: {
   chat: Entity;
   onBack?: () => void;
   compact?: boolean;
+  auditView?: boolean;
 }) {
   const auth = useAuth();
   const calls = useChatCalls();
   const [messages, setMessages] = useState<Entity[]>([]);
+  const [receipts, setReceipts] = useState<Record<string, number>>({});
+  const [deleteTarget, setDeleteTarget] = useState<Entity>();
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<unknown>();
   const [text, setText] = useState('');
   const [error, setError] = useState<unknown>();
+  const [loadError, setLoadError] = useState<unknown>();
   const [filesOpen, setFilesOpen] = useState(false);
   const [pastedFile, setPastedFile] = useState<File>();
   const [membersOpen, setMembersOpen] = useState(false);
@@ -499,60 +609,93 @@ export function ChatRoom({
   const members = (chat.members || []) as Entity[];
   const memberNames = members.map((member) => String(member.name)).join(', ');
   const Heading = compact ? 'h1' : 'h2';
-  const cursor = useRef(0);
-  const markedRead = useRef(0);
   const listRef = useRef<HTMLDivElement>(null);
   const operation = useCommand();
   const reload = useRef<() => void>(() => {});
+  const canSend = !auth.session || auth.phase === 'ready';
+  const ready = useRef(canSend);
+  useEffect(() => {
+    ready.current = canSend;
+    if (canSend) reload.current();
+  }, [canSend]);
   useEffect(() => {
     let stopped = false;
     let loading = false;
-    cursor.current = 0;
-    markedRead.current = 0;
+    let pending = false;
+    let cursor = 0;
+    let markedRead = 0;
+    let deletionCursor: number | undefined;
     setMessages([]);
+    setReceipts({});
+    setLoadError(undefined);
     async function load() {
-      if (loading || stopped) return;
+      if (stopped || document.visibilityState === 'hidden') return;
+      if (loading) {
+        pending = true;
+        return;
+      }
       loading = true;
       try {
         let more = true;
         while (more && !stopped) {
-          const page = await api<MessagePage>(
-            `/chats/${chat.id}/messages?after=${cursor.current}&limit=100`,
-          );
+          const query = new URLSearchParams({ after: String(cursor), limit: '100' });
+          if (deletionCursor !== undefined) query.set('deleted_after', String(deletionCursor));
+          if (auditView) query.set('scope', 'other');
+          const page = await api<MessagePage>(`/chats/${chat.id}/messages?${query}`);
           if (stopped) break;
-          cursor.current = page.next_cursor;
+          cursor = page.next_cursor;
+          deletionCursor = page.last_deletion;
+          markedRead = Math.max(markedRead, page.read_sequence ?? 0);
+          const deleted = new Map(
+            (page.deleted_messages ?? []).map((row) => [row.id, row.deleted_at]),
+          );
+          setReceipts(page.read_receipts ?? {});
           setMessages((current) => {
             const byId = new Map(current.map((m) => [m.id, m]));
             for (const m of page.items) byId.set(m.id, m);
+            for (const [id, deletedAt] of deleted) {
+              const previous = byId.get(id);
+              if (!deletedAt) byId.delete(id);
+              else if (previous) byId.set(id, { ...previous, deleted_at: deletedAt });
+            }
             return [...byId.values()].sort((a, b) => Number(a.sequence) - Number(b.sequence));
           });
           more = page.has_more;
         }
-        if (!stopped && cursor.current > markedRead.current) {
-          setError(undefined);
+        if (!stopped && !auditView && ready.current && !document.hidden && cursor > markedRead) {
           await api(`/chats/${chat.id}/read`, {
             method: 'POST',
-            body: { through: cursor.current },
+            body: { through: cursor },
           });
-          markedRead.current = cursor.current;
+          markedRead = cursor;
           window.dispatchEvent(new Event('crm:chats-read'));
         }
+        if (!stopped) setLoadError(undefined);
       } catch (e) {
-        if (!stopped) setError(e);
+        if (!stopped) {
+          if (e instanceof ApiError && [403, 404].includes(e.status)) setMessages([]);
+          setLoadError(e);
+        }
       } finally {
         loading = false;
+        if (pending) {
+          pending = false;
+          void load();
+        }
       }
     }
     void load();
     reload.current = () => void load();
     const online = () => void load();
     window.addEventListener('online', online);
+    document.addEventListener('visibilitychange', online);
     return () => {
       stopped = true;
       reload.current = () => {};
       window.removeEventListener('online', online);
+      document.removeEventListener('visibilitychange', online);
     };
-  }, [chat.id]);
+  }, [chat.id, auditView]);
   usePolling(() => reload.current(), 4000);
   useLiveEvents((event) => {
     if (event.kind === 'resync' || (event.kind === 'chat' && event.chat === chat.id))
@@ -566,7 +709,6 @@ export function ChatRoom({
   }, [compact, chat.id]);
   const hasContent = Boolean(text.trim() || attached.length || voice.recording);
   const busy = Boolean(operation.busy || delivery.stage);
-  const canSend = !auth.session || auth.phase === 'ready';
   const canRecord = voice.supported && auth.can('files.upload');
   const clip = voice.recording;
   const capturing = voice.status !== 'idle';
@@ -581,11 +723,11 @@ export function ChatRoom({
 
   async function send(e: React.FormEvent) {
     e.preventDefault();
-    if (sending.current || capturing || !hasContent || !canSend) return;
+    if (auditView || sending.current || capturing || !hasContent || !canSend) return;
     sending.current = true;
     setComposeError(undefined);
     try {
-      const voiceId = clip ? await delivery.prepare(clip.file) : undefined;
+      const voiceId = clip ? await delivery.prepare(clip.file, clip.durationSeconds) : undefined;
       if (clip && !voiceId) return;
       const result = await operation.run<Entity>(`/chats/${chat.id}/messages`, {
         content: text,
@@ -605,6 +747,31 @@ export function ChatRoom({
       if (!(issue instanceof DOMException && issue.name === 'AbortError')) setComposeError(issue);
     } finally {
       sending.current = false;
+    }
+  }
+
+  async function deleteMessage() {
+    if (!deleteTarget || deleteBusy) return;
+    setDeleteBusy(true);
+    setDeleteError(undefined);
+    try {
+      const result = await api<{ id: string; deleted_at: string }>(
+        `/chats/${chat.id}/messages/${deleteTarget.id}`,
+        { method: 'DELETE' },
+      );
+      setMessages((current) =>
+        auth.can('admin.users')
+          ? current.map((row) =>
+              row.id === result.id ? { ...row, deleted_at: result.deleted_at } : row,
+            )
+          : current.filter((row) => row.id !== result.id),
+      );
+      setDeleteTarget(undefined);
+      reload.current();
+    } catch (issue) {
+      setDeleteError(issue);
+    } finally {
+      setDeleteBusy(false);
     }
   }
 
@@ -637,7 +804,7 @@ export function ChatRoom({
           <small>{memberNames}</small>
         </div>
         <div className="inline-actions compact chat-room-actions">
-          {chat.kind === 'direct' && calls.enabled && (
+          {!auditView && chat.kind === 'direct' && calls.enabled && (
             <button
               type="button"
               className="icon-button"
@@ -648,14 +815,16 @@ export function ChatRoom({
               <Phone size={18} aria-hidden="true" />
             </button>
           )}
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Участники"
-            onClick={() => setMembersOpen(true)}
-          >
-            <Users size={18} aria-hidden="true" />
-          </button>
+          {!auditView && (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Участники"
+              onClick={() => setMembersOpen(true)}
+            >
+              <Users size={18} aria-hidden="true" />
+            </button>
+          )}
           {!compact && onBack && (
             <button
               type="button"
@@ -668,56 +837,89 @@ export function ChatRoom({
           )}
         </div>
       </header>
-      <ErrorBox error={composeError || voice.error || operation.error || error} />
+      <ErrorBox error={composeError || voice.error || operation.error || loadError || error} />
       <div className="message-list" ref={listRef}>
         {messages.length ? (
-          messages.map((message) => (
-            <article
-              key={message.id}
-              className={`message ${message.author_id === auth.session?.user.id ? 'own' : ''}`}
-            >
-              <div className="message-meta">
-                <strong>{String(message.author_name)}</strong>
-                <time>{date(message.created_at, true)}</time>
-              </div>
-              {Boolean(message.content) && <p>{String(message.content)}</p>}
-              {((message.files || []) as Entity[]).map((file) =>
-                isVoiceAudio(file.media_type) ? (
-                  <audio
-                    key={file.id}
-                    className="message-voice"
-                    aria-label="Голосовое сообщение"
-                    controls
-                    preload="none"
-                    src={`/api/v1/files/${encodeURIComponent(file.id)}/audio`}
-                    onError={() => setError(new Error('Не удалось загрузить голосовое сообщение.'))}
+          messages.map((message) => {
+            const own = message.author_id === auth.session?.user.id;
+            const deleted = Boolean(message.deleted_at);
+            const auditQuery =
+              auditView || deleted ? `?audit_chat_id=${encodeURIComponent(chat.id)}` : '';
+            return (
+              <article key={message.id} className={`message${own ? ' own' : ''}`}>
+                <div className="message-meta">
+                  <strong>{String(message.author_name)}</strong>
+                  <time>{date(message.created_at, true)}</time>
+                  {deleted && (
+                    <span className="message-deleted" title={date(message.deleted_at, true)}>
+                      Удалено
+                    </span>
+                  )}
+                  {own && !auditView && !deleted && (
+                    <button
+                      type="button"
+                      className="icon-button message-delete"
+                      aria-label="Удалить сообщение"
+                      disabled={!canSend}
+                      onClick={() => {
+                        setDeleteError(undefined);
+                        setDeleteTarget(message);
+                      }}
+                    >
+                      <Trash2 size={16} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+                {Boolean(message.content) && <p>{String(message.content)}</p>}
+                {((message.files || []) as Entity[]).map((file) =>
+                  isVoiceAudio(file.media_type) ? (
+                    <VoiceMessage
+                      key={file.id}
+                      src={`/api/v1/files/${encodeURIComponent(file.id)}/audio${auditQuery}`}
+                      duration={file.voice_duration_seconds}
+                      onError={() =>
+                        setError(new Error('Не удалось загрузить голосовое сообщение.'))
+                      }
+                    />
+                  ) : (
+                    <button
+                      key={file.id}
+                      className="attachment-link"
+                      onClick={() =>
+                        void download(
+                          `/files/${encodeURIComponent(file.id)}/download${auditQuery}`,
+                          String(file.original_name || file.name),
+                        ).catch(setError)
+                      }
+                    >
+                      <Paperclip size={15} />
+                      {String(file.original_name || file.name)}
+                    </button>
+                  ),
+                )}
+                {own && !auditView && !deleted && (
+                  <MessageReceipt
+                    authorId={String(message.author_id)}
+                    sequence={Number(message.sequence)}
+                    receipts={receipts}
                   />
-                ) : (
-                  <button
-                    key={file.id}
-                    className="attachment-link"
-                    onClick={() =>
-                      void download(
-                        `/files/${file.id}/download`,
-                        String(file.original_name || file.name),
-                      ).catch(setError)
-                    }
-                  >
-                    <Paperclip size={15} />
-                    {String(file.original_name || file.name)}
-                  </button>
-                ),
-              )}
-            </article>
-          ))
+                )}
+              </article>
+            );
+          })
         ) : (
           <Empty
-            title="Начните обсуждение"
-            description="Сообщения и решения останутся в истории команды."
+            title={auditView ? 'Нет сообщений' : 'Начните обсуждение'}
+            description={auditView ? undefined : 'Сообщения и решения останутся в истории команды.'}
           />
         )}
       </div>
-      <form onSubmit={send} className="message-compose" aria-busy={busy || undefined}>
+      <form
+        hidden={auditView}
+        onSubmit={send}
+        className="message-compose"
+        aria-busy={busy || undefined}
+      >
         {attached.length > 0 && (
           <div className="attached-files">
             {attached.map((file) => (
@@ -781,6 +983,7 @@ export function ChatRoom({
             </button>
             <div className="message-voice-preview">
               <audio aria-label="Прослушать запись" src={clip.url} controls />
+              <VoiceDuration seconds={clip.durationSeconds} />
               {delivery.stage && (
                 <span role="status">
                   {delivery.stage === 'uploading' ? 'Загружаем запись…' : 'Проверяем запись…'}
@@ -910,6 +1113,26 @@ export function ChatRoom({
             </Button>
           ))}
       </form>
+      {deleteTarget && (
+        <Modal title="Удалить сообщение?" onClose={() => !deleteBusy && setDeleteTarget(undefined)}>
+          <div className="form-body">
+            <p>Сообщение останется доступно администраторам.</p>
+            <ErrorBox error={deleteError} />
+            <div className="inline-actions">
+              <Button
+                variant="secondary"
+                disabled={deleteBusy}
+                onClick={() => setDeleteTarget(undefined)}
+              >
+                Отмена
+              </Button>
+              <Button variant="danger" busy={deleteBusy} onClick={() => void deleteMessage()}>
+                Удалить
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {filesOpen && (
         <Modal
           title="Вложения обсуждения"
@@ -981,16 +1204,25 @@ export function Chats({
   entityType?: string;
 }) {
   const [params, setParams] = useSearchParams();
-  const chats = useApi<Page>(`/chats${entityId ? '?entity_id=' + entityId : ''}`);
+  const canAudit = useAuth().can('admin.users') && !entityId;
+  const auditView = canAudit && params.get('scope') === 'other';
+  const rawPage = Number(params.get('chat_page'));
+  const otherPage = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+  const scopeQuery = auditView ? `?scope=other&page=${otherPage}` : '';
+  const chats = useApi<Page>(
+    `/chats${entityId ? `?entity_id=${encodeURIComponent(entityId)}` : scopeQuery}`,
+  );
   const [embeddedSelection, setEmbeddedSelection] = useState<Entity>();
   const [createdChat, setCreatedChat] = useState<Entity>();
   const [creating, setCreating] = useState(false);
   const mobile = useMobileViewport();
   const chatId = params.get('chat');
   const listed = chats.data?.items.find((chat) => chat.id === chatId);
-  const known = listed || (chatId === createdChat?.id ? createdChat : undefined);
+  const known = listed || (!auditView && chatId === createdChat?.id ? createdChat : undefined);
   const linked = useApi<Entity>(
-    !entityId && chatId && !known ? `/chats/${encodeURIComponent(chatId)}` : null,
+    !entityId && chatId && !known
+      ? `/chats/${encodeURIComponent(chatId)}${auditView ? '?scope=other' : ''}`
+      : null,
   );
   const selected = entityId ? embeddedSelection : known || linked.data;
   const compact = Boolean(mobile && !entityId && selected);
@@ -1007,6 +1239,24 @@ export function Chats({
     const next = new URLSearchParams(params);
     if (chat) next.set('chat', chat.id);
     else next.delete('chat');
+    setParams(next);
+  }
+
+  function changeScope(other: boolean) {
+    if (other === auditView || !confirmNavigation()) return;
+    const next = new URLSearchParams(params);
+    next.delete('chat');
+    next.delete('chat_page');
+    if (other) next.set('scope', 'other');
+    else next.delete('scope');
+    setParams(next);
+  }
+
+  function changeOtherPage(page: number) {
+    const next = new URLSearchParams(params);
+    next.delete('chat');
+    if (page > 1) next.set('chat_page', String(page));
+    else next.delete('chat_page');
     setParams(next);
   }
 
@@ -1047,6 +1297,9 @@ export function Chats({
     window.addEventListener('crm:chats-read', chats.refresh);
     return () => window.removeEventListener('crm:chats-read', chats.refresh);
   }, [chats.refresh]);
+  useLiveEvents((event) => {
+    if (event.kind === 'resync' || (!auditView && event.kind === 'chat')) chats.refresh();
+  });
   const content = (
     <>
       {!entityId && !compact && (
@@ -1055,18 +1308,40 @@ export function Chats({
           description="Решения, контекст и файлы команды рядом с работой."
         />
       )}
+      {canAudit && !compact && (
+        <nav className="tabs" aria-label="Разделы обсуждений">
+          <button
+            type="button"
+            className={auditView ? '' : 'active'}
+            aria-current={!auditView ? 'page' : undefined}
+            onClick={() => changeScope(false)}
+          >
+            Мои чаты
+          </button>
+          <button
+            type="button"
+            className={auditView ? 'active' : ''}
+            aria-current={auditView ? 'page' : undefined}
+            onClick={() => changeScope(true)}
+          >
+            Чужие чаты
+          </button>
+        </nav>
+      )}
       {!entityId && !selected && <ErrorBox error={linked.error} />}
       <div className={`chats-layout ${selected ? 'has-selection' : ''}`}>
         <aside ref={sidebar} className="chat-sidebar">
           <div className="section-heading">
             <h2>Обсуждения</h2>
-            <button
-              className="icon-button"
-              aria-label="Новое обсуждение"
-              onClick={() => setCreating(true)}
-            >
-              <Plus size={19} />
-            </button>
+            {!auditView && (
+              <button
+                className="icon-button"
+                aria-label="Новое обсуждение"
+                onClick={() => setCreating(true)}
+              >
+                <Plus size={19} />
+              </button>
+            )}
           </div>
           <ErrorBox error={chats.error} />
           {chats.loading ? (
@@ -1100,24 +1375,47 @@ export function Chats({
               </button>
             ))
           ) : (
-            <Empty compact title="Нет обсуждений" description="Создайте диалог с коллегами." />
+            <Empty
+              compact
+              title="Нет обсуждений"
+              description={auditView ? undefined : 'Создайте диалог с коллегами.'}
+            />
+          )}
+          {auditView && Number(chats.data?.total) > 25 && (
+            <Pagination
+              page={otherPage}
+              total={Number(chats.data?.total)}
+              onChange={changeOtherPage}
+            />
           )}
         </aside>
         {selected ? (
-          <ChatRoom key={selected.id} chat={selected} compact={compact} onBack={() => select()} />
+          <ChatRoom
+            key={`${auditView ? 'other' : 'mine'}-${selected.id}`}
+            chat={selected}
+            compact={compact}
+            auditView={auditView}
+            onBack={() => select()}
+          />
         ) : (
           <div className="chat-placeholder">
             <MessageSquare size={40} />
-            <h2>Держите команду в контексте</h2>
-            <p>Выберите обсуждение или создайте новое.</p>
-            <Button onClick={() => setCreating(true)}>
-              <Plus size={16} />
-              Новое обсуждение
-            </Button>
+            {auditView ? (
+              <h2>Выберите обсуждение</h2>
+            ) : (
+              <>
+                <h2>Держите команду в контексте</h2>
+                <p>Выберите обсуждение или создайте новое.</p>
+                <Button onClick={() => setCreating(true)}>
+                  <Plus size={16} />
+                  Новое обсуждение
+                </Button>
+              </>
+            )}
           </div>
         )}
       </div>
-      {creating && (
+      {creating && !auditView && (
         <RecordForm
           title="Новое обсуждение"
           endpoint="/chats"

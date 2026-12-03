@@ -1,0 +1,71 @@
+.request-list .request-toolbar {
+  flex-wrap: wrap;
+}
+
+.request-list .request-toolbar .search-input {
+  min-width: min(100%, 10rem);
+}
+
+.request-list .requests-table .row-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.requests-table .row-link > svg {
+  flex-shrink: 0;
+}
+
+.request-identity {
+  display: grid;
+  flex: 1;
+  gap: 0.25rem 0.75rem;
+  min-width: 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.request-identity.with-client {
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  align-items: start;
+}
+
+.request-number {
+  font-size: 1.25rem;
+  font-weight: 780;
+}
+
+.request-card-client {
+  align-self: center;
+  font-size: 0.9rem;
+  font-weight: 650;
+  text-align: end;
+}
+
+.request-list-title,
+.request-list .request-quote-wait {
+  grid-column: 1 / -1;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: inherit;
+  opacity: 0.8;
+}
+
+.request-list .request-quote-overdue > td,
+.request-list .request-quote-overdue.mobile-card,
+.request-list .request-quote-overdue.kanban-card {
+  background-color: var(--request-overdue-fill, #fff4f5);
+  border-color: var(--request-overdue-border, #edb2bd);
+}
+
+.request-list .request-quote-overdue .request-quote-wait {
+  color: var(--request-overdue-ink, #a2253e);
+  font-weight: 750;
+  opacity: 1;
+}
+
+@media (width < 768px) {
+  .request-list .request-toolbar .search-input {
+    min-width: 0;
+  }
+}

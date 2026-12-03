@@ -10,6 +10,7 @@ from app.communication.access import (
     ENTITY_COLUMNS,
     FILE_PERMISSIONS,
     check_chat,
+    check_chat_audit,
     check_chat_entity,
     check_entity,
     check_file,
@@ -24,20 +25,19 @@ from app.communication.attachments import (
     voice_playback,
 )
 from app.communication.models import Chat, ChatMember, FileRecord, Message, MessageFile
+from app.communication.notifications import notice_category, notification_scope, system_notice
 from app.communication.voice import VOICE_MEDIA_TYPES
-from app.core.db import get_db, utcnow
+from app.core.db import as_utc, get_db, utcnow
 from app.core.errors import DomainError
 from app.core.events import publish
 from app.core.models import Notification, OutboxEvent, User
 from app.core.schemas import Input
 from app.core.security import (
     can,
-    client_predicate,
     current_user,
     request_predicate,
     require_permission,
     scope_for,
-    task_predicate,
 )
 from app.core.service import advisory, audit, check_version, idem, replayable, serialize
 from app.core.service import page as paginate
@@ -96,7 +96,13 @@ class ReadInput(Input):
     through: int | None = Field(default=None, ge=0)
 
 
-def chat_view(db: Session, chat: Chat, member: ChatMember) -> dict[str, Any]:
+def chat_unread(db: Session, member: ChatMember) -> int:
+    return db.scalar(select(func.count()).select_from(Message).where(
+        Message.chat_id == member.chat_id, Message.sequence > member.read_sequence,
+        Message.author_id != member.user_id, Message.deleted_at.is_(None))) or 0
+
+
+def chat_view(db: Session, chat: Chat, member: ChatMember | None = None) -> dict[str, Any]:
     data = serialize(chat)
     data.pop('direct_key', None)
     data['entity_id'] = chat.request_id or chat.wave_id
@@ -104,9 +110,8 @@ def chat_view(db: Session, chat: Chat, member: ChatMember) -> dict[str, Any]:
                       .where(ChatMember.chat_id == chat.id, ChatMember.active.is_(True)).order_by(User.name)).all()
     data['members'] = [{'id': row.user_id, 'name': name} for row, name in rows]
     data['member_ids'] = [row.user_id for row, _ in rows]
-    data['read_sequence'] = member.read_sequence
-    data['unread'] = db.scalar(select(func.count()).select_from(Message).where(
-        Message.chat_id == chat.id, Message.sequence > member.read_sequence, Message.author_id != member.user_id)) or 0
+    data['read_sequence'] = member.read_sequence if member else 0
+    data['unread'] = chat_unread(db, member) if member else 0
     return data
 
 
@@ -158,22 +163,27 @@ def create_chat(body: ChatInput, user: User = Depends(current_user), db: Session
 
 @router.get('/chats')
 def chats(page: int = 1, page_size: int = 25, q: str = '', entity_id: str | None = None,
+          scope: Literal['mine', 'other'] = 'mine',
           user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict:
     from app.commerce.models import Wave
     from app.crm.models import Request as CRMRequest
-    require_permission(db, user, 'chats.use')
-    statement = select(Chat).where(Chat.id.in_(select(ChatMember.chat_id).where(
+    require_permission(db, user, 'admin.users' if scope == 'other' else 'chats.use')
+    mine = select(Chat.id).where(Chat.id.in_(select(ChatMember.chat_id).where(
         ChatMember.user_id == user.id, ChatMember.active.is_(True))))
-    statement = statement.where(or_(Chat.request_id.is_(None), Chat.request_id.in_(
+    mine = mine.where(or_(Chat.request_id.is_(None), Chat.request_id.in_(
         select(CRMRequest.id).where(request_predicate(db, user)))))
     if scope_for(db, user, 'waves.write') != 'all' and scope_for(db, user, 'requests.read') != 'all':
-        statement = statement.where(or_(Chat.wave_id.is_(None), Chat.wave_id.in_(select(Wave.id).where(Wave.owner_id == user.id))))
+        mine = mine.where(or_(Chat.wave_id.is_(None), Chat.wave_id.in_(select(Wave.id).where(Wave.owner_id == user.id))))
+    statement = select(Chat).where(Chat.id.not_in(mine) if scope == 'other' else Chat.id.in_(mine))
     if entity_id:
         statement = statement.where(or_(Chat.request_id == entity_id, Chat.wave_id == entity_id))
     if q:
         statement = statement.where(Chat.title.ilike(f'%{q[:200]}%'))
     result = paginate(db, statement.order_by(Chat.created_at.desc(), Chat.id), page, page_size)
-    result['items'] = [chat_view(db, *check_chat(db, user, item['id'])) for item in result['items']]
+    result['items'] = [
+        chat_view(db, db.get(Chat, item['id'])) if scope == 'other' else chat_view(db, *check_chat(db, user, item['id']))
+        for item in result['items']
+    ]
     return result
 
 
@@ -193,6 +203,7 @@ def unread_chat_count(user: User = Depends(current_user), db: Session = Depends(
             ChatMember.active.is_(True),
             Message.sequence > ChatMember.read_sequence,
             Message.author_id != user.id,
+            Message.deleted_at.is_(None),
             or_(Chat.request_id.is_(None), Chat.request_id.in_(
                 select(CRMRequest.id).where(request_predicate(db, user))
             )),
@@ -207,7 +218,10 @@ def unread_chat_count(user: User = Depends(current_user), db: Session = Depends(
 
 
 @router.get('/chats/{entity_id}')
-def get_chat(entity_id: str, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict:
+def get_chat(entity_id: str, scope: Literal['mine', 'other'] = 'mine',
+             user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict:
+    if scope == 'other':
+        return chat_view(db, check_chat_audit(db, user, entity_id))
     return chat_view(db, *check_chat(db, user, entity_id))
 
 
@@ -269,13 +283,15 @@ def remove_member(entity_id: str, member_id: str, version: int = Query(ge=1),
     return chat_view(db, row, member)
 
 
-def message_view(db: Session, user: User, row: Message) -> dict:
+def message_view(db: Session, user: User, row: Message, *, audit_chat_id: str | None = None) -> dict:
     result = serialize(row)
+    if row.deleted_at:
+        result['deleted_at'] = as_utc(row.deleted_at).isoformat()
     result['author_name'] = db.get(User, row.author_id).name
     result['files'] = []
     for file_id in db.scalars(select(MessageFile.file_id).where(MessageFile.message_id == row.id)):
         try:
-            result['files'].append(file_view(check_file(db, user, file_id)))
+            result['files'].append(file_view(check_file(db, user, file_id, audit_chat_id=audit_chat_id)))
         except DomainError as exc:
             if exc.status not in (403, 404):
                 raise
@@ -330,14 +346,25 @@ def send_message(entity_id: str, body: MessageInput, user: User = Depends(curren
         return message_view(db, user, row)
 
     saved = idem(db, user, idempotency_key, f'chat:{entity_id}:send', body.model_dump(), operation)
-    # Re-evaluate source file/document rights even for an idempotent replay after a role change.
-    return message_view(db, user, db.get(Message, saved['id']))
+    # Re-evaluate permissions and deletion state even for an idempotent replay.
+    sent = db.get(Message, saved['id'])
+    if sent.deleted_at and not can(db, user, 'admin.users'):
+        raise DomainError('NOT_FOUND', 'Сообщение удалено', 404)
+    return message_view(db, user, sent, audit_chat_id=sent.chat_id if sent.deleted_at else None)
 
 
 @router.get('/chats/{entity_id}/messages')
 def messages(entity_id: str, after: str | None = None, limit: int = Query(default=50, ge=1, le=100),
+             scope: Literal['mine', 'other'] = 'mine', deleted_after: int | None = Query(default=None, ge=0),
              user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict:
-    chat, member = check_chat(db, user, entity_id)
+    if scope == 'other':
+        chat = check_chat_audit(db, user, entity_id)
+        member = None
+        if deleted_after is None and (not after or after == '0'):
+            audit(db, user, 'chat', chat.id, 'history_viewed')
+    else:
+        chat, member = check_chat(db, user, entity_id)
+    can_view_deleted = can(db, user, 'admin.users')
     cursor = 0
     if after:
         if after.isascii() and after.isdigit():
@@ -352,9 +379,47 @@ def messages(entity_id: str, after: str | None = None, limit: int = Query(defaul
     rows = db.scalars(select(Message).where(Message.chat_id == chat.id, Message.sequence > cursor)
                       .order_by(Message.sequence).limit(limit + 1)).all()
     selected = rows[:limit]
-    return {'items': [message_view(db, user, row) for row in selected], 'has_more': len(rows) > limit,
-            'next_cursor': selected[-1].sequence if selected else cursor, 'last_sequence': chat.last_sequence,
-            'read_sequence': member.read_sequence, 'unread': chat_view(db, chat, member)['unread']}
+    deleted = []
+    if deleted_after is not None and deleted_after < chat.last_deletion:
+        deleted = [dict(id=id_, deleted_at=as_utc(when).isoformat() if can_view_deleted else None)
+                   for id_, when in db.execute(select(Message.id, Message.deleted_at).where(
+                       Message.chat_id == chat.id, Message.deletion_sequence > deleted_after,
+                       Message.deletion_sequence <= chat.last_deletion))]
+    read_receipts = dict(db.execute(select(ChatMember.user_id, ChatMember.read_sequence).where(
+        ChatMember.chat_id == chat.id, ChatMember.active.is_(True))).all())
+    return {
+        'items': [message_view(db, user, row, audit_chat_id=chat.id if scope == 'other' or row.deleted_at else None)
+                  for row in selected if can_view_deleted or not row.deleted_at],
+        'has_more': len(rows) > limit,
+        'next_cursor': selected[-1].sequence if selected else cursor,
+        'last_sequence': chat.last_sequence,
+        'last_deletion': chat.last_deletion,
+        'deleted_messages': deleted,
+        'read_receipts': read_receipts,
+        'read_sequence': member.read_sequence if member else 0,
+        'unread': chat_unread(db, member) if member else 0,
+    }
+
+
+@router.delete('/chats/{entity_id}/messages/{message_id}')
+def delete_message(entity_id: str, message_id: str, user: User = Depends(current_user),
+                   db: Session = Depends(get_db, scope="function")) -> dict:
+    chat, _ = check_chat(db, user, entity_id, for_update=True)
+    row = db.scalar(select(Message).where(Message.id == message_id, Message.chat_id == chat.id))
+    if row is None:
+        raise DomainError('NOT_FOUND', 'Сообщение не найдено', 404)
+    if row.author_id != user.id:
+        raise DomainError('MESSAGE_AUTHOR_REQUIRED', 'Удалить сообщение может только его автор', 403)
+    if row.deleted_at is None:
+        chat.last_deletion += 1
+        row.deleted_at = utcnow()
+        row.deletion_sequence = chat.last_deletion
+        row.version += 1
+        audience = db.scalars(select(ChatMember.user_id).where(ChatMember.chat_id == chat.id,
+                                                              ChatMember.active.is_(True)))
+        publish(db, 'chat', audience, chat=chat.id)
+        audit(db, user, 'chat', chat.id, 'message_deleted', after={'message_id': row.id, 'sequence': row.sequence})
+    return {'id': row.id, 'deleted_at': as_utc(row.deleted_at).isoformat()}
 
 
 @router.post('/chats/{entity_id}/read')
@@ -363,47 +428,13 @@ def read_chat(entity_id: str, body: ReadInput, user: User = Depends(current_user
     through = chat.last_sequence if body.through is None else body.through
     if through > chat.last_sequence:
         raise DomainError('READ_CURSOR_INVALID', 'Нельзя прочитать ещё не существующие сообщения', 422, 'through')
-    member.read_sequence = max(member.read_sequence, through)
-    member.version += 1
-    publish(db, 'chat', [user.id], chat=chat.id)
+    if through > member.read_sequence:
+        member.read_sequence = through
+        member.version += 1
+        audience = db.scalars(select(ChatMember.user_id).where(ChatMember.chat_id == chat.id,
+                                                              ChatMember.active.is_(True)))
+        publish(db, 'chat', audience, chat=chat.id)
     return chat_view(db, chat, member)
-
-
-# Notices that only tell what happened (a mail went out, a file was checked, a colleague's call, a chat
-# message with its own counter) are «Системные»; everything that asks for work is «Рабочие».
-SYSTEM_NOTICES = ("supplier-mail-sent", "file-verdict", "message", "call", "wave-working", "wave-change",
-                  "wave-completed", "absence", "job-failed")
-
-
-def system_notice():
-    return or_(*(Notification.event_key.like(f"{kind}:%") for kind in SYSTEM_NOTICES))
-
-
-def notice_category(event_key: str) -> str:
-    return "system" if event_key.split(":", 1)[0] in SYSTEM_NOTICES else "work"
-
-
-def notification_scope(db, user):
-    from app.business.models import CalendarEntry, SupplierOrderLine, WorkflowReview
-    from app.commerce.models import Execution, Payment
-    from app.crm.models import Counterparty, Request, Task
-
-    visible_requests = select(Request.id).where(request_predicate(db, user))
-    visible_tasks = select(Task.id).where(task_predicate(db, user))
-    visible_clients = select(Counterparty.id).where(client_predicate(db, user))
-    blocked_orders = select(SupplierOrderLine.order_id).join(Execution, Execution.id == SupplierOrderLine.execution_id).where(Execution.request_id.not_in(visible_requests))
-    visible_calendar = select(CalendarEntry.id).where(
-        or_(CalendarEntry.request_id.in_(visible_requests), CalendarEntry.request_id.is_(None) & (
-            True if can(db, user, 'approvals.decide') else or_(CalendarEntry.author_id == user.id, CalendarEntry.responsible_id == user.id))),
-        or_(CalendarEntry.supplier_order_id.is_(None), CalendarEntry.supplier_order_id.not_in(blocked_orders)))
-    visible_reviews = select(WorkflowReview.id).where(
-        or_(WorkflowReview.request_id.is_(None), WorkflowReview.request_id.in_(visible_requests)),
-        or_(WorkflowReview.kind != 'task', WorkflowReview.entity_id.in_(visible_tasks)),
-        or_(WorkflowReview.kind != 'calendar', WorkflowReview.entity_id.in_(visible_calendar)))
-    visible_payments = select(Payment.id).where(Payment.request_id.in_(visible_requests))
-    return [or_(Notification.entity_type != kind, Notification.entity_id.in_(ids)) for kind, ids in (
-        ('request', visible_requests), ('task', visible_tasks), ('counterparty', visible_clients),
-        ('calendar_entry', visible_calendar), ('workflow_review', visible_reviews), ('payment', visible_payments))]
 
 
 @router.get('/notifications')
@@ -477,9 +508,11 @@ def read_notification(entity_id: str, user: User = Depends(current_user),
 @router.post('/files', status_code=201)
 def upload_file(file: Annotated[UploadFile, File()], entity_type: Annotated[str, Form()],
                 entity_id: Annotated[str, Form()], classification: Annotated[str, Form()] = 'general',
+                voice_duration_seconds: Annotated[int | None, Form(ge=1, le=120)] = None,
                 user: User = Depends(current_user), db: Session = Depends(get_db, scope="function"),
                 idempotency_key: Annotated[str | None, Header()] = None) -> dict:
-    return attach_file(db, user, file, entity_type, entity_id, classification, idempotency_key)
+    return attach_file(db, user, file, entity_type, entity_id, classification, idempotency_key,
+                       voice_duration_seconds=voice_duration_seconds)
 
 
 
@@ -533,10 +566,12 @@ _VOICE_CONTENT = {
     416: {'description': 'Некорректный диапазон'},
 })
 def play_voice(entity_id: str, range_header: Annotated[str | None, Header(alias='Range')] = None,
+               audit_chat_id: str | None = None,
                user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> Response:
-    return voice_playback(db, user, entity_id, range_header)
+    return voice_playback(db, user, entity_id, range_header, audit_chat_id=audit_chat_id)
 
 
 @router.get('/files/{entity_id}/download')
-def download_file(entity_id: str, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> StreamingResponse:
-    return file_download(db, user, entity_id)
+def download_file(entity_id: str, audit_chat_id: str | None = None,
+                  user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> StreamingResponse:
+    return file_download(db, user, entity_id, audit_chat_id=audit_chat_id)

@@ -1,0 +1,36 @@
+.calculation-transport,
+.transport-summary {
+  border: 2px solid var(--theme-accent, #8b70bc);
+  border-radius: 8px;
+  background: var(--theme-tint, #faf8fd);
+}
+
+.calculation-transport {
+  display: grid;
+  gap: 4px;
+  padding: 5px 7px;
+}
+
+.transport-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 14px;
+  padding: 10px 12px;
+  font-size: 11px;
+
+  strong {
+    width: 100%;
+  }
+}
+
+.calculation-hazard {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--theme-danger, #a5283a);
+  font-weight: 700;
+
+  svg {
+    flex-shrink: 0;
+  }
+}

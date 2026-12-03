@@ -11,13 +11,16 @@ export type User = Entity & { name: string; email: string; permissions?: Record<
 export type Grant = { code: string; scope: string; allow: boolean };
 /** The signed-in user, as typed by the API contract (docs/openapi.json → api-schema.d.ts). */
 export type Session = components['schemas']['SessionView'];
+export type AppearanceTheme = Session['appearance_theme'];
 export type RequestEntity = Entity & {
   title: string;
   number?: string;
   client_id: string;
+  client_name?: string;
   commercial_stage: string;
   owner_id?: string;
   due_at?: string;
+  quote_wait_days?: number | null;
 };
 export type Option = { value: string; label: string };
 export type Field = {

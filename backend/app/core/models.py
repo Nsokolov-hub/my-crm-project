@@ -102,6 +102,15 @@ class Notification(Entity):
     read: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class PushSubscription(Entity):
+    __tablename__ = 'push_subscriptions'
+    user_id: Mapped[str] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), index=True)
+    endpoint: Mapped[str] = mapped_column(String(2048), unique=True)
+    p256dh: Mapped[str] = mapped_column(String(87))
+    auth: Mapped[str] = mapped_column(String(22))
+    vapid_key: Mapped[str] = mapped_column(String(87))
+
+
 class OutboxEvent(Entity):
     __tablename__ = 'outbox_events'
     event_key: Mapped[str] = mapped_column(String(200), unique=True)

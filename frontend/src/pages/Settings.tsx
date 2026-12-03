@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../app/Auth';
+import { AppearanceSettings } from '../components/AppearanceSettings';
 import { RecordForm } from '../components/Form';
 import { Collection } from '../components/Collection';
 import { ExpenseTypeEditor } from '../components/ExpenseTypeEditor';
 import { FinancialProfileEditor } from '../components/FinancialProfileEditor';
 import { ItemizedProfileEditor } from '../components/ItemizedProfileEditor';
+import { PushSettings } from '../components/PushSettings';
 import { RolePermissionsEditor, UserAccessEditor } from '../components/RolePermissionsEditor';
 import { WorkingRulesEditor } from '../components/WorkingRulesEditor';
 import { Badge, Button, DetailPairs, ErrorBox, PageHeading, Section } from '../components/ui';
@@ -493,6 +495,8 @@ export function Settings() {
           ]}
         />
       )}
+      {currentTab === 'account' && <AppearanceSettings />}
+      {currentTab === 'account' && <PushSettings />}
       {currentTab === 'account' && (
         <Section title="Защита аккаунта">
           <div className="form-body">

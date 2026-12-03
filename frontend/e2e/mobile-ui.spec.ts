@@ -65,13 +65,13 @@ test('mobile requests and the edit form fit supported phone widths', async ({ pa
   await mockWorkspace(page);
   await page.goto('/requests');
   const nav = page.getByRole('navigation', { name: 'Мобильная навигация' });
+  const firstRequest = page.getByRole('button', { name: /^PWA-1\b/ });
   await expect(nav.getByRole('link', { name: 'Сегодня' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Клиенты' })).toHaveCount(0);
   for (const width of [320, 360, 390, 430]) {
     await page.setViewportSize({ width, height: 700 });
-    await expect(
-      page.getByRole('button', { name: /PWA-1 Синтетический раствор 1$/ }),
-    ).toBeVisible();
+    await expect(firstRequest).toBeVisible();
+    await expect(firstRequest.getByText('Тестовая организация')).toBeVisible();
     await expectNoPageOverflow(page);
     const header = await page.getByRole('banner').boundingBox();
     const bottomNav = await nav.boundingBox();
@@ -91,7 +91,7 @@ test('mobile requests and the edit form fit supported phone widths', async ({ pa
   await expect(page.getByRole('navigation', { name: 'Основная навигация' })).toBeVisible();
   await expectNoPageOverflow(page);
   await page.setViewportSize({ width: 320, height: 600 });
-  await page.getByRole('button', { name: /PWA-1 Синтетический раствор 1$/ }).click();
+  await firstRequest.click();
   await expect(page.getByLabel('Раздел заявки')).toBeVisible();
   await expect(page.getByRole('main').getByText('PWA-1', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Изменить', exact: true }).click();
@@ -143,7 +143,7 @@ test('returning from a request restores search, stage, page and scroll', async (
   });
   await page.getByRole('button', { name: 'Следующая страница' }).click();
   await filteredPage;
-  const record = page.getByRole('button', { name: /PWA-30 Синтетический раствор 30$/ });
+  const record = page.getByRole('button', { name: /^PWA-30\b/ });
   await record.scrollIntoViewIfNeeded();
   const listScroll = await page.evaluate(() => window.scrollY);
   expect(listScroll).toBeGreaterThan(100);

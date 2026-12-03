@@ -162,12 +162,14 @@ export function ErrorBox({ error, retry }: { error: unknown; retry?: () => void 
 }
 export function Modal({
   title,
+  description,
   children,
   onClose,
   wide = false,
   className = '',
 }: {
   title: string;
+  description?: ReactNode;
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
@@ -176,6 +178,7 @@ export function Modal({
   const ref = useRef<HTMLDialogElement>(null);
   const auth = useAuth();
   const headingId = useId();
+  const descriptionId = useId();
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
@@ -202,6 +205,7 @@ export function Modal({
       ref={ref}
       className={`modal ${wide ? 'wide' : ''} ${className}`}
       aria-labelledby={headingId}
+      aria-describedby={description ? descriptionId : undefined}
       onCancel={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -220,7 +224,16 @@ export function Modal({
       }}
     >
       <div className="modal-header">
-        <h2 id={headingId}>{title}</h2>
+        {description ? (
+          <div>
+            <h2 id={headingId}>{title}</h2>
+            <p className="modal-description" id={descriptionId}>
+              {description}
+            </p>
+          </div>
+        ) : (
+          <h2 id={headingId}>{title}</h2>
+        )}
         <button type="button" className="icon-button" aria-label="Закрыть" onClick={onClose}>
           <X size={20} />
         </button>

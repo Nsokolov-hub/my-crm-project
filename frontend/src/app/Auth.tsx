@@ -1,8 +1,16 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { ApiError, api, authenticate, clearSession, setCsrf, setWriteStatus } from '../lib/api';
 import { connectLiveEvents, disconnectLiveEvents } from '../lib/liveEvents';
 import { queryClient } from '../lib/queryClient';
-import type { Session } from '../lib/types';
+import type { AppearanceTheme, Session } from '../lib/types';
 import { clearLegacyPreferences } from '../pwa/preferences';
 import {
   isLogoutPending,
@@ -21,6 +29,7 @@ type AuthContext = AuthState & {
   loading: boolean;
   login: (email: string, password: string, otp?: string) => Promise<void>;
   logout: () => Promise<void>;
+  saveAppearance: (theme: AppearanceTheme) => Promise<void>;
   recheck: () => void;
   can: (permission: string) => boolean;
 };
@@ -29,6 +38,7 @@ const Context = createContext<AuthContext>({
   loading: true,
   login: async () => {},
   logout: async () => {},
+  saveAppearance: async () => {},
   recheck: () => {},
   can: () => false,
 });
@@ -41,6 +51,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const flight = useRef<AbortController>(undefined);
   const logoutInProgress = useRef(false);
   const loginInProgress = useRef(false);
+
+  const isCustomAppearance = session?.appearance_theme === 'custom';
+  useLayoutEffect(() => {
+    if (!isCustomAppearance) return;
+    const root = document.documentElement;
+    const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    const previousColor = themeColor?.content;
+    root.dataset.theme = 'custom';
+    if (themeColor) themeColor.content = '#101411';
+    return () => {
+      delete root.dataset.theme;
+      if (themeColor && previousColor !== undefined) themeColor.content = previousColor;
+    };
+  }, [isCustomAppearance]);
+
+  async function saveAppearance(theme: AppearanceTheme) {
+    const userId = sessionRef.current?.user.id;
+    await api('/me/preferences/appearance', { method: 'PUT', body: { value: { theme } } });
+    const current = sessionRef.current;
+    if (!current || current.user.id !== userId) return;
+    const updated = { ...current, appearance_theme: theme };
+    sessionRef.current = updated;
+    setSession(updated);
+  }
 
   const hideSession = useCallback(() => {
     setWriteStatus('signed-out');
@@ -283,6 +317,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading: state.phase === 'checking' && !session,
         login,
         logout,
+        saveAppearance,
         recheck,
         can,
       }}

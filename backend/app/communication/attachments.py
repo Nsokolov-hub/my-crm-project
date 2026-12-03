@@ -31,7 +31,8 @@ def upload_maximum(db: Session) -> int:
 
 
 def attach_file(db: Session, user: User, upload: UploadFile, entity_type: str, entity_id: str,
-                classification: str = 'general', idempotency_key: str | None = None) -> dict:
+                classification: str = 'general', idempotency_key: str | None = None,
+                *, voice_duration_seconds: int | None = None) -> dict:
     """Quarantine an upload for the object and queue its virus scan; repeats with the same key are replayed."""
     require_permission(db, user, 'files.upload')
     source = check_entity(db, user, entity_type, entity_id)
@@ -55,6 +56,9 @@ def attach_file(db: Session, user: User, upload: UploadFile, entity_type: str, e
         upload.filename or '', upload.content_type, content,
         allow_voice=entity_type == 'chat' and classification == 'general',
     )
+    if voice_duration_seconds is not None and media_type not in VOICE_MEDIA_TYPES:
+        raise DomainError('VOICE_DURATION_INVALID', 'Длительность доступна только для голосовой записи', 422,
+                          'voice_duration_seconds')
     checksum = hashlib.sha256(content).hexdigest()
 
     def operation():
@@ -70,20 +74,24 @@ def attach_file(db: Session, user: User, upload: UploadFile, entity_type: str, e
         key, digest = store_quarantine(content)
         row = FileRecord(name=filename, media_type=media_type, size=len(content), sha256=digest,
                          storage_key=key, author_id=user.id, classification=classification,
+                         voice_duration_seconds=voice_duration_seconds,
                          **{ENTITY_COLUMNS[entity_type]: entity_id})
         db.add(row)
         db.flush()
         db.add(OutboxEvent(event_key=f'file-scan:{row.id}', kind='file.scan', payload={'file_id': row.id}))
         audit(db, user, 'file', row.id, 'uploaded', after={'classification': classification, 'sha256': digest, 'size': row.size})
         return file_view(row)
-    saved = idem(db, user, idempotency_key, 'file:upload', {'entity_type': entity_type, 'entity_id': entity_id,
-                 'classification': classification, 'name': filename, 'sha256': checksum}, operation)
+    payload: dict[str, str | int] = {'entity_type': entity_type, 'entity_id': entity_id, 'classification': classification,
+                                    'name': filename, 'sha256': checksum}
+    if voice_duration_seconds is not None:
+        payload['voice_duration_seconds'] = voice_duration_seconds
+    saved = idem(db, user, idempotency_key, 'file:upload', payload, operation)
     return file_view(check_file(db, user, saved['id']))
 
 
-def file_download(db: Session, user: User, file_id: str) -> StreamingResponse:
+def file_download(db: Session, user: User, file_id: str, *, audit_chat_id: str | None = None) -> StreamingResponse:
     """A checked, clean file as an attachment the browser cannot render or sniff."""
-    row, content = downloadable(db, user, file_id)
+    row, content = downloadable(db, user, file_id, audit_chat_id=audit_chat_id)
     return StreamingResponse(io.BytesIO(content), media_type='application/octet-stream', headers={
         'Content-Disposition': f"attachment; filename*=UTF-8''{quote(row.name, safe='')}",
         'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "sandbox; default-src 'none'",
@@ -103,9 +111,10 @@ def _audio_range(value: str, length: int) -> tuple[int, int] | None:
     return (start, end) if start <= end else None
 
 
-def voice_playback(db: Session, user: User, file_id: str, byte_range: str | None) -> Response:
-    """Serve a clean chat recording to a current member, including browser seek requests."""
-    row = check_file(db, user, file_id)
+def voice_playback(db: Session, user: User, file_id: str, byte_range: str | None,
+                   *, audit_chat_id: str | None = None) -> Response:
+    """Serve a clean chat recording, including browser seek requests."""
+    row = check_file(db, user, file_id, audit_chat_id=audit_chat_id)
     if not row.chat_id or row.classification != 'general' or row.media_type not in VOICE_MEDIA_TYPES:
         raise DomainError('NOT_FOUND', 'Голосовое сообщение не найдено', 404)
     if row.status != 'clean':
@@ -160,17 +169,18 @@ def files_archive(db: Session, user: User, file_ids: list[str], name: str) -> St
         'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store', 'Content-Length': str(len(data))})
 
 
-def downloadable(db: Session, user: User, file_id: str) -> tuple[FileRecord, bytes]:
+def downloadable(db: Session, user: User, file_id: str, *, audit_chat_id: str | None = None) -> tuple[FileRecord, bytes]:
     """A file the user may download, after its virus check, with its verified content; the download is audited."""
-    row = check_file(db, user, file_id)
-    request_id = row.request_id
-    if not request_id:
-        entity_type, source_id = next(
-            (kind, getattr(row, column)) for kind, column in ENTITY_COLUMNS.items() if getattr(row, column)
-        )
-        source = check_entity(db, user, entity_type, source_id)
-        request_id = getattr(source, 'request_id', None)
-    require_permission(db, user, 'exports.download', request_id)
+    row = check_file(db, user, file_id, audit_chat_id=audit_chat_id)
+    if not (audit_chat_id and row.chat_id == audit_chat_id and row.classification == 'general'):
+        request_id = row.request_id
+        if not request_id:
+            entity_type, source_id = next(
+                (kind, getattr(row, column)) for kind, column in ENTITY_COLUMNS.items() if getattr(row, column)
+            )
+            source = check_entity(db, user, entity_type, source_id)
+            request_id = getattr(source, 'request_id', None)
+        require_permission(db, user, 'exports.download', request_id)
     if row.status != 'clean':
         raise DomainError('FILE_NOT_READY', 'Скачивание доступно только после успешной проверки файла', 409)
     content = verified_content(row.storage_key, row.sha256, row.size)

@@ -257,7 +257,7 @@ it('names an approval by its request, client, suppliers and wave', async () => {
   expect(screen.queryByText(/f92c6ca5/)).not.toBeInTheDocument();
 });
 
-it('shows the buyer and the wave on top of a new calculation', async () => {
+it('shows the buyer, tax id and wave on top of a new calculation', async () => {
   vi.mocked(api).mockImplementation(async (path) => {
     if (path === '/waves?open=true')
       return {
@@ -282,6 +282,7 @@ it('shows the buyer and the wave on top of a new calculation', async () => {
           number: '22',
           title: 'Импурити',
           client_name: 'ООО "ВЕРОФАРМ"',
+          client_tax_id: '7707083893',
           wave_id: 'aozeal',
         }}
       />
@@ -291,6 +292,7 @@ it('shows the buyer and the wave on top of a new calculation', async () => {
   expect(
     await screen.findByRole('heading', { name: 'Новый расчёт · ООО "ВЕРОФАРМ"' }),
   ).toBeVisible();
+  expect(screen.getByRole('dialog')).toHaveAccessibleDescription('ИНН: 7707083893');
   const head = document.querySelector('.calculation-head') as HTMLElement;
   expect(within(head).getByText('ООО "ВЕРОФАРМ"')).toBeVisible();
   expect(within(head).getByText('№22 · Импурити')).toBeVisible();

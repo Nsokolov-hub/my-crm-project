@@ -157,6 +157,10 @@ def schedule_reminders(db: Session, now: datetime | None = None) -> int:
 
 def dispatch(db: Session, event: OutboxEvent) -> None:
     payload = event.payload
+    if event.kind == 'web.push':
+        from app.communication.web_push import deliver_push
+        deliver_push(db, event)
+        return
     if event.kind == 'supplier.mail':
         from app.business.worker import send_mail
         send_mail(db, event)

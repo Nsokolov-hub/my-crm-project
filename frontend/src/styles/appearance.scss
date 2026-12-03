@@ -1,0 +1,39 @@
+:root[data-theme='custom'] {
+  color-scheme: dark;
+
+  --theme-canvas: #101411;
+  --theme-surface: #171e18;
+  --theme-tint: #222f24;
+  --theme-selected: #2b4030;
+  --theme-border: #426049;
+  --theme-text: #e4ede5;
+  --theme-muted: #aabfae;
+  --theme-accent: #a0cba6;
+  --theme-action: #8db696;
+  --theme-on-action: #122016;
+  --theme-danger: #f3a5af;
+  --theme-danger-surface: #312025;
+  --theme-danger-border: #89515d;
+  --theme-warning: #e6c286;
+  --theme-warning-surface: #30291c;
+  --theme-warning-border: #7d663d;
+  --theme-chart-secondary: #85aaa7;
+  --request-overdue-ink: var(--theme-danger);
+  --request-overdue-fill: var(--theme-danger-surface);
+  --request-overdue-border: var(--theme-danger-border);
+}
+
+:root[data-theme='custom'] .modal {
+  background-color: var(--theme-surface);
+}
+
+.appearance-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.appearance-settings .field {
+  flex: 0 1 270px;
+}

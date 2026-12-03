@@ -4,7 +4,11 @@ Response models are part of the API contract: docs/openapi.json documents them a
 generates its TypeScript types from it (frontend/src/lib/api-schema.d.ts).
 """
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict
+
+AppearanceTheme = Literal["basic", "custom"]
 
 
 # Unknown fields are rejected and surrounding whitespace is stripped. (A docstring would become the
@@ -52,3 +56,4 @@ class SessionView(BaseModel):
     user: UserView
     csrf_token: str
     permissions: dict[str, str]
+    appearance_theme: AppearanceTheme = "basic"

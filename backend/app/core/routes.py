@@ -15,6 +15,7 @@ from pydantic import EmailStr, Field, ValidationError
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
+from app.communication.web_push import DEVICE_COOKIE, remove_device
 from app.core.config import settings
 from app.core.db import get_db, utcnow
 from app.core.errors import DomainError
@@ -46,6 +47,7 @@ from app.core.service import page as paginate
 from app.core.settings_registry import SETTING_META
 
 router = APIRouter(tags=["Доступ и настройки"])
+APPEARANCE_PREFERENCE = "appearance"
 
 
 class LoginInput(Input):
@@ -93,6 +95,22 @@ def user_views(db: Session, users: list[User]) -> list[dict[str, Any]]:
 
 def user_view(db: Session, user: User) -> dict[str, Any]:
     return user_views(db, [user])[0]
+
+
+def user_preference(db: Session, user: User, key: str) -> UserPreference | None:
+    return db.scalar(select(UserPreference).where(UserPreference.user_id == user.id, UserPreference.key == key))
+
+
+def session_view(db: Session, user: User, csrf_token: str) -> dict[str, Any]:
+    view = user_view(db, user)
+    preference = user_preference(db, user, APPEARANCE_PREFERENCE)
+    theme = "custom" if preference and preference.value.get("theme") == "custom" else "basic"
+    return {
+        "user": view,
+        "csrf_token": csrf_token,
+        "permissions": view["permissions"],
+        "appearance_theme": theme,
+    }
 
 
 @router.post("/auth/login", response_model=SessionView)
@@ -151,6 +169,7 @@ def login(
         )
     )
     audit(db, user, "user", user.id, "login")
+    remove_device(db, request.cookies.get(DEVICE_COOKIE), user.id, other_user=True)
     response.set_cookie(
         "crm_session",
         token,
@@ -160,24 +179,20 @@ def login(
         max_age=settings.session_hours * 3600,
         path="/",
     )
-    view = user_view(db, user)
-    return {"user": view, "csrf_token": csrf, "permissions": view["permissions"]}
+    return session_view(db, user, csrf)
 
 
 @router.get("/auth/me", response_model=SessionView)
 def me(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
-    data = user_view(db, user)
-    return {
-        "user": data,
-        "csrf_token": request.state.auth_session.csrf_token,
-        "permissions": data["permissions"],
-    }
+    return session_view(db, user, request.state.auth_session.csrf_token)
 
 
 # Business remark of 31 October 2026: an employee saves the filters of the requests list; the list opens with them.
 # requests.columns: the columns of the requests list an employee shows, in their order (remark of 3 November 2026).
 # Business remark of 11 November 2026: the filters of the waves table and of the wave positions are kept too.
-PREFERENCE_KEYS = ("requests.filters", "requests.columns", "waves.filters", "wave-positions.filters")
+PREFERENCE_KEYS = (
+    "requests.filters", "requests.columns", "waves.filters", "wave-positions.filters", APPEARANCE_PREFERENCE,
+)
 
 
 class PreferenceInput(Input):
@@ -193,8 +208,7 @@ def preference_key(key: str) -> str:
 @router.get("/me/preferences/{key}")
 def get_preference(key: str, user: User = Depends(current_user),
                    db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
-    row = db.scalar(select(UserPreference).where(UserPreference.user_id == user.id,
-                                                 UserPreference.key == preference_key(key)))
+    row = user_preference(db, user, preference_key(key))
     return {"key": key, "value": row.value if row else None,
             "updated_at": row.updated_at.isoformat() if row and row.updated_at else None}
 
@@ -202,11 +216,16 @@ def get_preference(key: str, user: User = Depends(current_user),
 @router.put("/me/preferences/{key}")
 def save_preference(key: str, body: PreferenceInput, user: User = Depends(current_user),
                     db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+    preference_key(key)
+    if key == APPEARANCE_PREFERENCE and (
+        set(body.value) != {"theme"} or body.value["theme"] not in ("basic", "custom")
+    ):
+        raise DomainError("PREFERENCE_INVALID", "Выберите базовое или кастомное оформление", 422, "value")
     # 2 000 characters hold the ids of about 50 clients chosen in the requests filter.
     if any(len(name) > 60 or (isinstance(value, str) and len(value) > 2000) for name, value in body.value.items()):
         raise DomainError("PREFERENCE_TOO_LONG", "Слишком длинное значение настройки", 422, "value")
-    row = db.scalar(select(UserPreference).where(UserPreference.user_id == user.id,
-                                                 UserPreference.key == preference_key(key)))
+    advisory(db, f"user-preference:{user.id}:{key}")
+    row = user_preference(db, user, key)
     now = utcnow()
     if row is None:
         row = UserPreference(user_id=user.id, key=key, value=body.value, updated_at=now)
@@ -221,8 +240,10 @@ def save_preference(key: str, body: PreferenceInput, user: User = Depends(curren
 @router.delete("/me/preferences/{key}")
 def delete_preference(key: str, user: User = Depends(current_user),
                       db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+    preference_key(key)
+    advisory(db, f"user-preference:{user.id}:{key}")
     db.execute(delete(UserPreference).where(UserPreference.user_id == user.id,
-                                            UserPreference.key == preference_key(key)))
+                                            UserPreference.key == key))
     return {"key": key, "value": None, "updated_at": None}
 
 
@@ -250,7 +271,9 @@ def logout(
     request: Request, response: Response, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")
 ) -> dict[str, bool]:
     request.state.auth_session.revoked = True
+    remove_device(db, request.cookies.get(DEVICE_COOKIE), user.id)
     response.delete_cookie("crm_session", path="/")
+    response.delete_cookie(DEVICE_COOKIE, path="/")
     audit(db, user, "user", user.id, "logout")
     return {"ok": True}
 
