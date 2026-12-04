@@ -133,6 +133,7 @@ def test_client_export_fetches_all_pages_without_private_data_anywhere(crm, fake
                         if name.endswith(('.xml', '.rels')))
         assert 'TargetMode="External"' not in xml
         assert '<f>' not in xml and 'state="hidden"' not in xml and 'hidden="1"' not in xml
+        assert 'Обновлено, Москва' not in xml
         assert not any('comments' in name or 'externalLink' in name or 'connections' in name
                        for name in archive.namelist())
     book = load_workbook(io.BytesIO(response.content))
@@ -142,9 +143,9 @@ def test_client_export_fetches_all_pages_without_private_data_anywhere(crm, fake
     assert sheet['C8'].value == '000123' and sheet['C8'].data_type == 's'
     assert sheet['G8'].value == '5 g' and sheet['G9'].value == '10 g'
     assert sheet['H8'].value == sheet['H9'].value == 'В наличии'
-    assert isinstance(sheet['I8'].value, datetime)
-    assert sheet.max_row == 9 and sheet.max_column == 9
-    assert sheet.freeze_panes == 'D8' and len(sheet.tables) == 1
+    assert isinstance(sheet['B3'].value, datetime)
+    assert sheet.max_row == 9 and sheet.max_column == 8
+    assert sheet.freeze_panes == 'D8' and sheet.tables['StockCatalog'].ref == 'A7:H9'
     assert all(s.sheet_state == 'visible' for s in book)
 
 
@@ -155,6 +156,7 @@ def test_internal_export_keeps_source_trace_and_review_never_becomes_customer_fi
     assert result.status_code == 200, result.text
     sheet = load_workbook(io.BytesIO(result.content)).active
     assert sheet['I8'].value == SUPPLIER and sheet['L8'].value == 3
+    assert all(isinstance(sheet[cell].value, datetime) for cell in ('M8', 'N8'))
     assert sheet['P8'].hyperlink.target == PRIVATE_URL
     assert PRIVATE_PRICE not in json.dumps([[str(cell.value) for cell in row] for row in sheet])
     assert client.get('/api/v1/stock-catalog/export.xlsx', params={'mode': 'review'}).json()[
@@ -200,6 +202,7 @@ def test_pagination_errors_and_limit_are_explicit(monkeypatch):
 def test_empty_catalogue_and_stale_review_are_clear():
     empty = load_workbook(io.BytesIO(client_workbook([], AT))).active
     assert empty['B8'].value == 'По выбранным фильтрам позиций нет'
+    assert empty.auto_filter.ref == 'A7:H7'
     review = stock_catalog.StockItem.model_validate(item(availability='unknown', fresh=False,
                                                          reason='Проверьте фасовку'))
     sheet = load_workbook(io.BytesIO(internal_workbook([review.model_dump()], AT, mode='review'))).active

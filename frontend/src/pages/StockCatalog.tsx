@@ -137,6 +137,8 @@ const SOURCE_STATUS: Record<string, string> = {
   temporarily_unavailable: 'Временно недоступен',
 };
 
+const SUPPLIER_UPDATE_REQUIRED = 'Нужно обновить данные позиции у поставщика перед публикацией';
+
 const SOURCE_REASON: Record<string, string> = {
   no_stock_evidence: 'Нет подтверждения наличия на открытых страницах',
   no_verified_public_stock_evidence: 'Нет подтверждения наличия на открытых страницах',
@@ -369,6 +371,22 @@ function ReviewHelp() {
         Строки «Химические решения (ЦСДБ)» и другие позиции без подтверждённых производителя и
         артикула требуют ручной проверки. Создание карточки само не свяжет предложение и не
         подтвердит наличие.
+      </p>
+    </div>
+  );
+}
+
+function SupplierUpdateHelp() {
+  return (
+    <div className="stock-review-note">
+      <p>
+        Откройте источник из отчёта или из деталей позиции и сверьте производителя, артикул, CAS и
+        фасовку.
+      </p>
+      <p>
+        Для обновления данных администратор сайта может начать обход в разделе «Аналитика» →
+        «Наличие на складах поставщиков» → «Проверить сейчас». После обхода нажмите «Обновить
+        список» в CRM и повторите добавление. Эта кнопка загружает текущий срез данных сайта.
       </p>
     </div>
   );
@@ -926,13 +944,31 @@ export function StockCatalog() {
                 )}
                 {review.issues.length > 0 && (
                   <ul className="stock-import-issues">
-                    {review.issues.map((issue) => (
-                      <li key={issue.id}>
-                        {issue.article && <strong>{issue.article} · </strong>}
-                        {issue.reason}
-                      </li>
-                    ))}
+                    {review.issues.map((issue) => {
+                      const row = list.data?.items.find((item) => item.id === issue.id);
+                      const source =
+                        issue.reason === SUPPLIER_UPDATE_REQUIRED
+                          ? safeUrl(row?.offers[0]?.url)
+                          : undefined;
+                      return (
+                        <li key={issue.id}>
+                          {issue.article && <strong>{issue.article} · </strong>}
+                          {issue.reason}
+                          {source && (
+                            <>
+                              {' · '}
+                              <a href={source} target="_blank" rel="noopener noreferrer">
+                                Открыть источник
+                              </a>
+                            </>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
+                )}
+                {review.issues.some((issue) => issue.reason === SUPPLIER_UPDATE_REQUIRED) && (
+                  <SupplierUpdateHelp />
                 )}
               </>
             )}

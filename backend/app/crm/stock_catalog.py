@@ -202,7 +202,7 @@ def export(
         # The generator cannot see source names, URLs, private notes, IDs or procurement data.
         public = [ClientCatalogRow(name=row.name, article=row.article or '', cas=row.cas or '',
                                    manufacturer=row.manufacturer or '', purity=row.purity or '',
-                                   packaging=row.packaging, checked_at=row.checked_at)
+                                   packaging=row.packaging)
                   for row in rows if row.availability == 'in_stock']
         content = client_workbook(public, at, q=q.strip(), brand=brand.strip())
     else:

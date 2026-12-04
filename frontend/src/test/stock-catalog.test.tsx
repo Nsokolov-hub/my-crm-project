@@ -430,6 +430,38 @@ describe('stock catalogue', () => {
     });
   });
 
+  it('explains how to recheck a supplier offer that is blocked from publishing', async () => {
+    signIn(['catalog.read', 'catalog.write', 'clients.read']);
+    vi.mocked(api).mockResolvedValueOnce({
+      selected: 1,
+      eligible: 0,
+      skipped: 1,
+      created: 0,
+      existing: 0,
+      queued: 0,
+      issues: [
+        {
+          id: 'product:5g',
+          article: '000123',
+          reason: 'Нужно обновить данные позиции у поставщика перед публикацией',
+        },
+      ],
+    });
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'На проверке менеджера' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Вымышленный реактив/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить в каталог сайта' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Добавить в каталог сайта' }));
+    expect(await dialog.findByRole('link', { name: 'Открыть источник' })).toHaveAttribute(
+      'href',
+      'https://supplier.test/stock',
+    );
+    expect(dialog.getByText(/«Проверить сейчас»/)).toBeVisible();
+    expect(
+      dialog.queryByRole('button', { name: 'Подтвердить добавление' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('selects all matching pages, allows exclusions and clears selection when filters change', async () => {
     signIn(['catalog.read', 'catalog.write', 'clients.read']);
     vi.mocked(api).mockResolvedValueOnce({
