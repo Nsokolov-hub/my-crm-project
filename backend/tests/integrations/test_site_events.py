@@ -13,6 +13,7 @@ from sqlalchemy import select
 from app.commerce.models import Manufacturer
 from app.communication import worker
 from app.core.config import settings
+from app.core.db import utcnow
 from app.core.models import OutboxEvent
 from app.crm.models import Nomenclature, ProductGroup, Request
 from app.integrations import site_events
@@ -58,8 +59,6 @@ def test_fate_of_a_site_request_and_stages_of_its_crm_request(events):
     with events['sessions'].begin() as db:
         db.get(Request, created['request_id']).commercial_stage = 'proposal_sent'
     with events['sessions'].begin() as db:
-        from app.core.db import utcnow
-
         db.get(Request, created['request_id']).sale_confirmed_at = utcnow()
     stages = [e['data']['stage'] for e in queued(events, 'request.stage_changed')]
     assert stages == ['proposal_sent', 'sale_confirmed']
@@ -69,6 +68,37 @@ def test_fate_of_a_site_request_and_stages_of_its_crm_request(events):
         db.get(Request, created['request_id']).commercial_stage = 'proposal_sent'
     # The same change twice is one event (its key).
     assert len(queued(events, 'request.stage_changed')) == 2
+
+
+def test_sale_confirmation_survives_two_flushes_as_in_procurement_approval(events):
+    _, created = converted(events)
+    with events['sessions'].begin() as db:
+        request = db.get(Request, created['request_id'])
+        request.commercial_stage = 'composition_agreed'
+    with events['sessions'].begin() as db:
+        request = db.get(Request, created['request_id'])
+        request.sale_confirmed_at = utcnow()
+        db.flush()
+        request.commercial_stage = 'sale_confirmed'
+        request.version += 1
+        db.flush()
+    with events['sessions']() as db:
+        assert db.get(Request, created['request_id']).commercial_stage == 'sale_confirmed'
+    assert [event['data']['stage'] for event in queued(events, 'request.stage_changed')] == [
+        'composition_agreed', 'sale_confirmed',
+    ]
+
+
+def test_stage_reentered_after_a_return_has_its_own_event(events):
+    _, created = converted(events)
+    for stage in ('proposal_sent', 'clarification', 'proposal_sent'):
+        with events['sessions'].begin() as db:
+            request = db.get(Request, created['request_id'])
+            request.commercial_stage = stage
+            request.version += 1
+    assert [event['data']['stage'] for event in queued(events, 'request.stage_changed')] == [
+        'proposal_sent', 'clarification', 'proposal_sent',
+    ]
 
 
 def test_rejected_site_request(events):

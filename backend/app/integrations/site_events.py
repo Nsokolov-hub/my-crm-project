@@ -26,6 +26,8 @@ from uuid import uuid4
 
 import httpx
 from sqlalchemy import event, inspect, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -48,9 +50,15 @@ def emit(session: Session, kind: str, key: str, data: dict[str, Any]) -> None:
     """Queue one event; the key makes a repeat of the same change one event."""
     if not enabled():
         return
-    event_id = str(uuid4())
-    session.add(OutboxEvent(event_key=f'site-event:{kind}:{key}'[:200], kind=KIND, payload={
-        'id': event_id, 'type': kind, 'occurred_at': utcnow().isoformat(), 'data': data}))
+    # One transaction can flush the same fact several times: approving fulfillment sets the
+    # sale timestamp before recalculation moves the commercial stage. Keep the first event,
+    # including when a concurrent transaction has already queued the same fact.
+    connection = session.connection()
+    insert = pg_insert if connection.dialect.name == 'postgresql' else sqlite_insert
+    connection.execute(insert(OutboxEvent).values(
+        event_key=f'site-event:{kind}:{key}'[:200], kind=KIND,
+        payload={'id': str(uuid4()), 'type': kind, 'occurred_at': utcnow().isoformat(), 'data': data},
+    ).on_conflict_do_nothing(index_elements=[OutboxEvent.event_key]))
 
 
 def changed(row: Any, field: str) -> bool:
@@ -136,7 +144,10 @@ def _request_events(session: Session, row: Any) -> None:
     data: dict[str, Any] = {**base, 'stage': stage}
     if stage == 'sale_confirmed':
         data['revenue'] = revenue(session, row.id)
-    emit(session, 'request.stage_changed', f'{row.id}:{stage}', data)
+    # The timestamp identifies a sale across flushes. Ordinary stages may be reached again
+    # after a return for revision, so each request revision gets its own stage event.
+    revision = as_utc(row.sale_confirmed_at).isoformat() if stage == 'sale_confirmed' and row.sale_confirmed_at else row.version
+    emit(session, 'request.stage_changed', f'{row.id}:{stage}:{revision}', data)
 
 
 def payment_event(session: Session, payment: Any, *, refund: Any = None) -> None:
