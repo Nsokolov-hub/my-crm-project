@@ -33,7 +33,6 @@ class ClientCatalogRow:
     manufacturer: str = ''
     purity: str = ''
     packaging: str = ''
-    checked_at: datetime | None = None
 
 
 def local(value: datetime | None) -> datetime | None:
@@ -153,14 +152,14 @@ def finish(book: Workbook, sheet: Any, headers: list[str], rows: list[list[Any]]
 def client_workbook(rows: list[ClientCatalogRow], at: datetime, *, q: str = '', brand: str = '',
                     synthetic: bool = False) -> bytes:
     headers = ['№', 'Наименование', 'Артикул производителя', 'CAS', 'Производитель', 'Чистота',
-               'Фасовка', 'Наличие', 'Обновлено, Москва']
+               'Фасовка', 'Наличие']
     context = '. '.join(value for value in (f'Поиск: {q}' if q else '',
                                             f'Производитель: {brand}' if brand else '') if value
                         ) or 'Все позиции в наличии'
-    book, sheet = setup('Каталог наличия', at, headers, [6, 50, 25, 17, 24, 20, 22, 18, 23], context,
+    book, sheet = setup('Каталог наличия', at, headers, [6, 50, 25, 17, 24, 20, 22, 18], context,
                         synthetic=synthetic)
     data = [[index, row.name, row.article, row.cas, row.manufacturer, row.purity, row.packaging,
-             'В наличии', local(row.checked_at)] for index, row in enumerate(rows, 1)]
+             'В наличии'] for index, row in enumerate(rows, 1)]
     return finish(book, sheet, headers, data)
 
 
