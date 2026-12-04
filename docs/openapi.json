@@ -6304,6 +6304,137 @@
         }
       }
     },
+    "/api/v1/stock-catalog/import/preview": {
+      "post": {
+        "tags": [
+          "Каталог наличия"
+        ],
+        "summary": "Preview",
+        "operationId": "preview_api_v1_stock_catalog_import_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__crm__stock_import__Selection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
+    "/api/v1/stock-catalog/import": {
+      "post": {
+        "tags": [
+          "Каталог наличия"
+        ],
+        "summary": "Confirm",
+        "operationId": "confirm_api_v1_stock_catalog_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Approval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
+    "/api/v1/stock-catalog/import/{batch_id}": {
+      "get": {
+        "tags": [
+          "Каталог наличия"
+        ],
+        "summary": "Batch Status",
+        "operationId": "batch_status_api_v1_stock_catalog_import__batch_id__get",
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Batch Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
     "/api/v1/imports/template.xlsx": {
       "get": {
         "tags": [
@@ -16598,6 +16729,86 @@
         ],
         "title": "AllocateWaveIn"
       },
+      "Approval": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "catalog",
+              "review"
+            ],
+            "title": "Mode"
+          },
+          "q": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Q",
+            "default": ""
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 30,
+            "title": "Source",
+            "default": ""
+          },
+          "brand": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Brand",
+            "default": ""
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of"
+          },
+          "selection": {
+            "type": "string",
+            "enum": [
+              "selected",
+              "all"
+            ],
+            "title": "Selection"
+          },
+          "ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 73,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?$"
+            },
+            "type": "array",
+            "maxItems": 20000,
+            "title": "Ids"
+          },
+          "excluded_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 73,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?$"
+            },
+            "type": "array",
+            "maxItems": 20000,
+            "title": "Excluded Ids"
+          },
+          "preview_token": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 50,
+            "title": "Preview Token"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode",
+          "as_of",
+          "selection",
+          "preview_token"
+        ],
+        "title": "Approval"
+      },
       "ApprovalIn": {
         "properties": {
           "idempotency_key": {
@@ -16692,6 +16903,29 @@
           "request_id"
         ],
         "title": "AttachInput"
+      },
+      "BatchStatus": {
+        "properties": {
+          "pending": {
+            "type": "integer",
+            "title": "Pending"
+          },
+          "published": {
+            "type": "integer",
+            "title": "Published"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pending",
+          "published",
+          "failed"
+        ],
+        "title": "BatchStatus"
       },
       "Body_conversion_table_api_v1_site_requests__entity_id__conversion_table_post": {
         "properties": {
@@ -16911,7 +17145,7 @@
           },
           "selections": {
             "items": {
-              "$ref": "#/components/schemas/Selection"
+              "$ref": "#/components/schemas/app__commerce__schemas__Selection"
             },
             "type": "array",
             "maxItems": 10000,
@@ -19676,6 +19910,35 @@
         ],
         "title": "InvoiceLine"
       },
+      "Issue": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "article": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Article"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "reason"
+        ],
+        "title": "Issue"
+      },
       "ItemInput": {
         "properties": {
           "description": {
@@ -22101,6 +22364,17 @@
               }
             ],
             "title": "Public Key"
+          },
+          "subscription_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Fingerprint"
           }
         },
         "type": "object",
@@ -22967,6 +23241,74 @@
         ],
         "title": "Resolution"
       },
+      "Result": {
+        "properties": {
+          "selected": {
+            "type": "integer",
+            "title": "Selected"
+          },
+          "eligible": {
+            "type": "integer",
+            "title": "Eligible"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped"
+          },
+          "created": {
+            "type": "integer",
+            "title": "Created"
+          },
+          "existing": {
+            "type": "integer",
+            "title": "Existing"
+          },
+          "queued": {
+            "type": "integer",
+            "title": "Queued"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "type": "array",
+            "title": "Issues"
+          },
+          "preview_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Token"
+          },
+          "batch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "selected",
+          "eligible",
+          "skipped",
+          "created",
+          "existing",
+          "queued",
+          "issues"
+        ],
+        "title": "Result"
+      },
       "RetryInput": {
         "properties": {
           "version": {
@@ -23336,185 +23678,6 @@
           "price_includes_vat"
         ],
         "title": "SalePriceHistoryItem"
-      },
-      "Selection": {
-        "properties": {
-          "quote_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quote Id"
-          },
-          "quote_item_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quote Item Id"
-          },
-          "quote_revision": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quote Revision"
-          },
-          "quantity": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,18}|(?=[\\d.]{1,25}0*$)\\d{0,18}\\.\\d{0,6}0*$)"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quantity"
-          },
-          "unit": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "g",
-                  "kg",
-                  "mg",
-                  "l",
-                  "ml",
-                  "pcs"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unit"
-          },
-          "markup_coefficient": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,18}|(?=[\\d.]{1,25}0*$)\\d{0,18}\\.\\d{0,6}0*$)"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Markup Coefficient"
-          },
-          "bonus_coefficient": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,18}|(?=[\\d.]{1,25}0*$)\\d{0,18}\\.\\d{0,6}0*$)"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bonus Coefficient"
-          },
-          "sale_unit_price": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,22}|(?=[\\d.]{1,25}0*$)\\d{0,22}\\.\\d{0,2}0*$)"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sale Unit Price"
-          },
-          "weight": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,16}|(?=[\\d.]{1,25}0*$)\\d{0,16}\\.\\d{0,8}0*$)"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Weight"
-          },
-          "mass": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,16}|(?=[\\d.]{1,25}0*$)\\d{0,16}\\.\\d{0,8}0*$)"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mass"
-          },
-          "volume": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,16}|(?=[\\d.]{1,25}0*$)\\d{0,16}\\.\\d{0,8}0*$)"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Volume"
-          },
-          "variables": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object",
-            "title": "Variables"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "Selection"
       },
       "SellerInput": {
         "properties": {
@@ -25001,6 +25164,18 @@
               }
             ],
             "title": "Reason"
+          },
+          "import_candidate": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Import Candidate"
           }
         },
         "type": "object",
@@ -25162,6 +25337,28 @@
               }
             ],
             "title": "Last Check"
+          },
+          "stock_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Mode"
+          },
+          "stock_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Enabled"
           }
         },
         "type": "object",
@@ -26323,6 +26520,258 @@
           "company_name"
         ],
         "title": "WizardInput"
+      },
+      "app__commerce__schemas__Selection": {
+        "properties": {
+          "quote_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Id"
+          },
+          "quote_item_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Item Id"
+          },
+          "quote_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Revision"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,18}|(?=[\\d.]{1,25}0*$)\\d{0,18}\\.\\d{0,6}0*$)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "g",
+                  "kg",
+                  "mg",
+                  "l",
+                  "ml",
+                  "pcs"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "markup_coefficient": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,18}|(?=[\\d.]{1,25}0*$)\\d{0,18}\\.\\d{0,6}0*$)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Markup Coefficient"
+          },
+          "bonus_coefficient": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,18}|(?=[\\d.]{1,25}0*$)\\d{0,18}\\.\\d{0,6}0*$)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bonus Coefficient"
+          },
+          "sale_unit_price": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,22}|(?=[\\d.]{1,25}0*$)\\d{0,22}\\.\\d{0,2}0*$)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sale Unit Price"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,16}|(?=[\\d.]{1,25}0*$)\\d{0,16}\\.\\d{0,8}0*$)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight"
+          },
+          "mass": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,16}|(?=[\\d.]{1,25}0*$)\\d{0,16}\\.\\d{0,8}0*$)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mass"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,16}|(?=[\\d.]{1,25}0*$)\\d{0,16}\\.\\d{0,8}0*$)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          },
+          "variables": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Variables"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Selection"
+      },
+      "app__crm__stock_import__Selection": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "catalog",
+              "review"
+            ],
+            "title": "Mode"
+          },
+          "q": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Q",
+            "default": ""
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 30,
+            "title": "Source",
+            "default": ""
+          },
+          "brand": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Brand",
+            "default": ""
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of"
+          },
+          "selection": {
+            "type": "string",
+            "enum": [
+              "selected",
+              "all"
+            ],
+            "title": "Selection"
+          },
+          "ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 73,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?$"
+            },
+            "type": "array",
+            "maxItems": 20000,
+            "title": "Ids"
+          },
+          "excluded_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 73,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?$"
+            },
+            "type": "array",
+            "maxItems": 20000,
+            "title": "Excluded Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode",
+          "as_of",
+          "selection"
+        ],
+        "title": "Selection"
       }
     }
   }

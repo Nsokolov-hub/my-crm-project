@@ -2,8 +2,17 @@
 
 from fastapi import APIRouter
 
-from . import activities, catalogue, counterparties, manufacturers, quotes, requests, stock_catalog
+from . import (
+    activities,
+    catalogue,
+    counterparties,
+    manufacturers,
+    quotes,
+    requests,
+    stock_catalog,
+    stock_import,
+)
 
 router = APIRouter()
-for domain in (catalogue, manufacturers, counterparties, activities, requests, quotes, stock_catalog):
+for domain in (catalogue, manufacturers, counterparties, activities, requests, quotes, stock_catalog, stock_import):
     router.include_router(domain.router)

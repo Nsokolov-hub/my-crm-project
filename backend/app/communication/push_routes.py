@@ -54,6 +54,13 @@ class PushInput(Input):
 class PushStatus(BaseModel):
     active: bool
     public_key: str | None
+    subscription_fingerprint: str | None = None
+
+
+def status_of(public_key: str | None, row: PushSubscription | None) -> PushStatus:
+    # A browser can replace its endpoint or encryption keys without changing the existing device cookie.
+    fingerprint = sha256(f'{row.endpoint}\n{row.p256dh}\n{row.auth}'.encode()).hexdigest() if row else None
+    return PushStatus(active=row is not None, public_key=public_key, subscription_fingerprint=fingerprint)
 
 
 @router.get('/subscription', response_model=PushStatus)
@@ -61,13 +68,13 @@ def push_status(request: Request, user: Actor, db: DB) -> PushStatus:
     credentials = vapid_credentials()
     public_key = credentials[1] if credentials else None
     device_id = request.cookies.get(DEVICE_COOKIE)
-    active = bool(public_key and device_id and len(device_id) == 36 and db.scalar(
-        select(PushSubscription.id).where(
+    row = None
+    if public_key and device_id and len(device_id) == 36:
+        row = db.scalar(select(PushSubscription).where(
             PushSubscription.id == device_id, PushSubscription.user_id == user.id,
             PushSubscription.vapid_key == public_key,
-        )
-    ))
-    return PushStatus(active=active, public_key=public_key)
+        ))
+    return status_of(public_key, row)
 
 
 @router.put('/subscription', response_model=PushStatus)
@@ -102,7 +109,7 @@ def save_subscription(body: PushInput, request: Request, response: Response, use
     db.flush()
     response.set_cookie(DEVICE_COOKIE, row.id, httponly=True, secure=settings.environment == 'production',
                         samesite='strict', max_age=365 * 24 * 3600, path='/')
-    return PushStatus(active=True, public_key=public_key)
+    return status_of(public_key, row)
 
 
 @router.delete('/subscription', status_code=204)

@@ -1,12 +1,15 @@
-import { Download, ExternalLink, PackageCheck, RefreshCw, Search } from 'lucide-react';
-import { useState } from 'react';
+import { CircleHelp, Download, ExternalLink, RefreshCw, Search } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../app/Auth';
-import { Badge, Button, DataTable, Empty, ErrorBox, Loading, PageHeading } from '../components/ui';
-import { download } from '../lib/api';
+import { Badge, Button, DataTable, Empty, ErrorBox, Loading, Modal } from '../components/ui';
+import { api, download } from '../lib/api';
 import { date } from '../lib/format';
 import { useApi, useDebounced } from '../lib/hooks';
-import type { Entity } from '../lib/types';
+import { queryClient } from '../lib/queryClient';
+import { createRequestKey } from '../lib/requestKey';
+import type { Column, Entity } from '../lib/types';
+import { useMobileViewport } from '../lib/useMobileViewport';
 import '../styles/stock-catalog.scss';
 
 type Offer = {
@@ -41,8 +44,11 @@ type Source = {
   name: string;
   status: string;
   reason: string;
+  stock_mode?: 'active' | 'review_only' | 'catalog_only' | 'paused' | 'disabled';
+  stock_enabled?: boolean;
   last_check?: {
     checked_at?: string | null;
+    stock_data_as_of?: string | null;
     running?: boolean;
     started_at?: string;
     pending_pages?: number;
@@ -83,8 +89,41 @@ type StockPage = {
   sources: Source[];
   can_review: boolean;
 };
+type StockMode = 'catalog' | 'review';
+type Selection = { all: boolean; ids: Set<string> };
+type ImportScope = {
+  mode: StockMode;
+  q: string;
+  source: string;
+  brand: string;
+  as_of: string;
+  selection: 'selected' | 'all';
+  ids: string[];
+  excluded_ids: string[];
+};
+type ImportResult = {
+  selected: number;
+  eligible: number;
+  skipped: number;
+  created: number;
+  existing: number;
+  queued: number;
+  issues: { id: string; article?: string; reason: string }[];
+  preview_token?: string;
+  batch_id?: string;
+};
+type ImportDialog = {
+  scope: ImportScope;
+  key: string;
+  preview?: ImportResult;
+  result?: ImportResult;
+  error?: unknown;
+};
+
+const EMPTY_SELECTION: Selection = { all: false, ids: new Set<string>() };
 
 const SOURCE_STATUS: Record<string, string> = {
+  active: 'Подключён',
   supported: 'Подключён',
   enabled: 'Подключён',
   configured: 'Настроен',
@@ -92,6 +131,9 @@ const SOURCE_STATUS: Record<string, string> = {
   refused: 'Доступ ограничен',
   unsupported: 'Не подключён',
   review_only: 'Проверка менеджером',
+  catalog_only: 'Только ассортимент',
+  paused: 'Приостановлен',
+  disabled: 'Отключён',
   temporarily_unavailable: 'Временно недоступен',
 };
 
@@ -126,41 +168,45 @@ function SourceCheck({ source }: { source: Source }) {
   const check = source.last_check;
   const refresh = check?.refresh;
   const reason = sourceReason(source.reason);
+  const active = source.stock_enabled !== false;
   return (
     <li>
       <strong>{source.name}</strong>
-      <span>{SOURCE_STATUS[source.status] || 'Статус уточняется'}</span>
+      <span>{SOURCE_STATUS[source.stock_mode || source.status] || 'Статус уточняется'}</span>
       {reason && <span>{reason}</span>}
-      {check?.refused && (
+      {active && check?.refused && (
         <span className="stock-source-warning">
           Доступ ограничен: {sourceReason(check.refused)}
         </span>
       )}
-      {check?.incomplete && (
+      {active && check?.incomplete && (
         <span className="stock-source-warning">
           Проверка не завершена: {sourceReason(check.incomplete)}
         </span>
       )}
-      {Boolean(check?.errors) && (
+      {active && Boolean(check?.errors) && (
         <span className="stock-source-warning">Ошибок: {check!.errors}</span>
       )}
-      {check?.error && <span className="stock-source-warning">{sourceReason(check.error)}</span>}
-      {check?.running && (
+      {active && check?.error && (
+        <span className="stock-source-warning">{sourceReason(check.error)}</span>
+      )}
+      {active && check?.running && (
         <span>Идёт обход источников. В очереди страниц: {check.pending_pages ?? 0}</span>
       )}
-      {check?.complete === false &&
+      {active &&
+        check?.complete === false &&
         !check.running &&
         !check.refused &&
         !check.incomplete &&
         !check.errors && <span className="stock-source-warning">Проверка не завершена</span>}
-      {check?.complete === true && <span>Проверка завершена</span>}
-      {check?.offers !== undefined && (
+      {active && check?.complete === true && <span>Проверка завершена</span>}
+      {active && check?.offers !== undefined && (
         <span>
           Предложений: {check.offers}
           {check.matched !== undefined ? `. Сопоставлено: ${check.matched}` : ''}
         </span>
       )}
-      {check?.stored_offers !== undefined && (
+      {active && check?.stored_offers !== undefined && (
         <span>
           Сохранено предложений: {check.stored_offers}
           {check.fresh_offers !== undefined ? `. Свежих: ${check.fresh_offers}` : ''}
@@ -170,7 +216,10 @@ function SourceCheck({ source }: { source: Source }) {
           {check.pending_review !== undefined ? `. На проверке: ${check.pending_review}` : ''}
         </span>
       )}
-      {refresh && (
+      {check?.stock_data_as_of && (
+        <span>Дата данных поставщика: {date(check.stock_data_as_of, true)}</span>
+      )}
+      {active && refresh && (
         <>
           <span>
             Перепроверка известного наличия — каждые {refresh.interval_hours ?? 2} ч. Подтверждение
@@ -207,10 +256,10 @@ function SourceCheck({ source }: { source: Source }) {
         </>
       )}
       <small>
-        {check?.running && check.started_at
+        {active && check?.running && check.started_at
           ? `Текущий обход начат: ${date(check.started_at, true)}`
           : check?.checked_at
-            ? `Последняя проверка: ${date(check.checked_at, true)}`
+            ? `${active ? 'Последняя проверка' : 'Предыдущая проверка'}: ${date(check.checked_at, true)}`
             : 'Проверка ещё не выполнялась'}
       </small>
     </li>
@@ -230,10 +279,8 @@ function safeUrl(value?: string | null) {
 function Evidence({ row, asOf }: { row: StockRow; asOf: string }) {
   const [openedAt] = useState(() => Date.now());
   return (
-    <details className="stock-evidence">
-      <summary>
-        {row.offers.length ? `Источников: ${row.offers.length}` : 'Данные каталога'}
-      </summary>
+    <section className="stock-evidence" aria-label="Подтверждение наличия">
+      <h3>{row.offers.length ? `Источников: ${row.offers.length}` : 'Данные каталога'}</h3>
       {row.offers.length === 0 ? (
         <p className="muted">Наличие указано в каталоге. Количество уточните перед заказом.</p>
       ) : (
@@ -267,7 +314,102 @@ function Evidence({ row, asOf }: { row: StockRow; asOf: string }) {
           );
         })
       )}
-    </details>
+    </section>
+  );
+}
+
+function StockDetails({ row, asOf, internal }: { row: StockRow; asOf: string; internal: boolean }) {
+  const product = safeUrl(row.product_url);
+  return (
+    <div className="stock-dialog-content">
+      <dl className="stock-detail-grid">
+        <div>
+          <dt>Артикул</dt>
+          <dd>{row.article || '—'}</dd>
+        </div>
+        <div>
+          <dt>Производитель</dt>
+          <dd>{row.manufacturer || '—'}</dd>
+        </div>
+        <div>
+          <dt>CAS</dt>
+          <dd>{row.cas || '—'}</dd>
+        </div>
+        <div>
+          <dt>Чистота</dt>
+          <dd>{row.purity || '—'}</dd>
+        </div>
+        <div>
+          <dt>Фасовка</dt>
+          <dd>{row.packaging || '—'}</dd>
+        </div>
+        <div>
+          <dt>Обновлено</dt>
+          <dd>{date(row.checked_at, true)}</dd>
+        </div>
+      </dl>
+      {product && (
+        <a className="stock-external" href={product} target="_blank" rel="noopener noreferrer">
+          Карточка на сайте <ExternalLink size={14} />
+        </a>
+      )}
+      {internal && <Evidence row={row} asOf={asOf} />}
+    </div>
+  );
+}
+
+function ReviewHelp() {
+  return (
+    <div className="stock-dialog-content stock-review-note">
+      <p>
+        Проверьте производителя, артикул, CAS и фасовку. Карточку можно сверить или изменить через{' '}
+        <Link to="/catalog">Номенклатуру</Link>.
+      </p>
+      <p>
+        Строки «Химические решения (ЦСДБ)» и другие позиции без подтверждённых производителя и
+        артикула требуют ручной проверки. Создание карточки само не свяжет предложение и не
+        подтвердит наличие.
+      </p>
+    </div>
+  );
+}
+
+function ImportStatus({ batch }: { batch: string }) {
+  const { data, error, loading, refresh } = useApi<{
+    pending: number;
+    published: number;
+    failed: number;
+  }>(`/stock-catalog/import/${encodeURIComponent(batch)}`);
+
+  useEffect(() => {
+    if (!data?.pending || error) return;
+    const timer = window.setInterval(refresh, 3500);
+    return () => window.clearInterval(timer);
+  }, [data?.pending, error, refresh]);
+
+  if (error) return <ErrorBox error={error} retry={refresh} />;
+  if (loading)
+    return (
+      <p className="muted" role="status">
+        Проверяем отправку на сайт…
+      </p>
+    );
+  if (!data) return null;
+  return (
+    <dl className="stock-detail-grid stock-batch-status" aria-live="polite">
+      <div>
+        <dt>В очереди</dt>
+        <dd>{data.pending}</dd>
+      </div>
+      <div>
+        <dt>Опубликовано на сайте</dt>
+        <dd>{data.published}</dd>
+      </div>
+      <div className={data.failed > 0 ? 'stock-source-warning' : undefined}>
+        <dt>Ошибок отправки</dt>
+        <dd>{data.failed}</dd>
+      </div>
+    </dl>
   );
 }
 
@@ -276,14 +418,22 @@ export function StockCatalog() {
   const allowed = auth.can('catalog.read');
   const internal = auth.can('clients.read');
   const exportAllowed = auth.can('exports.download');
-  const [mode, setMode] = useState<'catalog' | 'review'>('catalog');
+  const importAllowed = internal && auth.can('catalog.write');
+  const mobile = useMobileViewport();
+  const [mode, setMode] = useState<StockMode>('catalog');
   const [q, setQ] = useState('');
   const [brand, setBrand] = useState('');
   const [source, setSource] = useState('');
-  const [cursors, setCursors] = useState<string[]>([]);
+  const [page, setPage] = useState({ size: 8, cursors: [] as string[] });
   const [asOf, setAsOf] = useState<string>();
   const [exporting, setExporting] = useState<'client' | 'internal'>();
   const [exportError, setExportError] = useState<unknown>();
+  const [selection, setSelection] = useState(EMPTY_SELECTION);
+  const [importDialog, setImportDialog] = useState<ImportDialog>();
+  const [importBusy, setImportBusy] = useState(false);
+  const importLock = useRef(false);
+  const [dialog, setDialog] = useState<'sources' | 'guide' | { row: StockRow; asOf: string }>();
+  const results = useRef<HTMLDivElement>(null);
   const debounced = useDebounced(q);
   const debouncedBrand = useDebounced(brand);
   const filtersPending = q !== debounced || brand !== debouncedBrand;
@@ -293,16 +443,64 @@ export function StockCatalog() {
     q: debounced,
     brand: debouncedBrand,
     source: internal ? source : '',
-    limit: '50',
+    limit: String(mobile ? 12 : page.size),
   });
-  if (cursors.length) params.set('cursor', cursors[cursors.length - 1]);
+  const cursor = page.cursors.at(-1);
+  if (cursor) params.set('cursor', cursor);
   if (asOf) params.set('as_of', asOf);
   const list = useApi<StockPage>(allowed ? `/stock-catalog?${params}` : null);
+  const canImport = importAllowed && Boolean(list.data?.can_review);
+  const dataReady = !filtersPending && !list.loading && !list.error && Boolean(list.data);
+  const actionable = dataReady && Boolean(list.data?.items.length);
+  const hasSelection = selection.all || selection.ids.size > 0;
+
+  useEffect(() => {
+    const area = results.current;
+    if (!area || mobile || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (window.innerHeight < 540) return;
+      const styles = getComputedStyle(area);
+      const row = Number.parseFloat(styles.getPropertyValue('--stock-row-height')) || 36;
+      const header = Number.parseFloat(styles.getPropertyValue('--stock-header-height')) || 33;
+      const size = Math.max(
+        1,
+        Math.min(50, Math.floor((entry.contentRect.height - header - 2) / row)),
+      );
+      setPage((current) => (current.size === size ? current : { size, cursors: [] }));
+    });
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [allowed, mobile]);
 
   function firstPage() {
-    setCursors([]);
+    setPage((current) => (current.cursors.length ? { ...current, cursors: [] } : current));
     setAsOf(undefined);
+    setSelection(EMPTY_SELECTION);
     setExportError(undefined);
+  }
+
+  function refresh() {
+    firstPage();
+    if (!cursor && !asOf) list.refresh();
+  }
+
+  function pinSnapshot() {
+    if (asOf || !list.data) return;
+    const pinned = new URLSearchParams(params);
+    pinned.set('as_of', list.data.as_of);
+    // Keep the focused row mounted as its query switches to the same fixed snapshot.
+    queryClient.setQueryData(['api', `/stock-catalog?${pinned}`], list.data);
+    setAsOf(list.data.as_of);
+  }
+
+  function toggleRow(id: string) {
+    pinSnapshot();
+    setSelection((selected) => {
+      const ids = new Set(selected.ids);
+      if (ids.has(id)) ids.delete(id);
+      else ids.add(id);
+      return { ...selected, ids };
+    });
   }
 
   async function exportFile(audience: 'client' | 'internal') {
@@ -328,6 +526,57 @@ export function StockCatalog() {
     }
   }
 
+  async function requestImport(current: ImportDialog, confirmed: boolean) {
+    if (importLock.current) return;
+    importLock.current = true;
+    setImportBusy(true);
+    setImportDialog({ ...current, error: undefined });
+    try {
+      const report = await api<ImportResult>(
+        confirmed ? '/stock-catalog/import' : '/stock-catalog/import/preview',
+        {
+          method: 'POST',
+          ...(confirmed ? { key: current.key } : {}),
+          body: confirmed
+            ? { ...current.scope, preview_token: current.preview?.preview_token }
+            : current.scope,
+        },
+      );
+      if (confirmed) {
+        setImportDialog({ ...current, result: report });
+        setSelection(EMPTY_SELECTION);
+        list.refresh();
+      } else setImportDialog({ ...current, preview: report });
+    } catch (error) {
+      setImportDialog({ ...current, error });
+    } finally {
+      importLock.current = false;
+      setImportBusy(false);
+    }
+  }
+
+  function previewImport() {
+    const snapshot = list.data?.as_of;
+    if (!canImport || !dataReady || !snapshot || !hasSelection) return;
+    const ids = [...selection.ids].sort();
+    void requestImport(
+      {
+        scope: {
+          mode,
+          q: debounced,
+          source,
+          brand: debouncedBrand,
+          as_of: snapshot,
+          selection: selection.all ? 'all' : 'selected',
+          ids: selection.all ? [] : ids,
+          excluded_ids: selection.all ? ids : [],
+        },
+        key: createRequestKey(),
+      },
+      false,
+    );
+  }
+
   if (!allowed)
     return (
       <Empty
@@ -336,64 +585,74 @@ export function StockCatalog() {
       />
     );
 
+  const columns: Column<StockRow>[] = [
+    ...(canImport
+      ? [
+          {
+            key: '__selection',
+            label: <span className="stock-sr-only">Выбор позиции</span>,
+            render: (row: StockRow) => (
+              <input
+                type="checkbox"
+                aria-label={`Выбрать: ${row.name}, ${row.packaging}`}
+                checked={selection.all ? !selection.ids.has(row.id) : selection.ids.has(row.id)}
+                disabled={!dataReady}
+                onChange={() => toggleRow(row.id)}
+              />
+            ),
+          },
+        ]
+      : []),
+    {
+      key: 'name',
+      label: 'Наименование',
+      render: (row) => <span title={row.name}>{row.name}</span>,
+    },
+    {
+      key: 'article',
+      label: 'Артикул',
+      render: (row) => <span title={row.article || undefined}>{row.article || '—'}</span>,
+    },
+    { key: 'cas', label: 'CAS' },
+    {
+      key: 'manufacturer',
+      label: 'Производитель',
+      render: (row) => <span title={row.manufacturer || undefined}>{row.manufacturer || '—'}</span>,
+    },
+    { key: 'packaging', label: 'Фасовка' },
+    {
+      key: 'availability',
+      label: 'Наличие',
+      render: (row) => (
+        <Badge
+          value={row.availability === 'in_stock' ? 'В наличии' : 'Требует проверки'}
+          tone={row.availability === 'in_stock' ? 'green' : 'amber'}
+        />
+      ),
+    },
+  ];
+  const review = importDialog?.result || importDialog?.preview;
+  const staleImport =
+    importDialog?.error instanceof Error &&
+    'status' in importDialog.error &&
+    importDialog.error.status === 409;
+
   return (
-    <>
-      <PageHeading
-        title="Каталог наличия"
-        description="Товары в наличии с точной фасовкой. Количество и срок подтвердите перед заказом."
-        actions={
-          <Button
-            variant="secondary"
-            onClick={() => {
-              firstPage();
-              if (!cursors.length && !asOf) list.refresh();
-            }}
-          >
-            <RefreshCw size={16} /> Обновить список
+    <section className="stock-page" aria-labelledby="stock-page-title">
+      <header className="stock-heading">
+        <h1 id="stock-page-title">Каталог наличия</h1>
+        <div className="stock-heading-actions">
+          {internal && !list.error && !list.loading && Boolean(list.data?.sources.length) && (
+            <Button variant="ghost" onClick={() => setDialog('sources')}>
+              Состояние источников
+            </Button>
+          )}
+          <Button variant="secondary" onClick={refresh}>
+            <RefreshCw size={15} /> Обновить список
           </Button>
-        }
-      />
+        </div>
+      </header>
       <div className="panel stock-catalog">
-        {internal && (
-          <div className="tabs">
-            {(
-              [
-                ['catalog', 'В наличии'],
-                ['review', 'На проверке менеджера'],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                className={mode === key ? 'active' : ''}
-                onClick={() => {
-                  setMode(key);
-                  firstPage();
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-        {mode === 'review' && (
-          <div className="stock-review-note">
-            <PackageCheck size={21} />
-            <div>
-              <strong>Сначала проверьте товар и фасовку</strong>
-              <p>
-                Здесь предложения без точного соответствия карточке. Если производитель и артикул
-                известны, проверьте CAS и фасовку, затем создайте или исправьте карточку через{' '}
-                <Link to="/catalog">Номенклатуру</Link>. Повторная проверка источника сопоставит
-                позиции с подтверждёнными идентификаторами.
-              </p>
-              <p>
-                В предложениях «Химические решения (ЦСДБ)» и других строках без производителя или
-                артикула создание карточки само не свяжет предложение и не подтвердит наличие. Они
-                остаются в очереди ручной проверки. Автоматическая публикация отключена.
-              </p>
-            </div>
-          </div>
-        )}
         <div className="stock-filters">
           <label className="search-input">
             <Search size={17} />
@@ -436,7 +695,135 @@ export function StockCatalog() {
             </select>
           )}
         </div>
-        <div className="stock-export-bar">
+        <div className="stock-toolbar">
+          {internal && (
+            <div className="stock-views" role="group" aria-label="Раздел каталога">
+              {(
+                [
+                  ['catalog', 'В наличии'],
+                  ['review', 'На проверке менеджера'],
+                ] as const
+              ).map(([key, label]) => (
+                <Button
+                  key={key}
+                  variant={mode === key ? 'secondary' : 'ghost'}
+                  aria-pressed={mode === key}
+                  onClick={() => {
+                    if (mode !== key) {
+                      setMode(key);
+                      firstPage();
+                    }
+                  }}
+                >
+                  {label}
+                </Button>
+              ))}
+              {mode === 'review' && (
+                <Button
+                  variant="ghost"
+                  aria-label="Как проверить"
+                  title="Как проверить"
+                  onClick={() => setDialog('guide')}
+                >
+                  <CircleHelp size={17} />
+                </Button>
+              )}
+            </div>
+          )}
+          {exportAllowed && (
+            <div className="stock-exports">
+              {mode === 'catalog' && (
+                <Button
+                  variant="secondary"
+                  disabled={Boolean(exporting) || !dataReady}
+                  busy={exporting === 'client'}
+                  title="Весь список по фильтрам без поставщиков и закупочных данных"
+                  onClick={() => void exportFile('client')}
+                >
+                  <Download size={15} /> Excel для клиента
+                </Button>
+              )}
+              {internal && (
+                <Button
+                  variant="secondary"
+                  disabled={Boolean(exporting) || !dataReady}
+                  busy={exporting === 'internal'}
+                  title="Весь список по текущим фильтрам"
+                  onClick={() => void exportFile('internal')}
+                >
+                  <Download size={15} /> Внутренний Excel
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+        {importAllowed && (
+          <div className="stock-selection">
+            {canImport && (
+              <>
+                <div className="stock-selection-options">
+                  <Button
+                    variant="ghost"
+                    disabled={!actionable || (selection.all && !selection.ids.size)}
+                    onClick={() => {
+                      pinSnapshot();
+                      setSelection({ all: true, ids: new Set<string>() });
+                    }}
+                  >
+                    Выбрать все
+                  </Button>
+                  <span className="muted" aria-live="polite">
+                    {selection.all
+                      ? `Все по фильтрам${selection.ids.size ? ` · исключено ${selection.ids.size}` : ''}`
+                      : `Выбрано: ${selection.ids.size}`}
+                  </span>
+                  {hasSelection && (
+                    <Button variant="ghost" onClick={() => setSelection(EMPTY_SELECTION)}>
+                      Снять выделение
+                    </Button>
+                  )}
+                </div>
+                <Button
+                  variant="primary"
+                  disabled={!dataReady || !hasSelection}
+                  onClick={previewImport}
+                >
+                  Добавить в каталог сайта
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+        <div className="stock-results" ref={results}>
+          <ErrorBox
+            error={list.error || exportError}
+            retry={list.error ? list.refresh : undefined}
+          />
+          {!list.error &&
+            (list.loading ? (
+              <Loading />
+            ) : (
+              list.data && (
+                <DataTable
+                  rows={list.data.items}
+                  className="stock-table"
+                  cardsOnMobile
+                  columns={columns}
+                  onRow={(row) => setDialog({ row, asOf: list.data?.as_of || '' })}
+                  empty={
+                    <Empty
+                      compact
+                      title={
+                        mode === 'catalog' ? 'Позиций в наличии нет' : 'Предложений на проверке нет'
+                      }
+                      description="Уточните фильтры или обновите список после проверки источников."
+                    />
+                  }
+                />
+              )
+            ))}
+        </div>
+        <footer className="stock-pagination">
           <span className="muted">
             {list.error
               ? 'Не удалось загрузить наличие'
@@ -446,140 +833,152 @@ export function StockCatalog() {
                   ? `Срез: ${date(list.data.as_of, true)} · Москва`
                   : 'Наличие не загружено'}
           </span>
-          <div className="inline-actions">
-            {exportAllowed && mode === 'catalog' && (
+          {!list.error && !list.loading && list.data && (
+            <nav className="stock-page-controls" aria-label="Страницы каталога">
               <Button
-                variant="secondary"
-                disabled={
-                  Boolean(exporting) ||
-                  list.loading ||
-                  filtersPending ||
-                  !list.data ||
-                  Boolean(list.error)
+                variant="ghost"
+                disabled={!cursor || filtersPending}
+                onClick={() =>
+                  setPage((current) => ({ ...current, cursors: current.cursors.slice(0, -1) }))
                 }
-                busy={exporting === 'client'}
-                onClick={() => void exportFile('client')}
               >
-                <Download size={15} /> Excel для клиента
+                Назад
               </Button>
-            )}
-            {exportAllowed && internal && (
+              <span className="muted">Страница {page.cursors.length + 1}</span>
               <Button
-                variant="secondary"
-                disabled={
-                  Boolean(exporting) ||
-                  list.loading ||
-                  filtersPending ||
-                  !list.data ||
-                  Boolean(list.error)
-                }
-                busy={exporting === 'internal'}
-                onClick={() => void exportFile('internal')}
+                variant="ghost"
+                disabled={filtersPending || !list.data.has_more || !list.data.next_cursor}
+                onClick={() => {
+                  const next = list.data?.next_cursor;
+                  if (!next) return;
+                  setAsOf(list.data?.as_of);
+                  setPage((current) => ({ ...current, cursors: [...current.cursors, next] }));
+                }}
               >
-                <Download size={15} /> Внутренний Excel
+                Далее
               </Button>
-            )}
-          </div>
-        </div>
-        {exportAllowed && (
-          <p className="stock-export-hint muted">
-            Excel включает все позиции по текущим фильтрам.
-            {mode === 'catalog' && ' В клиентском файле нет поставщиков и закупочных данных.'}
-          </p>
-        )}
-        <ErrorBox error={list.error || exportError} retry={list.refresh} />
-        {list.error ? null : list.loading ? (
-          <Loading />
-        ) : list.data ? (
-          <>
-            <DataTable
-              rows={list.data?.items || []}
-              className="stock-table"
-              empty={
-                <Empty
-                  compact
-                  title={
-                    mode === 'catalog' ? 'Позиций в наличии нет' : 'Предложений на проверке нет'
-                  }
-                  description="Уточните фильтры или обновите список после проверки источников."
-                />
-              }
-              columns={[
-                { key: 'name', label: 'Наименование' },
-                { key: 'article', label: 'Артикул' },
-                { key: 'cas', label: 'CAS' },
-                { key: 'manufacturer', label: 'Производитель' },
-                { key: 'purity', label: 'Чистота' },
-                { key: 'packaging', label: 'Фасовка' },
-                {
-                  key: 'availability',
-                  label: 'Наличие',
-                  render: (row) => (
-                    <Badge
-                      value={row.availability === 'in_stock' ? 'В наличии' : 'Требует проверки'}
-                      tone={row.availability === 'in_stock' ? 'green' : 'amber'}
-                    />
-                  ),
-                },
-                {
-                  key: 'checked_at',
-                  label: 'Обновлено',
-                  render: (row) => date(row.checked_at, true),
-                },
-                ...(internal
-                  ? [
-                      {
-                        key: 'offers',
-                        label: 'Проверка наличия',
-                        render: (row: StockRow) => (
-                          <Evidence row={row} asOf={list.data?.as_of || ''} />
-                        ),
-                      },
-                    ]
-                  : []),
-              ]}
-            />
-            <div className="stock-pagination">
-              <span className="muted">Страница {cursors.length + 1}</span>
-              <div className="inline-actions">
-                <Button
-                  variant="ghost"
-                  disabled={!cursors.length}
-                  onClick={() => setCursors(cursors.slice(0, -1))}
-                >
-                  Назад
-                </Button>
-                <Button
-                  variant="ghost"
-                  disabled={
-                    filtersPending ||
-                    !list.data?.has_more ||
-                    !list.data.next_cursor ||
-                    Boolean(list.error)
-                  }
-                  onClick={() => {
-                    if (!list.data?.next_cursor) return;
-                    setAsOf(list.data.as_of);
-                    setCursors([...cursors, list.data.next_cursor]);
-                  }}
-                >
-                  Далее
-                </Button>
-              </div>
-            </div>
-          </>
-        ) : null}
-        {!list.error && !list.loading && internal && Boolean(list.data?.sources.length) && (
-          <details className="stock-source-status">
-            <summary>Состояние источников</summary>
+            </nav>
+          )}
+        </footer>
+      </div>
+      {dialog === 'sources' && internal && (
+        <Modal title="Состояние источников" wide onClose={() => setDialog(undefined)}>
+          <div className="stock-dialog-content stock-source-status">
             <ul>
-              {list.data!.sources.map((item) => (
+              {list.data?.sources.map((item) => (
                 <SourceCheck key={item.id} source={item} />
               ))}
             </ul>
-          </details>
-        )}
-      </div>
-    </>
+          </div>
+        </Modal>
+      )}
+      {dialog === 'guide' && (
+        <Modal title="Сначала проверьте товар и фасовку" onClose={() => setDialog(undefined)}>
+          <ReviewHelp />
+        </Modal>
+      )}
+      {typeof dialog === 'object' && (
+        <Modal title={dialog.row.name} onClose={() => setDialog(undefined)}>
+          <StockDetails row={dialog.row} asOf={dialog.asOf} internal={internal} />
+        </Modal>
+      )}
+      {importDialog && (
+        <Modal
+          title={importDialog.result ? 'Результат добавления' : 'Добавить в каталог сайта'}
+          onClose={() => {
+            if (!importBusy) setImportDialog(undefined);
+          }}
+        >
+          <div className="stock-dialog-content stock-import-report">
+            {importBusy && !review && <Loading />}
+            {review && (
+              <>
+                <dl className="stock-detail-grid">
+                  <div>
+                    <dt>Выбрано</dt>
+                    <dd>{review.selected}</dd>
+                  </div>
+                  <div>
+                    <dt>Подходят для добавления</dt>
+                    <dd>{review.eligible}</dd>
+                  </div>
+                  <div>
+                    <dt>Пропущено</dt>
+                    <dd>{review.skipped}</dd>
+                  </div>
+                  <div>
+                    <dt>{importDialog.result ? 'Создано' : 'Будет создано'}</dt>
+                    <dd>{review.created}</dd>
+                  </div>
+                  <div>
+                    <dt>Уже в каталоге</dt>
+                    <dd>{review.existing}</dd>
+                  </div>
+                  {importDialog.result && !importDialog.result.batch_id && (
+                    <div>
+                      <dt>В очереди отправки на сайт</dt>
+                      <dd>{review.queued}</dd>
+                    </div>
+                  )}
+                </dl>
+                {importDialog.result?.batch_id && (
+                  <ImportStatus batch={importDialog.result.batch_id} />
+                )}
+                {review.issues.length > 0 && (
+                  <ul className="stock-import-issues">
+                    {review.issues.map((issue) => (
+                      <li key={issue.id}>
+                        {issue.article && <strong>{issue.article} · </strong>}
+                        {issue.reason}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+            <ErrorBox error={importDialog.error} />
+          </div>
+          <div className="modal-footer">
+            <Button
+              variant="secondary"
+              disabled={importBusy}
+              onClick={() => setImportDialog(undefined)}
+            >
+              {importDialog.result ? 'Закрыть' : 'Отмена'}
+            </Button>
+            {staleImport ? (
+              <Button
+                onClick={() => {
+                  setImportDialog(undefined);
+                  refresh();
+                }}
+              >
+                Обновить список
+              </Button>
+            ) : !importDialog.result &&
+              importDialog.preview?.eligible &&
+              importDialog.preview.preview_token ? (
+              <Button
+                busy={importBusy}
+                disabled={!canImport}
+                onClick={() => void requestImport(importDialog, true)}
+              >
+                Подтвердить добавление
+              </Button>
+            ) : (
+              !importDialog.preview &&
+              !importBusy && (
+                <Button
+                  disabled={!canImport}
+                  onClick={() => void requestImport(importDialog, false)}
+                >
+                  Повторить проверку
+                </Button>
+              )
+            )}
+          </div>
+        </Modal>
+      )}
+    </section>
   );
 }

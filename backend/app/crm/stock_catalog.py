@@ -1,4 +1,4 @@
-"""Read-only stock catalogue over the site's existing signed CRM channel."""
+"""Stock catalogue over the site's existing signed CRM channel."""
 
 import json
 import time
@@ -55,6 +55,7 @@ class StockItem(BaseModel):
     offers: list[StockOffer] = Field(default_factory=list)
     fresh: bool | None = None
     reason: str | None = None
+    import_candidate: dict[str, Any] | None = None
 
 
 class StockSource(BaseModel):
@@ -63,6 +64,8 @@ class StockSource(BaseModel):
     status: str
     reason: str = ''
     last_check: dict[str, Any] | None = None
+    stock_mode: str | None = None
+    stock_enabled: bool | None = None
 
 
 class SiteStockPage(BaseModel):

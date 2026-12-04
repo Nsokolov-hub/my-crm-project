@@ -159,7 +159,8 @@ def dispatch(db: Session, event: OutboxEvent) -> None:
     payload = event.payload
     if event.kind == 'web.push':
         from app.communication.web_push import deliver_push
-        deliver_push(db, event)
+        result = deliver_push(db, event)
+        logger.info(json.dumps({'event': 'web_push_result', 'eventId': event.id, 'result': result}))
         return
     if event.kind == 'supplier.mail':
         from app.business.worker import send_mail

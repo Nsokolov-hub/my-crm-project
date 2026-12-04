@@ -20,7 +20,7 @@ import hashlib
 import hmac
 import json
 import time
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import uuid4
 
@@ -36,6 +36,7 @@ from app.core.errors import DomainError
 from app.core.models import OutboxEvent
 
 KIND = 'site.event'
+STOCK_PRODUCT_IMPORTED = 'stock.product_imported'
 # Fields of a nomenclature the site's card is made of; the site's own id coming back changes nothing to send.
 PRODUCT_FIELDS = ('name', 'article', 'manufacturer_id', 'manufacturer', 'purity', 'cas', 'active', 'publish_to_site')
 SITE_REQUEST_EVENTS = {'in_work': 'site_request.assigned', 'converted': 'site_request.converted',
@@ -118,6 +119,8 @@ def _collect(session: Session, _context: Any, _instances: Any) -> None:
             elif session.is_modified(row, include_collections=False):
                 emit(session, 'manufacturer.upserted', f'{row.id}:{utcnow().timestamp()}', {'id': row.id})
     for nomenclature_id in touched_nomenclatures:
+        if nomenclature_id in session.info.get('stock_import_products', ()):
+            continue  # The explicitly approved stock event carries exact pack SKUs and source references.
         row = session.get(Nomenclature, nomenclature_id) if nomenclature_id else None
         if row is not None and (row.publish_to_site or (row not in session.new and changed(row, 'publish_to_site'))):
             emit(session, 'product.upserted', f'{row.id}:{utcnow().timestamp()}', product_payload(session, row))
@@ -203,10 +206,39 @@ def http_client() -> httpx.Client:
     return httpx.Client(timeout=15)
 
 
+def stock_target(session: Session, data: dict[str, Any]) -> Any:
+    """Lock the approved CRM identity while the site applies its own source checks."""
+    from app.crm.models import Nomenclature, Packing
+
+    expected, expected_packs = data.get('crm_identity'), data.get('crm_packings')
+    row = session.scalar(select(Nomenclature).where(Nomenclature.id == data.get('crm_product_id')).with_for_update()
+                         .execution_options(populate_existing=True))
+    changed = DomainError('STOCK_IMPORT_CRM_CHANGED', 'Номенклатура или фасовка изменилась после подтверждения', 422)
+    if not row or not row.active or not row.publish_to_site or not isinstance(expected, dict) or any(
+            expected.get(key) != getattr(row, key) for key in ('article', 'cas', 'manufacturer_id', 'site_product_id')):
+        raise changed
+    if not isinstance(expected_packs, list) or not 1 <= len(expected_packs) <= 200:
+        raise changed
+    try:
+        agreed = {pack['id']: (Decimal(pack['value']), pack['unit']) for pack in expected_packs}
+    except (InvalidOperation, KeyError, TypeError, ValueError):
+        raise changed from None
+    if not all(isinstance(key, str) for key in agreed) or len(agreed) != len(expected_packs):
+        raise changed
+    packings = session.scalars(select(Packing).where(Packing.id.in_(agreed), Packing.nomenclature_id == row.id,
+                               Packing.active.is_(True)).order_by(Packing.id).with_for_update()
+                               .execution_options(populate_existing=True))
+    if agreed != {pack.id: (pack.value, pack.unit) for pack in packings}:
+        raise changed
+    return row
+
+
 def deliver(session: Session, outbox: OutboxEvent) -> None:
     """POST the event to the site; 2xx — done; 400/404/410/422 — the event is wrong (no retry); else a retry."""
     if not enabled():
         raise DomainError('SITE_EVENTS_DISABLED', 'Отправка событий на сайт выключена', 503)
+    event_type = outbox.payload.get('type')
+    stock = stock_target(session, outbox.payload['data']) if event_type == STOCK_PRODUCT_IMPORTED else None
     body = json.dumps(outbox.payload, ensure_ascii=False, separators=(',', ':')).encode()
     stamp = str(int(time.time()))
     headers = {'Content-Type': 'application/json', 'X-CRM-Event-Id': str(outbox.payload.get('id')),
@@ -219,7 +251,14 @@ def deliver(session: Session, outbox: OutboxEvent) -> None:
     if response.status_code < 300:
         answer = response.json() if response.content else {}
         site_product_id = answer.get('site_product_id') if isinstance(answer, dict) else None
-        if outbox.payload.get('type') == 'product.upserted' and site_product_id:
+        if event_type == STOCK_PRODUCT_IMPORTED and not site_product_id:
+            raise DomainError('SITE_IMPORT_NOT_CONFIRMED', 'Сайт не подтвердил импорт карточки', 503)
+        if stock is not None:
+            if not isinstance(site_product_id, str) or not 1 <= len(site_product_id) <= 100 or \
+                    stock.site_product_id not in (None, site_product_id):
+                raise DomainError('SITE_IMPORT_LINK_CONFLICT', 'Сайт вернул карточку с другой связью', 422)
+            stock.site_product_id = site_product_id
+        elif event_type == 'product.upserted' and site_product_id:
             remember_site_product(session, str(outbox.payload['data'].get('crm_product_id')), str(site_product_id))
         return
     if response.status_code in (400, 404, 410, 422):

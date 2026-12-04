@@ -1,3 +1,4 @@
+import { createHash, webcrypto } from 'node:crypto';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PushSettings } from '../components/PushSettings';
@@ -25,21 +26,35 @@ it('registers a browser subscription only on click and removes it when disabled'
     toJSON: () => ({ keys: { p256dh: 'public', auth: 'auth' } }),
     unsubscribe: vi.fn().mockResolvedValue(true),
   };
-  const subscribe = vi.fn().mockResolvedValue(browserSubscription);
+  const notifications = { permission: 'default' };
+  const subscribe = vi.fn(async () => {
+    notifications.permission = 'granted';
+    return browserSubscription;
+  });
+  const registration = {
+    active: {},
+    pushManager: { getSubscription: vi.fn().mockResolvedValue(null), subscribe },
+  };
   vi.stubGlobal('isSecureContext', true);
   vi.stubGlobal('PushManager', function PushManager() {});
-  vi.stubGlobal('Notification', { permission: 'default' });
+  vi.stubGlobal('Notification', notifications);
+  vi.stubGlobal('crypto', webcrypto);
   Object.defineProperty(navigator, 'serviceWorker', {
     configurable: true,
     value: {
-      ready: Promise.resolve({
-        pushManager: { getSubscription: vi.fn().mockResolvedValue(null), subscribe },
-      }),
+      ready: Promise.resolve(registration),
+      getRegistration: vi.fn().mockResolvedValue(registration),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
     },
   });
   vi.mocked(api).mockImplementation(async (_path, options) => ({
     active: options?.method === 'PUT',
     public_key: serverKey,
+    subscription_fingerprint:
+      options?.method === 'PUT'
+        ? createHash('sha256').update(`${browserSubscription.endpoint}\npublic\nauth`).digest('hex')
+        : null,
   }));
   render(<PushSettings />);
 
@@ -59,6 +74,50 @@ it('registers a browser subscription only on click and removes it when disabled'
   await waitFor(() => expect(browserSubscription.unsubscribe).toHaveBeenCalledOnce());
   expect(api).toHaveBeenCalledWith('/push/subscription', { method: 'DELETE' });
   expect(await screen.findByRole('button', { name: 'Включить пуши' })).toBeVisible();
+});
+
+it('repairs a renewed local endpoint and reflects permission revoked outside CRM', async () => {
+  const subscription = {
+    endpoint: 'https://fcm.googleapis.com/fcm/send/new',
+    options: { applicationServerKey: new Uint8Array([4, 1]).buffer },
+    toJSON: () => ({ keys: { p256dh: 'public', auth: 'auth' } }),
+  };
+  const subscribe = vi.fn();
+  const registration = {
+    active: {},
+    pushManager: { getSubscription: vi.fn().mockResolvedValue(subscription), subscribe },
+  };
+  const notifications = { permission: 'granted' };
+  vi.stubGlobal('isSecureContext', true);
+  vi.stubGlobal('PushManager', function PushManager() {});
+  vi.stubGlobal('Notification', notifications);
+  vi.stubGlobal('crypto', webcrypto);
+  Object.defineProperty(navigator, 'serviceWorker', {
+    configurable: true,
+    value: {
+      ready: Promise.resolve(registration),
+      getRegistration: vi.fn().mockResolvedValue(registration),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    },
+  });
+  let fingerprint = 'obsolete-device';
+  vi.mocked(api).mockImplementation(async (_path, options) => {
+    if (options?.method === 'PUT') {
+      fingerprint = createHash('sha256')
+        .update(`${subscription.endpoint}\npublic\nauth`)
+        .digest('hex');
+    }
+    return { active: true, public_key: 'BAE', subscription_fingerprint: fingerprint };
+  });
+  render(<PushSettings />);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Восстановить пуши' }));
+  expect(await screen.findByRole('button', { name: 'Выключить пуши' })).toBeVisible();
+  expect(subscribe).not.toHaveBeenCalled();
+  notifications.permission = 'denied';
+  fireEvent.focus(window);
+  expect(await screen.findByText(/Браузер заблокировал уведомления/)).toBeVisible();
 });
 
 it('displays a push, focuses an open chat, and sends invalid paths to the inbox', async () => {
@@ -99,4 +158,10 @@ it('displays a push, focuses an open chat, and sends invalid paths to the inbox'
   });
   await waitUntil.mock.lastCall?.[0];
   expect(openWindow).toHaveBeenCalledWith(origin + '/notifications');
+  handlers.get('notificationclick')?.({
+    notification: { close, data: { path: '/requests/request-id' } },
+    waitUntil,
+  });
+  await waitUntil.mock.lastCall?.[0];
+  expect(openWindow).toHaveBeenCalledWith(origin + '/requests/request-id');
 });
