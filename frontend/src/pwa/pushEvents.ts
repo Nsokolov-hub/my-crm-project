@@ -5,7 +5,10 @@ import { scopedWindows } from './workerLifecycle';
 const inbox = '/notifications';
 
 function notificationPath(value: unknown): string {
-  return typeof value === 'string' && /^\/chats\?chat=[\w-]{1,36}$/.test(value) ? value : inbox;
+  return typeof value === 'string' &&
+    /^\/(?:chats\?chat=|requests\/|site-requests\?id=)[\w-]{1,36}$/.test(value)
+    ? value
+    : inbox;
 }
 
 function pushPayload(data: PushMessageData | null): Record<string, unknown> {

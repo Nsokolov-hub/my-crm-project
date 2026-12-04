@@ -1,14 +1,15 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StockCatalog } from '../pages/StockCatalog';
 import { useAuth } from '../app/Auth';
-import { ApiError, download } from '../lib/api';
+import { ApiError, api, download } from '../lib/api';
 import { useApi } from '../lib/hooks';
 
 vi.mock('../app/Auth', () => ({ useAuth: vi.fn() }));
 vi.mock('../lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/api')>()),
+  api: vi.fn(),
   download: vi.fn(),
 }));
 vi.mock('../lib/hooks', () => ({ useApi: vi.fn(), useDebounced: (value: string) => value }));
@@ -48,6 +49,12 @@ function signIn(permissions: string[]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  HTMLDialogElement.prototype.showModal = function () {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.removeAttribute('open');
+  };
   signIn(['catalog.read', 'clients.read', 'exports.download']);
   vi.mocked(download).mockResolvedValue(undefined);
   vi.mocked(useApi).mockImplementation((path) => {
@@ -59,7 +66,13 @@ beforeEach(() => {
       refresh,
       data: {
         as_of: AT,
-        items: [{ ...publicRow, ...(review ? { availability: 'unknown', fresh: false } : {}) }],
+        items: [
+          {
+            ...publicRow,
+            ...(review ? { availability: 'unknown', fresh: false } : {}),
+            ...(params.has('cursor') ? { id: 'product:other', name: 'Следующая позиция' } : {}),
+          },
+        ],
         next_cursor: params.has('cursor') ? null : 'cursor-next',
         has_more: !params.has('cursor'),
         can_review: true,
@@ -105,15 +118,20 @@ function open() {
   );
 }
 
+function details() {
+  fireEvent.click(screen.getByRole('button', { name: publicRow.name }));
+  return within(screen.getByRole('dialog', { name: publicRow.name }));
+}
+
 describe('stock catalogue', () => {
   it('shows exact packaging and internal source evidence without prices', () => {
     open();
     expect(screen.getByRole('heading', { name: 'Каталог наличия' })).toBeInTheDocument();
     expect(screen.getByText('000123')).toBeInTheDocument();
     expect(screen.getAllByText('5 g')).toHaveLength(1);
-    fireEvent.click(screen.getByText('Источников: 1'));
-    expect(screen.getByText('Остаток источника: 3')).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Открыть источник' })).toHaveAttribute(
+    const row = details();
+    expect(row.getByText('Остаток источника: 3')).toBeVisible();
+    expect(row.getByRole('link', { name: 'Открыть источник' })).toHaveAttribute(
       'href',
       'https://supplier.test/stock',
     );
@@ -152,10 +170,10 @@ describe('stock catalogue', () => {
   it('keeps review a manager workflow and offers only the internal file', () => {
     open();
     fireEvent.click(screen.getByRole('button', { name: 'На проверке менеджера' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Как проверить' }));
     expect(screen.getByText('Сначала проверьте товар и фасовку')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Номенклатуру' })).toHaveAttribute('href', '/catalog');
-    expect(screen.getByText(/Автоматическая публикация отключена/)).toBeInTheDocument();
-    expect(screen.getByText(/создание карточки само не свяжет предложение/)).toBeInTheDocument();
+    expect(screen.getByText(/Создание карточки само не свяжет предложение/)).toBeInTheDocument();
     expect(screen.getByText(/Химические решения \(ЦСДБ\)/)).toBeInTheDocument();
     expect(screen.getByText('Требует проверки')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Excel для клиента' })).not.toBeInTheDocument();
@@ -270,12 +288,39 @@ describe('stock catalogue', () => {
     expect(screen.queryByText('Проверка завершена')).not.toBeInTheDocument();
   });
 
+  it('distinguishes paused stock checks from historical source observations', () => {
+    const sample = vi.mocked(useApi).getMockImplementation()!('/stock-catalog');
+    vi.mocked(useApi).mockReturnValue({
+      ...sample,
+      data: {
+        ...(sample.data as Record<string, unknown>),
+        sources: [
+          {
+            id: 'paused',
+            name: 'Поставщик',
+            status: 'supported',
+            reason: '',
+            stock_enabled: false,
+            stock_mode: 'paused',
+            last_check: { checked_at: AT, running: true, refused: 'captcha' },
+          },
+        ],
+      },
+    });
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Состояние источников' }));
+    expect(screen.getByText('Приостановлен')).toBeVisible();
+    expect(screen.getByText(/^Предыдущая проверка:/)).toBeVisible();
+    expect(screen.queryByText(/^Идёт обход источников/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/CAPTCHA/)).not.toBeInTheDocument();
+  });
+
   it('hides source data, review and internal download without counterparty rights', () => {
     signIn(['catalog.read', 'exports.download']);
     open();
     expect(screen.queryByRole('button', { name: 'На проверке менеджера' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Внутренний Excel' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Источников: 1')).not.toBeInTheDocument();
+    expect(details().queryByText('Источников: 1')).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Источник наличия' })).not.toBeInTheDocument();
     expect(vi.mocked(useApi).mock.calls.at(-1)?.[0]).toContain('audience=client');
   });
@@ -322,12 +367,149 @@ describe('stock catalogue', () => {
     publicRow.offers[0].url = 'javascript:alert(1)';
     try {
       open();
-      fireEvent.click(screen.getByText('Источников: 1'));
-      expect(screen.queryByRole('link', { name: 'Открыть источник' })).not.toBeInTheDocument();
+      const row = details();
+      expect(row.queryByRole('link', { name: 'Открыть источник' })).not.toBeInTheDocument();
+      fireEvent.click(row.getByRole('button', { name: 'Закрыть' }));
       fireEvent.click(screen.getByRole('button', { name: 'Excel для клиента' }));
       await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Сайт не отвечает'));
     } finally {
       publicRow.offers[0].url = 'https://supplier.test/stock';
     }
+  });
+
+  it('previews individual choices from different pages and applies the same verified scope', async () => {
+    signIn(['catalog.read', 'catalog.write', 'clients.read']);
+    vi.mocked(api)
+      .mockResolvedValueOnce({
+        selected: 2,
+        eligible: 1,
+        skipped: 1,
+        created: 1,
+        existing: 0,
+        queued: 0,
+        issues: [{ id: 'product:other', reason: 'Не подтверждён артикул' }],
+        preview_token: 'verified-scope',
+      })
+      .mockResolvedValueOnce({
+        selected: 2,
+        eligible: 1,
+        skipped: 1,
+        created: 1,
+        existing: 0,
+        queued: 1,
+        issues: [],
+      });
+    open();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Вымышленный реактив/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Далее' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Следующая позиция/ }));
+    expect(screen.getByText('Выбрано: 2')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить в каталог сайта' }));
+    expect(await screen.findByText('Не подтверждён артикул')).toBeVisible();
+    const scope = {
+      mode: 'catalog',
+      q: '',
+      source: '',
+      brand: '',
+      as_of: AT,
+      selection: 'selected',
+      ids: ['product:5g', 'product:other'],
+      excluded_ids: [],
+    };
+    expect(api).toHaveBeenNthCalledWith(1, '/stock-catalog/import/preview', {
+      method: 'POST',
+      body: scope,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Подтвердить добавление' }));
+    expect(await screen.findByRole('heading', { name: 'Результат добавления' })).toBeVisible();
+    expect(screen.getByText('В очереди отправки на сайт')).toBeVisible();
+    expect(api).toHaveBeenNthCalledWith(2, '/stock-catalog/import', {
+      method: 'POST',
+      key: expect.any(String),
+      body: { ...scope, preview_token: 'verified-scope' },
+    });
+  });
+
+  it('selects all matching pages, allows exclusions and clears selection when filters change', async () => {
+    signIn(['catalog.read', 'catalog.write', 'clients.read']);
+    vi.mocked(api).mockResolvedValueOnce({
+      selected: 71,
+      eligible: 55,
+      skipped: 16,
+      created: 50,
+      existing: 5,
+      queued: 0,
+      issues: [],
+      preview_token: 'filter-scope',
+    });
+    open();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Производитель' }), {
+      target: { value: 'Demo Brand' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Выбрать все' }));
+    expect(screen.getByText('Все по фильтрам')).toBeVisible();
+    const checkbox = screen.getByRole('checkbox', { name: /Вымышленный реактив/ });
+    expect(checkbox).toBeChecked();
+    fireEvent.click(checkbox);
+    expect(checkbox).not.toBeChecked();
+    expect(screen.getByText('Все по фильтрам · исключено 1')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Далее' }));
+    expect(screen.getByRole('checkbox', { name: /Следующая позиция/ })).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить в каталог сайта' }));
+    expect(await screen.findByText('71')).toBeVisible();
+    expect(api).toHaveBeenCalledWith('/stock-catalog/import/preview', {
+      method: 'POST',
+      body: {
+        mode: 'catalog',
+        q: '',
+        source: '',
+        brand: 'Demo Brand',
+        as_of: AT,
+        selection: 'all',
+        ids: [],
+        excluded_ids: ['product:5g'],
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Поиск по наличию' }), {
+      target: { value: 'Новое значение' },
+    });
+    expect(screen.getByText('Выбрано: 0')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Добавить в каталог сайта' })).toBeDisabled();
+  });
+
+  it('shows published and failed results separately once site delivery has a batch', async () => {
+    signIn(['catalog.read', 'catalog.write', 'clients.read']);
+    const listMock = vi.mocked(useApi).getMockImplementation()!;
+    vi.mocked(useApi).mockImplementation((path) =>
+      path === '/stock-catalog/import/job-id'
+        ? {
+            loading: false,
+            error: undefined,
+            data: { pending: 0, published: 1, failed: 1 },
+            refresh,
+          }
+        : listMock(path),
+    );
+    const result = {
+      selected: 2,
+      eligible: 2,
+      skipped: 0,
+      created: 2,
+      existing: 0,
+      queued: 2,
+      issues: [],
+    };
+    vi.mocked(api)
+      .mockResolvedValueOnce({ ...result, preview_token: 'batch-scope' })
+      .mockResolvedValueOnce({ ...result, batch_id: 'job-id' });
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Выбрать все' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить в каталог сайта' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Подтвердить добавление' }));
+    const report = within(await screen.findByRole('dialog', { name: 'Результат добавления' }));
+    expect(report.getByText('Опубликовано на сайте').nextElementSibling).toHaveTextContent('1');
+    expect(report.getByText('Ошибок отправки').nextElementSibling).toHaveTextContent('1');
+    expect(report.queryByText('В очереди отправки на сайт')).not.toBeInTheDocument();
   });
 });

@@ -92,10 +92,17 @@ def queue_push(db: Session, notification: Notification) -> None:
 
 def push_payload(notification: Notification) -> str:
     kind = notification.event_key.split(':', 1)[0]
-    chat_id = notification.entity_id
-    if notification.entity_type == 'chat' and re.fullmatch(r'[\w-]{1,36}', chat_id, re.ASCII):
+    entity_id = notification.entity_id
+    valid_id = re.fullmatch(r'[\w-]{1,36}', entity_id, re.ASCII)
+    if notification.entity_type == 'chat' and valid_id:
         body = 'Новое уведомление о звонке' if kind == 'call' else 'Новое сообщение в чате'
-        path = f'/chats?chat={chat_id}'
+        path = f'/chats?chat={entity_id}'
+    elif notification.entity_type == 'request' and valid_id:
+        body = 'В CRM новое уведомление о заявке'
+        path = f'/requests/{entity_id}'
+    elif notification.entity_type == 'site_request' and valid_id:
+        body = 'В CRM новое уведомление о заявке с сайта'
+        path = f'/site-requests?id={entity_id}'
     else:
         body = 'В CRM новое рабочее уведомление'
         path = '/notifications'
@@ -103,32 +110,36 @@ def push_payload(notification: Notification) -> str:
     return json.dumps({'body': body, 'path': path, 'tag': f'crm-{notification.id}'}, ensure_ascii=False)
 
 
-def deliver_push(db: Session, event: OutboxEvent) -> None:
+def deliver_push(db: Session, event: OutboxEvent) -> str:
     credentials = vapid_credentials()
     ttl = int(PUSH_TTL - (utcnow() - as_utc(event.created_at)).total_seconds())
-    if credentials is None or ttl <= 0:
-        return
+    if ttl <= 0:
+        return 'expired'
+    if credentials is None:
+        raise DomainError('PUSH_VAPID_UNAVAILABLE', 'Рабочий обработчик не настроен для отправки пушей', 503)
     vapid, public_key = credentials
     subscription = db.get(PushSubscription, event.payload['subscription_id'])
     if subscription is None or subscription.vapid_key != public_key:
-        return
-
-    from app.communication.access import check_chat
+        return 'subscription_inactive'
 
     user = db.get(User, subscription.user_id)
     if user is None or not user.active:
-        return
+        return 'recipient_inactive'
     notification = db.scalar(select(Notification).where(
         Notification.id == event.payload['notification_id'], Notification.user_id == user.id,
         Notification.read.is_(False), *notification_scope(db, user)))
     if notification is None:
-        return
-    if notification.entity_type == 'chat':
+        return 'notification_unavailable'
+    if notification.entity_type in ('chat', 'site_request'):
+        from app.communication.access import check_chat
+        from app.integrations.site_requests import check_site_request
+
         try:
-            check_chat(db, user, notification.entity_id)
+            check = check_chat if notification.entity_type == 'chat' else check_site_request
+            check(db, user, notification.entity_id)
         except DomainError as exc:
             if exc.status in (403, 404):
-                return
+                return 'notification_unavailable'
             raise
 
     try:
@@ -155,7 +166,9 @@ def deliver_push(db: Session, event: OutboxEvent) -> None:
         raise DomainError('PUSH_PROVIDER_UNAVAILABLE', 'Сервис доставки пуш-уведомлений недоступен', 503) from None
     if status in (404, 410):
         db.delete(subscription)
+        return 'subscription_expired'
     elif status in (408, 429) or status >= 500:
         raise DomainError('PUSH_PROVIDER_UNAVAILABLE', 'Сервис доставки пуш-уведомлений недоступен', 503)
     elif not 200 <= status < 300:
         raise DomainError('PUSH_DELIVERY_REJECTED', 'Сервис доставки отклонил пуш-уведомление', 422)
+    return 'provider_accepted'

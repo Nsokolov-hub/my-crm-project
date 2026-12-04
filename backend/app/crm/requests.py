@@ -16,6 +16,7 @@ from app.core.errors import DomainError
 from app.core.models import AppSetting, AuditEvent, User
 from app.core.production_calendar import elapsed_workdays, workday_cutoff
 from app.core.security import (
+    can,
     check_client,
     check_request,
     current_user,
@@ -24,7 +25,7 @@ from app.core.security import (
     require_permission,
     task_predicate,
 )
-from app.core.service import audit, check_version, idem, lock, prefetch, replayable, serialize
+from app.core.service import audit, check_version, idem, lock, notify, prefetch, replayable, serialize
 from app.core.service import page as paginate
 from app.crm.catalogue import require_currency, require_group, require_nomenclature, require_packing
 from app.crm.codes import next_request_number
@@ -363,7 +364,11 @@ def create_request(body: RequestInput, idempotency_key: str | None = Header(defa
         require_permission(db, user, 'requests.assign')
     def operation() -> dict[str, Any]:
         row = Request(**body.model_dump(exclude={'owner_id'}), owner_id=owner.id, number=next_request_number(db))
-        return save(db, user, row, 'request')
+        result = save(db, user, row, 'request')
+        if owner.id != user.id and can(db, owner, 'requests.read'):
+            notify(db, owner.id, f'request-assigned:{row.id}:{row.version}', f'Вам назначена заявка {row.number}',
+                   'request', row.id)
+        return result
     return idem(db, user, idempotency_key, 'requests.create', body.model_dump(mode='json'), operation)
 
 
@@ -408,6 +413,7 @@ def edit_request(entity_id: str, body: RequestPatch, idempotency_key: str | None
         check_request(db, user, entity_id, 'requests.write')
         check_version(row, body.version)
         before = serialize(row)
+        new_owner = None
         # A selected refusal reason is the customer's decision to close this
         # request. An explicit reopening clears the previous reason instead.
         if body.loss_reason and body.loss_reason.strip():
@@ -417,7 +423,7 @@ def edit_request(entity_id: str, body: RequestPatch, idempotency_key: str | None
                 body.commercial_stage = 'closed_lost'
         if 'owner_id' in body.model_fields_set and body.owner_id != row.owner_id:
             require_permission(db, user, 'requests.assign')
-            active_user(db, body.owner_id)
+            new_owner = active_user(db, body.owner_id)
             if not body.reason:
                 raise DomainError('REASON_REQUIRED', 'Укажите причину переназначения', 422, 'reason')
         if 'seller_id' in body.model_fields_set and body.seller_id != row.seller_id:
@@ -455,6 +461,9 @@ def edit_request(entity_id: str, body: RequestPatch, idempotency_key: str | None
             setattr(row, k, v)
         row.version += 1
         audit(db, user, 'request', row.id, 'updated', before, serialize(row), body.reason)
+        if new_owner is not None and new_owner.id != user.id and can(db, new_owner, 'requests.read'):
+            notify(db, new_owner.id, f'request-assigned:{row.id}:{row.version}', f'Вам передана заявка {row.number}',
+                   'request', row.id)
         return serialize(row)
 
     return replayable(db, user, idempotency_key, f'requests.edit:{entity_id}',

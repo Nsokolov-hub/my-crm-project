@@ -1335,6 +1335,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stock-catalog/import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview */
+        post: operations["preview_api_v1_stock_catalog_import_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stock-catalog/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm */
+        post: operations["confirm_api_v1_stock_catalog_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stock-catalog/import/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Batch Status */
+        get: operations["batch_status_api_v1_stock_catalog_import__batch_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imports/template.xlsx": {
         parameters: {
             query?: never;
@@ -4168,6 +4219,45 @@ export interface components {
             /** Quantity */
             quantity: number | string;
         };
+        /** Approval */
+        Approval: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "catalog" | "review";
+            /**
+             * Q
+             * @default
+             */
+            q: string;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+            /**
+             * Brand
+             * @default
+             */
+            brand: string;
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /**
+             * Selection
+             * @enum {string}
+             */
+            selection: "selected" | "all";
+            /** Ids */
+            ids?: string[];
+            /** Excluded Ids */
+            excluded_ids?: string[];
+            /** Preview Token */
+            preview_token: string;
+        };
         /** ApprovalIn */
         ApprovalIn: {
             /** Idempotency Key */
@@ -4194,6 +4284,15 @@ export interface components {
             request_id: string;
             /** Items */
             items?: components["schemas"]["ConvertItemInput"][];
+        };
+        /** BatchStatus */
+        BatchStatus: {
+            /** Pending */
+            pending: number;
+            /** Published */
+            published: number;
+            /** Failed */
+            failed: number;
         };
         /** Body_conversion_table_api_v1_site_requests__entity_id__conversion_table_post */
         Body_conversion_table_api_v1_site_requests__entity_id__conversion_table_post: {
@@ -4297,7 +4396,7 @@ export interface components {
             /** Profile Id */
             profile_id: string;
             /** Selections */
-            selections: components["schemas"]["Selection"][];
+            selections: components["schemas"]["app__commerce__schemas__Selection"][];
             /** Rates */
             rates?: components["schemas"]["Rate"][];
             /** Expenses */
@@ -5200,6 +5299,15 @@ export interface components {
             /** Quantity */
             quantity: number | string;
         };
+        /** Issue */
+        Issue: {
+            /** Id */
+            id: string;
+            /** Article */
+            article?: string | null;
+            /** Reason */
+            reason: string;
+        };
         /** ItemInput */
         ItemInput: {
             /** Description */
@@ -5957,6 +6065,8 @@ export interface components {
             active: boolean;
             /** Public Key */
             public_key: string | null;
+            /** Subscription Fingerprint */
+            subscription_fingerprint?: string | null;
         };
         /** QuoteIn */
         QuoteIn: {
@@ -6217,6 +6327,27 @@ export interface components {
             /** Match Id */
             match_id?: string | null;
         };
+        /** Result */
+        Result: {
+            /** Selected */
+            selected: number;
+            /** Eligible */
+            eligible: number;
+            /** Skipped */
+            skipped: number;
+            /** Created */
+            created: number;
+            /** Existing */
+            existing: number;
+            /** Queued */
+            queued: number;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Preview Token */
+            preview_token?: string | null;
+            /** Batch Id */
+            batch_id?: string | null;
+        };
         /** RetryInput */
         RetryInput: {
             /** Version */
@@ -6341,35 +6472,6 @@ export interface components {
             currency: string;
             /** Price Includes Vat */
             price_includes_vat: boolean;
-        };
-        /** Selection */
-        Selection: {
-            /** Quote Id */
-            quote_id?: string | null;
-            /** Quote Item Id */
-            quote_item_id?: string | null;
-            /** Quote Revision */
-            quote_revision?: number | null;
-            /** Quantity */
-            quantity?: number | string | null;
-            /** Unit */
-            unit?: ("g" | "kg" | "mg" | "l" | "ml" | "pcs") | null;
-            /** Markup Coefficient */
-            markup_coefficient?: number | string | null;
-            /** Bonus Coefficient */
-            bonus_coefficient?: number | string | null;
-            /** Sale Unit Price */
-            sale_unit_price?: number | string | null;
-            /** Weight */
-            weight?: number | string | null;
-            /** Mass */
-            mass?: number | string | null;
-            /** Volume */
-            volume?: number | string | null;
-            /** Variables */
-            variables?: {
-                [key: string]: string;
-            };
         };
         /** SellerInput */
         SellerInput: {
@@ -6942,6 +7044,10 @@ export interface components {
             fresh?: boolean | null;
             /** Reason */
             reason?: string | null;
+            /** Import Candidate */
+            import_candidate?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** StockOffer */
         StockOffer: {
@@ -6990,6 +7096,10 @@ export interface components {
             last_check?: {
                 [key: string]: unknown;
             } | null;
+            /** Stock Mode */
+            stock_mode?: string | null;
+            /** Stock Enabled */
+            stock_enabled?: boolean | null;
         };
         /** SupplierFavoriteInput */
         SupplierFavoriteInput: {
@@ -7334,6 +7444,72 @@ export interface components {
              * @default Europe/Moscow
              */
             timezone: string;
+        };
+        /** Selection */
+        app__commerce__schemas__Selection: {
+            /** Quote Id */
+            quote_id?: string | null;
+            /** Quote Item Id */
+            quote_item_id?: string | null;
+            /** Quote Revision */
+            quote_revision?: number | null;
+            /** Quantity */
+            quantity?: number | string | null;
+            /** Unit */
+            unit?: ("g" | "kg" | "mg" | "l" | "ml" | "pcs") | null;
+            /** Markup Coefficient */
+            markup_coefficient?: number | string | null;
+            /** Bonus Coefficient */
+            bonus_coefficient?: number | string | null;
+            /** Sale Unit Price */
+            sale_unit_price?: number | string | null;
+            /** Weight */
+            weight?: number | string | null;
+            /** Mass */
+            mass?: number | string | null;
+            /** Volume */
+            volume?: number | string | null;
+            /** Variables */
+            variables?: {
+                [key: string]: string;
+            };
+        };
+        /** Selection */
+        app__crm__stock_import__Selection: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "catalog" | "review";
+            /**
+             * Q
+             * @default
+             */
+            q: string;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+            /**
+             * Brand
+             * @default
+             */
+            brand: string;
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /**
+             * Selection
+             * @enum {string}
+             */
+            selection: "selected" | "all";
+            /** Ids */
+            ids?: string[];
+            /** Excluded Ids */
+            excluded_ids?: string[];
         };
     };
     responses: never;
@@ -12822,6 +12998,160 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    preview_api_v1_stock_catalog_import_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__crm__stock_import__Selection"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result"];
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    confirm_api_v1_stock_catalog_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Approval"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result"];
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    batch_status_api_v1_stock_catalog_import__batch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchStatus"];
                 };
             };
             /** @description Сеанс отсутствует или отозван */

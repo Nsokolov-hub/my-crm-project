@@ -14,8 +14,9 @@ from app.commerce.models import Manufacturer
 from app.communication import worker
 from app.core.config import settings
 from app.core.db import utcnow
+from app.core.errors import DomainError
 from app.core.models import OutboxEvent
-from app.crm.models import Nomenclature, ProductGroup, Request
+from app.crm.models import Nomenclature, Packing, ProductGroup, Request
 from app.integrations import site_events
 from app.integrations.models import SiteSubscriber
 from app.integrations.site_auth import sign
@@ -148,6 +149,43 @@ def test_merged_manufacturer(events):
     with events['sessions'].begin() as db:
         db.get(Manufacturer, ids[1]).merged_into_id = ids[0]
     assert queued(events, 'manufacturer.merged')[0]['data'] == {'id': ids[1], 'merged_into_id': ids[0]}
+
+
+def test_approved_stock_delivery_rechecks_crm_identity_packaging_and_link(events, monkeypatch):
+    sent = []
+
+    def handle(request):
+        sent.append(request)
+        return httpx.Response(200, json={'site_product_id': 'another-site-product'})
+
+    monkeypatch.setattr(site_events, 'http_client', lambda: httpx.Client(transport=httpx.MockTransport(handle)))
+    with events['sessions'].begin() as db:
+        row = Nomenclature(id=str(uuid4()), name='Стандарт', article='Y0000001', cas='50-00-0',
+                           publish_to_site=True, site_product_id='site-product')
+        db.info['stock_import_products'] = {row.id}
+        db.add(row)
+        db.flush()
+        packing = Packing(nomenclature_id=row.id, value=50, unit='мг', display_name='50 мг')
+        db.add(packing)
+        db.flush()
+        packing_id = packing.id
+        data = {'crm_product_id': row.id, 'crm_identity': {'article': row.article, 'cas': row.cas,
+                'manufacturer_id': row.manufacturer_id, 'site_product_id': row.site_product_id},
+                'crm_packings': [{'id': packing_id, 'value': '50.0', 'unit': 'мг'}]}
+    event = OutboxEvent(event_key='test-stock-import', kind=site_events.KIND,
+                        payload={'id': 'test', 'type': site_events.STOCK_PRODUCT_IMPORTED, 'data': data})
+    with events['sessions'].begin() as db:
+        db.get(Packing, packing_id).value = 100
+    with events['sessions'].begin() as db, pytest.raises(DomainError, match='после подтверждения'):
+        site_events.deliver(db, event)
+    assert not sent
+    with events['sessions'].begin() as db:
+        db.get(Packing, packing_id).value = 50
+    with events['sessions'].begin() as db:
+        with pytest.raises(DomainError, match='другой связью'):
+            site_events.deliver(db, event)
+        assert db.get(Nomenclature, data['crm_product_id']).site_product_id == 'site-product'
+    assert len(sent) == 1
 
 
 def test_worker_signs_delivers_and_retries(events, monkeypatch):
