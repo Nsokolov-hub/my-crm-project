@@ -8,7 +8,7 @@ import type { Entity, Page } from '../lib/types';
 type Status = 'priced' | 'declined' | 'waiting';
 type Cell = {
   status: Status;
-  requested_at: string;
+  requested_at: string | null;
   answered_at: string | null;
   hours: number | null;
   unit_price?: string;
@@ -20,16 +20,17 @@ type Cell = {
 type SupplierColumn = {
   supplier_id: string;
   name: string;
-  asked_at: string;
+  asked_at: string | null;
   answered_at: string | null;
   hours: number | null;
-  mail_id: string;
-  mail_version: number;
+  mail_id: string | null;
+  mail_version: number | null;
   replied_at: string | null;
-  reply_note: string;
+  reply_note: string | null;
   priced?: number;
   declined?: number;
 };
+type ReplyTarget = { name: string; mail_id: string; mail_version: number };
 type Matrix = {
   suppliers: SupplierColumn[];
   rates_profile?: string | null;
@@ -37,6 +38,7 @@ type Matrix = {
     number: number;
     description: string;
     manufacturer_name: string | null;
+    quote_only?: boolean;
     cells: Record<string, Cell>;
   })[];
 };
@@ -77,7 +79,7 @@ export function duration(hours: number | null | undefined): string {
   return `${decimal(String(Math.round((hours / 24) * 10) / 10))} дн.`;
 }
 
-/** Positions of the request by supplier asked: priced, left without a price, or still waiting. */
+/** Compare active quote prices and the replies to requests sent from CRM. */
 export function RequestSupplierResponses({
   requestId,
   refreshKey,
@@ -86,22 +88,23 @@ export function RequestSupplierResponses({
   refreshKey?: number;
 }) {
   const [revision, setRevision] = useState(0);
-  const [replying, setReplying] = useState<SupplierColumn>();
+  const [replying, setReplying] = useState<ReplyTarget>();
   const matrix = useApi<Matrix>(
     `/requests/${requestId}/supplier-responses?ui_revision=${(refreshKey || 0) + revision}`,
   );
   const suppliers = matrix.data?.suppliers || [];
+  const items = matrix.data?.items || [];
   return (
     <Section
       title="Ответы поставщиков"
-      description="Кому ушёл запрос по каждой позиции и что ответил поставщик. Цена — позиция есть в его квоте: показаны цена, она же в рублях по курсам профиля расчёта и срок поставки. Отказ — поставщик ответил по заявке, но эту позицию поставить не может. Сначала идут поставщики, давшие больше цен. Если поставщик ответил письмом без цен, отметьте это кнопкой «Ответил без цен»."
+      description="Здесь видны цены из квот, включая квоты без рассылки, и ответы на отправленные письма. Цены пересчитываются в рубли по курсам профиля расчёта. «Отказ» и «Ждём ответа» относятся к позициям из отправленного запроса."
     >
       <ErrorBox error={matrix.error} retry={matrix.refresh} />
       {matrix.loading && !matrix.data ? (
         <Loading />
       ) : !suppliers.length ? (
         <p className="muted supplier-responses-empty">
-          Запросы по почте ещё не отправлялись. После отправки здесь появится, кто ответил.
+          Пока нет квот с ценами и отправленных запросов поставщикам.
         </p>
       ) : (
         <div className="table-scroll">
@@ -109,31 +112,61 @@ export function RequestSupplierResponses({
             <thead>
               <tr>
                 <th>Позиция</th>
-                {suppliers.map((column) => (
-                  <th key={column.supplier_id}>
-                    <strong>{column.name}</strong>
-                    <small>
-                      Цен: {column.priced || 0} из {(matrix.data?.items || []).length}
-                      {column.declined ? ` · отказ: ${column.declined}` : ''}
-                    </small>
-                    <small>Запрос {date(column.asked_at, true)}</small>
-                    <small>
-                      {column.answered_at
-                        ? `Ответ через ${duration(column.hours)}`
-                        : 'Ответа по заявке нет'}
-                    </small>
-                    {column.replied_at && <small title={column.reply_note}>Ответил без цен</small>}
-                    {!column.answered_at && (
-                      <Button variant="ghost" onClick={() => setReplying(column)}>
-                        Ответил без цен
-                      </Button>
-                    )}
-                  </th>
-                ))}
+                {suppliers.map((column) => {
+                  const { mail_id, mail_version } = column;
+                  const canMarkReply =
+                    column.asked_at &&
+                    !column.answered_at &&
+                    !column.replied_at &&
+                    mail_id &&
+                    mail_version !== null;
+                  const positions = items.filter(
+                    (row) => !row.quote_only || row.cells[column.supplier_id],
+                  ).length;
+                  return (
+                    <th key={column.supplier_id}>
+                      <strong>{column.name}</strong>
+                      <small>
+                        Цен: {column.priced || 0}
+                        {column.asked_at ? ` из ${positions}` : ''}
+                        {column.declined ? ` · отказ: ${column.declined}` : ''}
+                      </small>
+                      {column.asked_at ? (
+                        <>
+                          <small>Запрос {date(column.asked_at, true)}</small>
+                          <small>
+                            {column.answered_at
+                              ? `Ответ через ${duration(column.hours)}`
+                              : 'Ответа по заявке нет'}
+                          </small>
+                          {column.replied_at && (
+                            <small title={column.reply_note ?? undefined}>Ответил без цен</small>
+                          )}
+                          {canMarkReply && (
+                            <Button
+                              variant="ghost"
+                              onClick={() =>
+                                setReplying({
+                                  name: column.name,
+                                  mail_id,
+                                  mail_version,
+                                })
+                              }
+                            >
+                              Ответил без цен
+                            </Button>
+                          )}
+                        </>
+                      ) : (
+                        <small>Без запроса по почте из CRM</small>
+                      )}
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
-              {(matrix.data?.items || []).map((row) => (
+              {items.map((row) => (
                 <tr key={row.id}>
                   <td>
                     <span className="stacked">
@@ -141,6 +174,7 @@ export function RequestSupplierResponses({
                         {row.number}. {row.description}
                       </strong>
                       {row.manufacturer_name && <small>{row.manufacturer_name}</small>}
+                      {row.quote_only && <small>Позиция из квоты</small>}
                     </span>
                   </td>
                   {suppliers.map((column) => {
@@ -173,12 +207,14 @@ export function RequestSupplierResponses({
                               cell.delivery_days !== null && (
                                 <small>Срок: {cell.delivery_days} дн.</small>
                               )}
-                            {cell.status === 'priced' && cell.hours !== null && (
+                            {cell.status === 'priced' && column.asked_at && cell.hours !== null && (
                               <small>ответ через {duration(cell.hours)}</small>
                             )}
                           </span>
                         ) : (
-                          <span className="muted">не запрашивали</span>
+                          <span className="muted">
+                            {column.asked_at ? 'не запрашивали' : 'Нет цены'}
+                          </span>
                         )}
                       </td>
                     );

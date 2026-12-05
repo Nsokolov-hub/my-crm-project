@@ -14,7 +14,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.analytics.brands import item_manufacturers
 from app.commerce.models import Manufacturer
@@ -266,31 +266,31 @@ def supplier_detail(supplier_id: str, db: DB, user: Actor, date_from: date | Non
 
 def latest_quotes(db, request_id: str) -> dict[tuple[str, str], QuoteItem]:
     """The latest live quote of each supplier for each position of the request."""
-    rows = db.scalars(select(QuoteItem).join(QuoteSheet, QuoteSheet.id == QuoteItem.quote_id).where(
-        QuoteSheet.request_id == request_id, QuoteSheet.archived.is_(False), QuoteItem.archived.is_(False))
+    rows = db.scalars(select(QuoteItem).join(QuoteSheet, QuoteSheet.id == QuoteItem.quote_id)
+        .join(RequestItem, RequestItem.id == QuoteItem.source_request_item_id).where(
+            QuoteSheet.request_id == request_id, QuoteSheet.archived.is_(False), QuoteItem.archived.is_(False),
+            RequestItem.request_id == request_id, RequestItem.archived.is_(False))
         .order_by(QuoteItem.quoted_at, QuoteItem.created_at, QuoteItem.id))
     return {(row.supplier_id, row.source_request_item_id): row for row in rows}
 
 
-def quote_cell(db, quote: QuoteItem, show_price: bool, rates: dict) -> dict[str, Any]:
+def quote_cell(quote: QuoteItem, packing: Packing, currency: Currency | None, rates: dict) -> dict[str, Any]:
     """Price, its ruble value by the profile rates and the delivery term of a supplier's quote."""
     from app.commerce.rates import in_rubles
 
-    cell: dict[str, Any] = {"delivery_days": quote.delivery_days,
-                            "packing_name": db.get(Packing, quote.packing_id).display_name}
-    if show_price:
-        currency = db.get(Currency, quote.currency_id).code
-        cell.update(unit_price=str(quote.unit_price), currency=currency,
-                    unit_price_rub=in_rubles(quote.unit_price, currency, rates))
+    cell: dict[str, Any] = {"delivery_days": quote.delivery_days, "packing_name": packing.display_name}
+    if currency is not None:
+        cell.update(unit_price=str(quote.unit_price), currency=currency.code,
+                    unit_price_rub=in_rubles(quote.unit_price, currency.code, rates))
     return cell
 
 
 @router.get("/requests/{request_id}/supplier-responses")
 def request_responses(request_id: str, db: DB, user: Actor):
-    """Which suppliers were asked for each position of the request and what each of them answered.
+    """Compare saved quotes alongside the responses to actual supplier emails.
 
-    A priced cell carries the quoted price, its value in rubles by the published profile and the delivery
-    term, so the suppliers can be compared before the proposal. Suppliers with more prices come first.
+    A quote is shown even when the supplier or the position had no email request. Only mailed positions
+    participate in response timing and refusal status.
     """
     from app.commerce.rates import profile_rates
 
@@ -299,49 +299,60 @@ def request_responses(request_id: str, db: DB, user: Actor):
     show_price = has_request_permission(db, user, request_id, "finance.purchase.read")
     rates = profile_rates(db)
     quotes = latest_quotes(db, request_id)
+    packings = prefetch(db, Packing, (quote.packing_id for quote in quotes.values()))
+    currencies = prefetch(db, Currency, (quote.currency_id for quote in quotes.values())) if show_price else {}
     mails = list(db.scalars(select(SupplierMail).where(
         SupplierMail.request_id == request_id, SupplierMail.kind == "rfq"
     )))
     responses = Responses(db, mails)
-    suppliers = prefetch(db, Counterparty, (mail.supplier_id for mail in mails))
-    latest: dict[str, SupplierMail] = {}
-    for mail in responses.mails:
-        latest[mail.supplier_id] = mail
+    latest = {mail.supplier_id: mail for mail in responses.mails}
+    supplier_ids = latest.keys() | {supplier_id for supplier_id, _ in quotes}
+    suppliers = prefetch(db, Counterparty, supplier_ids)
+    quoted_items = {item_id for _, item_id in quotes}
     items = list(db.scalars(select(RequestItem).where(
-        RequestItem.request_id == request_id, RequestItem.archived.is_(False), RequestItem.quote_only.is_(False))
-        .order_by(RequestItem.created_at, RequestItem.id)))
+        RequestItem.request_id == request_id, RequestItem.archived.is_(False),
+        or_(RequestItem.quote_only.is_(False), RequestItem.id.in_(quoted_items)))
+        .order_by(RequestItem.quote_only, RequestItem.created_at, RequestItem.id)))
     makers = item_manufacturers(db, items)
     entries = prefetch(db, Manufacturer, makers.values())
     nomenclatures = prefetch(db, Nomenclature, (item.nomenclature_id for item in items))
-    columns: list[dict[str, Any]] = []
-    for supplier_id, asked in sorted(((key[0], value) for key, value in responses.asked.items()),
-                                     key=lambda entry: entry[1]):
+    columns: dict[str, dict[str, Any]] = {}
+    for supplier_id in supplier_ids:
         key = (supplier_id, request_id)
-        mail = latest[supplier_id]
-        columns.append({"supplier_id": supplier_id, "name": suppliers[supplier_id].name, "asked_at": asked,
-                        "answered_at": responses.answered.get(key), "hours": responses.answer_hours(key),
-                        "mail_id": mail.id, "mail_version": mail.version, "replied_at": mail.replied_at,
-                        "reply_note": mail.reply_note})
+        mail = latest.get(supplier_id)
+        columns[supplier_id] = {
+            "supplier_id": supplier_id, "name": suppliers[supplier_id].name,
+            "asked_at": responses.asked.get(key), "answered_at": responses.answered.get(key),
+            "hours": responses.answer_hours(key) if mail else None,
+            "mail_id": mail.id if mail else None, "mail_version": mail.version if mail else None,
+            "replied_at": mail.replied_at if mail else None, "reply_note": mail.reply_note if mail else None,
+            "priced": 0, "declined": 0,
+        }
     rows = []
     for number, item in enumerate(items, 1):
         nomenclature = nomenclatures.get(item.nomenclature_id) if item.nomenclature_id else None
         cells = {}
-        for column in columns:
-            pair = responses.pairs.get((column["supplier_id"], item.id))
-            if pair:
-                status = responses.status(pair)
-                cells[column["supplier_id"]] = {
-                    "status": status, "requested_at": pair.requested_at,
-                    "answered_at": pair.priced_at, "hours": hours(pair.requested_at, pair.priced_at)}
-                quote = quotes.get((column["supplier_id"], item.id))
-                if status == "priced" and quote:
-                    cells[column["supplier_id"]].update(quote_cell(db, quote, show_price, rates["rates"]))
-                column["priced"] = column.get("priced", 0) + (status == "priced")
-                column["declined"] = column.get("declined", 0) + (status == "declined")
+        for supplier_id, column in columns.items():
+            pair = responses.pairs.get((supplier_id, item.id))
+            quote = quotes.get((supplier_id, item.id))
+            if quote is None and pair is None:
+                continue
+            status = "priced" if quote is not None else ("declined" if column["answered_at"] else "waiting")
+            requested = pair.requested_at if pair else None
+            answered = pair.priced_at if pair and quote is not None else None
+            cell = {"status": status, "requested_at": requested, "answered_at": answered,
+                    "hours": hours(requested, answered) if requested else None}
+            if quote is not None:
+                cell.update(quote_cell(quote, packings[quote.packing_id], currencies.get(quote.currency_id), rates["rates"]))
+            cells[supplier_id] = cell
+            column["priced"] += status == "priced"
+            column["declined"] += status == "declined"
         maker_id = makers.get(item.id)
         rows.append({"id": item.id, "number": number,
                      "description": nomenclature.name if nomenclature else item.description,
-                     "manufacturer_name": entries[maker_id].name if maker_id else None, "cells": cells})
-    # Suppliers who priced more positions first; then those who answered; then by the time they were asked.
-    columns.sort(key=lambda column: (-column.get("priced", 0), column["answered_at"] is None, column["asked_at"]))
-    return plain({"suppliers": columns, "items": rows, "rates_profile": rates["profile"] if show_price else None})
+                     "manufacturer_name": entries[maker_id].name if maker_id else None,
+                     "quote_only": item.quote_only, "cells": cells})
+    ordered = sorted(columns.values(), key=lambda column: (
+        -column["priced"], column["answered_at"] is None, column["asked_at"] is None,
+        column["asked_at"], column["name"].casefold(), column["supplier_id"]))
+    return plain({"suppliers": ordered, "items": rows, "rates_profile": rates["profile"] if show_price else None})

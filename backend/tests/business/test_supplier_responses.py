@@ -8,7 +8,8 @@ from app.commerce.itemized import itemized_profile
 from app.commerce.models import CalculationProfile
 from app.core.config import settings
 from app.core.db import utcnow
-from app.crm.models import Currency
+from app.core.models import PermissionGrant
+from app.crm.models import Currency, QuoteItem, Request
 from app.crm.table_imports import QUOTE_COLUMNS
 from tests.support.business import cmd, confirm, preview, quote_file, request
 from tests.support.crm import login, post
@@ -154,3 +155,71 @@ def test_priced_cells_show_rubles_and_term_and_suppliers_with_more_prices_come_f
                                                                                         "RUB": "100.25"}
     assert quoted["rates_profile"] == "Профиль 2026"
 
+
+
+def test_prices_show_for_suppliers_and_positions_without_sent_mail(crm, monkeypatch):
+    req, items, alpha, beta, mails = setup(crm, monkeypatch)
+    with crm["sessions"].begin() as db:
+        db.get(SupplierMail, mails[alpha["id"]]).item_ids = [items[0]["id"]]
+        unsent = db.get(SupplierMail, mails[beta["id"]])
+        unsent.status, unsent.sent_at = "failed", None
+        db.add(Currency(name="Доллар США", code="USD"))
+        profile = itemized_profile()
+        profile["exchange_rates"] = [{"currency": "USD", "management_per_unit": "90", "quoted_units": "1",
+                                      "date": "2026-10-01", "source": "ЦБ РФ", "reason": "Тест"}]
+        db.add(CalculationProfile(name="Профиль без письма", status="published", effective_from=date(2026, 1, 1),
+                                  definition=profile, reason="Тест", author_id=crm["admin"].id))
+    quote(crm, req, alpha, [2])
+    batch = preview(crm, req["id"], list(QUOTE_COLUMNS.values()), [
+        quote_file(beta["internal_code"], {"source_row": str(number), "article": f"B-{number}",
+                                          "name": NAMES[number], "currency": "usd", "unit_price": "10",
+                                          "delivery_days": "21"})
+        for number in (1, 3)], "quotes")
+    confirm(crm, req["id"], batch["id"])
+
+    path = f"/requests/{req['id']}/supplier-responses"
+    matrix = get(crm, path)
+    beta_column, alpha_column = matrix["suppliers"]
+    assert (beta_column["supplier_id"], beta_column["priced"], beta_column["declined"]) == (beta["id"], 2, 0)
+    assert all(beta_column[key] is None for key in ("asked_at", "answered_at", "hours", "mail_id", "mail_version"))
+    assert alpha_column["supplier_id"] == alpha["id"] and alpha_column["hours"] >= 30
+    first, second, third = [row["cells"] for row in matrix["items"]]
+    assert first[alpha["id"]]["status"] == "declined"
+    cell = first[beta["id"]]
+    assert (cell["status"], cell["currency"], cell["unit_price_rub"], cell["delivery_days"]) == (
+        "priced", "USD", "900.00", 21)
+    assert all(cell[key] is None for key in ("requested_at", "answered_at", "hours"))
+    assert second[alpha["id"]]["status"] == "priced" and second[alpha["id"]]["requested_at"] is None
+    assert beta["id"] not in second and alpha["id"] not in third
+    assert [row["supplier_id"] for row in get(crm, "/analytics/suppliers")["items"]] == [alpha["id"]]
+
+
+def test_manual_quote_only_position_and_prices_follow_permissions_and_archiving(crm, monkeypatch):
+    req, _, alpha, _, _ = setup(crm, monkeypatch)
+    quote(crm, req, alpha, [1])
+    gamma = post(crm, "/counterparties", {"name": "Gamma Supplies", "kind": "supplier"})
+    history = get(crm, f"/requests/{req['id']}/quote-items?all=true")["items"]
+    with crm["sessions"].begin() as db:
+        previous = db.get(QuoteItem, history[0]["id"])
+        manual_item = {"nomenclature_id": previous.nomenclature_id, "packing_id": previous.packing_id,
+                       "quantity": "1", "unit_price": "100", "currency_id": previous.currency_id,
+                       "delivery_days": 12}
+        db.get(Request, req["id"]).owner_id = crm["manager"].id
+        db.add(PermissionGrant(user_id=crm["manager"].id, code="quotes.write", scope="own"))
+    sheet = post(crm, f"/requests/{req['id']}/quote-sheets", {"supplier_id": gamma["id"], "items": [manual_item]})
+    path = f"/requests/{req['id']}/supplier-responses"
+    matrix = get(crm, path)
+    extra = matrix["items"][-1]
+    assert extra["quote_only"] and extra["id"] == sheet["items"][0]["source_request_item_id"]
+    assert extra["cells"][gamma["id"]]["unit_price_rub"] == "100.00"
+    assert all(gamma["id"] not in item["cells"] for item in matrix["items"][:-1])
+
+    login(crm, "manager@example.com")
+    masked = get(crm, path)["items"][-1]["cells"][gamma["id"]]
+    assert masked["status"] == "priced" and masked["delivery_days"] == 12
+    assert not {"unit_price", "currency", "unit_price_rub"} & masked.keys()
+    login(crm)
+    cmd(crm, f"/quote-sheets/{sheet['id']}/delete", {"version": sheet["version"]})
+    matrix = get(crm, path)
+    assert all(row["supplier_id"] != gamma["id"] for row in matrix["suppliers"])
+    assert all(not row["quote_only"] for row in matrix["items"])
