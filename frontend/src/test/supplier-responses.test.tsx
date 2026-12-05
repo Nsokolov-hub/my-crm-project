@@ -114,10 +114,76 @@ it('shows per position who priced it, who left it without a price and who has no
   );
 });
 
-it('says when no request was mailed yet', async () => {
+it('says when there are neither quote prices nor sent requests', async () => {
   vi.mocked(api).mockResolvedValue({ suppliers: [], items: [] });
   render(<RequestSupplierResponses requestId="request" />);
-  expect(await screen.findByText(/Запросы по почте ещё не отправлялись/)).toBeVisible();
+  expect(
+    await screen.findByText('Пока нет квот с ценами и отправленных запросов поставщикам.'),
+  ).toBeVisible();
+});
+
+it('shows prices and quote-only lines without treating no-email suppliers as waiting or refusing', async () => {
+  const quoted = {
+    supplier_id: 'quote',
+    name: 'Manual Quote Labs',
+    asked_at: null,
+    answered_at: null,
+    hours: null,
+    mail_id: null,
+    mail_version: null,
+    replied_at: null,
+    reply_note: null,
+    priced: 2,
+  };
+  const quotePrice = {
+    status: 'priced',
+    requested_at: null,
+    answered_at: null,
+    hours: null,
+    unit_price: '15000.00',
+    currency: 'INR',
+    unit_price_rub: '16000.00',
+    delivery_days: 10,
+    packing_name: '25 mg',
+  };
+  const updated = {
+    ...matrix,
+    suppliers: [...matrix.suppliers, quoted],
+    items: [
+      { ...matrix.items[0], cells: { ...matrix.items[0].cells, quote: quotePrice } },
+      matrix.items[1],
+      {
+        id: 'quote-line',
+        number: 3,
+        description: 'Дополнительная позиция',
+        manufacturer_name: 'USP',
+        quote_only: true,
+        cells: { quote: quotePrice },
+      },
+    ],
+  };
+  vi.mocked(api).mockImplementation(async (path) =>
+    path.endsWith('ui_revision=1') ? updated : matrix,
+  );
+  const view = render(<RequestSupplierResponses requestId="manual-quote" />);
+  await screen.findByText('1. Atropine');
+  expect(screen.queryByText(quoted.name)).not.toBeInTheDocument();
+  view.rerender(<RequestSupplierResponses requestId="manual-quote" refreshKey={1} />);
+
+  const header = within(await screen.findByRole('columnheader', { name: /Manual Quote Labs/ }));
+  expect(header.getByText('Без запроса по почте из CRM')).toBeVisible();
+  expect(header.queryByText('Ответа по заявке нет')).not.toBeInTheDocument();
+  expect(header.queryByRole('button', { name: 'Ответил без цен' })).not.toBeInTheDocument();
+  const [, first, second, extra] = screen.getAllByRole('row');
+  const price = within(within(first).getAllByRole('cell').at(-1)!);
+  expect(price.getByText('16 000 ₽')).toBeVisible();
+  expect(price.getByText('15 000 INR за 25 mg')).toBeVisible();
+  expect(price.getByText('Срок: 10 дн.')).toBeVisible();
+  expect(price.queryByText(/ответ через/i)).not.toBeInTheDocument();
+  expect(within(second).getAllByRole('cell').at(-1)).toHaveTextContent('Нет цены');
+  expect(within(extra).getByText('Позиция из квоты')).toBeVisible();
+  expect(within(extra).getByText('USP')).toBeVisible();
+  expect(within(extra).getByText('16 000 ₽')).toBeVisible();
 });
 
 it('ranks suppliers by answers and opens the brands one leaves without prices', async () => {

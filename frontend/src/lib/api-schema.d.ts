@@ -3686,10 +3686,10 @@ export interface paths {
         };
         /**
          * Request Responses
-         * @description Which suppliers were asked for each position of the request and what each of them answered.
+         * @description Compare saved quotes alongside the responses to actual supplier emails.
          *
-         *     A priced cell carries the quoted price, its value in rubles by the published profile and the delivery
-         *     term, so the suppliers can be compared before the proposal. Suppliers with more prices come first.
+         *     A quote is shown even when the supplier or the position had no email request. Only mailed positions
+         *     participate in response timing and refusal status.
          */
         get: operations["request_responses_api_v1_requests__request_id__supplier_responses_get"];
         put?: never;

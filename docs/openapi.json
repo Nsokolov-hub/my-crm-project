@@ -15010,7 +15010,7 @@
           "Платёжный календарь и заказы поставщикам"
         ],
         "summary": "Request Responses",
-        "description": "Which suppliers were asked for each position of the request and what each of them answered.\n\nA priced cell carries the quoted price, its value in rubles by the published profile and the delivery\nterm, so the suppliers can be compared before the proposal. Suppliers with more prices come first.",
+        "description": "Compare saved quotes alongside the responses to actual supplier emails.\n\nA quote is shown even when the supplier or the position had no email request. Only mailed positions\nparticipate in response timing and refusal status.",
         "operationId": "request_responses_api_v1_requests__request_id__supplier_responses_get",
         "parameters": [
           {
