@@ -37,11 +37,18 @@ type FixedFeeGroup = { id: string; slug: string; name: string; amount: string };
 function fixedFeeGroups(profile: Entity | undefined, rows: Entity[]): FixedFeeGroup[] {
   if (!profile) return [];
   const fees: Record<string, string> = {};
-  for (const rule of (profile.customs_rules || []) as Entity[])
+  const rules = (profile.customs_rules || []) as Entity[];
+  for (const rule of rules)
     if (rule.type === 'FIXED_GROUP')
       fees[String(rule.product_group_slug)] = String(rule.value ?? '0');
   for (const rule of (profile.customs_fee_overrides || []) as Entity[])
     fees[String(rule.product_group_slug)] = String(rule.amount ?? '0');
+  if (
+    !rules.some((rule) => rule.product_group_slug === 'equipment') &&
+    !('equipment' in fees) &&
+    'columns' in fees
+  )
+    fees.equipment = '72800';
   const result: FixedFeeGroup[] = [];
   for (const row of rows) {
     const slug = String(row.product_group_slug || '');
@@ -50,6 +57,45 @@ function fixedFeeGroups(profile: Entity | undefined, rows: Entity[]): FixedFeeGr
     result.push({ id, slug, name: String(row.product_group_name || slug), amount: fees[slug] });
   }
   return result;
+}
+
+function sumLineValues(
+  rows: Entity[],
+  getter: (row: Entity) => unknown,
+  fallback?: unknown,
+): string | undefined {
+  let sum = 0;
+  let count = 0;
+  for (const row of rows) {
+    const raw = getter(row);
+    if (raw === null || raw === undefined || raw === '') continue;
+    const num = Number(raw);
+    if (Number.isFinite(num)) {
+      sum += num;
+      count += 1;
+    }
+  }
+  if (!count)
+    return fallback !== null && fallback !== undefined && fallback !== ''
+      ? String(fallback)
+      : undefined;
+  return String(Math.round(sum * 100) / 100);
+}
+
+function averageLineValues(rows: Entity[], getter: (row: Entity) => unknown): string | undefined {
+  let sum = 0;
+  let count = 0;
+  for (const row of rows) {
+    const raw = getter(row);
+    if (raw === null || raw === undefined || raw === '') continue;
+    const num = Number(raw);
+    if (Number.isFinite(num)) {
+      sum += num;
+      count += 1;
+    }
+  }
+  if (!count) return undefined;
+  return String(Math.round((sum / count) * 100) / 100);
 }
 type FreightNote = {
   key: string;
@@ -1972,6 +2018,9 @@ function CalculationEditor({
                 />
               )}
               <DataTable<Entity>
+                rowClassName={(line) =>
+                  line.id === 'calculation-summary' ? 'summary-table-row' : ''
+                }
                 rows={[
                   ...outputLines.map((line, index) => ({
                     ...line,
@@ -1984,6 +2033,48 @@ function CalculationEditor({
                           description: 'Другие позиции волны',
                           quantity: waveDistribution.existing_quantity,
                           detail: {},
+                        },
+                      ]
+                    : []),
+                  ...(outputLines.length > 0
+                    ? [
+                        {
+                          id: 'calculation-summary',
+                          description: 'Итого / среднее',
+                          packing: '—',
+                          quantity: sumLineValues(outputLines, (line) => line.quantity),
+                          total: sumLineValues(outputLines, (line) => line.total, totals?.total),
+                          detail: {
+                            purchase_rub: sumLineValues(
+                              outputLines,
+                              (line) => (line.detail as Entity | undefined)?.purchase_rub,
+                              totals?.purchase_rub,
+                            ),
+                            duty: sumLineValues(
+                              outputLines,
+                              (line) => (line.detail as Entity | undefined)?.duty,
+                              totals?.duty,
+                            ),
+                            expenses_total: sumLineValues(
+                              outputLines,
+                              (line) => (line.detail as Entity | undefined)?.expenses_total,
+                              totals?.expenses_total,
+                            ),
+                            customs_fee: sumLineValues(
+                              outputLines,
+                              (line) => (line.detail as Entity | undefined)?.customs_fee,
+                              totals?.customs_fee,
+                            ),
+                            import_vat: sumLineValues(
+                              outputLines,
+                              (line) => (line.detail as Entity | undefined)?.import_vat,
+                              totals?.import_vat,
+                            ),
+                            markup_coefficient: averageLineValues(
+                              outputLines,
+                              (line) => (line.detail as Entity | undefined)?.markup_coefficient,
+                            ),
+                          },
                         },
                       ]
                     : []),

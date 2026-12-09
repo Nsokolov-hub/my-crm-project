@@ -25,9 +25,9 @@ router = APIRouter(tags=["Платёжный календарь и заказы 
 @router.get("/requests/{request_id}/supplier-mail/items")
 def mail_items(request_id: str, db: DB, user: Actor):
     check_request(db, user, request_id, "quotes.write")
-    ids = list(
+    rows = list(
         db.scalars(
-            select(RequestItem.id)
+            select(RequestItem)
             .where(
                 RequestItem.request_id == request_id,
                 RequestItem.archived.is_(False),
@@ -36,7 +36,22 @@ def mail_items(request_id: str, db: DB, user: Actor):
             .order_by(RequestItem.created_at, RequestItem.id)
         )
     )
-    return {"items": [{"id": entity_id} for entity_id in ids], "total": len(ids)}
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "position_number": index,
+                "description": row.description,
+                "article": row.article,
+                "cas": row.cas,
+                "quantity": str(row.quantity) if row.quantity is not None else None,
+                "unit": row.unit,
+                "packaging": row.packaging,
+            }
+            for index, row in enumerate(rows, 1)
+        ],
+        "total": len(rows),
+    }
 
 
 def supplier_recipients(party) -> list[str]:

@@ -4780,6 +4780,8 @@ export interface components {
             email?: string | null;
             /** Phone */
             phone?: string | null;
+            /** Phone Extension */
+            phone_extension?: string | null;
             /** Owner Id */
             owner_id?: string | null;
             /**
@@ -4791,6 +4793,8 @@ export interface components {
             };
             /** Source */
             source?: string | null;
+            /** Contacts */
+            contacts?: components["schemas"]["ContactInput"][];
         };
         /** ClientPatch */
         ClientPatch: {
@@ -4813,6 +4817,8 @@ export interface components {
             email?: string | null;
             /** Phone */
             phone?: string | null;
+            /** Phone Extension */
+            phone_extension?: string | null;
             /** Owner Id */
             owner_id?: string;
             /** Details */
@@ -4843,6 +4849,8 @@ export interface components {
             email?: string | null;
             /** Phone */
             phone?: string | null;
+            /** Phone Extension */
+            phone_extension?: string | null;
             /** Client Id */
             client_id: string;
         };
@@ -4862,6 +4870,8 @@ export interface components {
             email?: string | null;
             /** Phone */
             phone?: string | null;
+            /** Phone Extension */
+            phone_extension?: string | null;
         };
         /** ContactPatch */
         ContactPatch: {
@@ -4881,6 +4891,8 @@ export interface components {
             email?: string | null;
             /** Phone */
             phone?: string | null;
+            /** Phone Extension */
+            phone_extension?: string | null;
             /** Archived */
             archived?: boolean;
             /** Reason */

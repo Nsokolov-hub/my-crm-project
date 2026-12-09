@@ -202,13 +202,29 @@ def issued_invoice_lines(db, execution_id: str) -> list[dict]:
     ]
 
 
+def _line_with_card_manufacturer(db, line: dict) -> dict:
+    from app.crm.models import Nomenclature
+
+    product = dict(line.get("product") or {})
+    if not product.get("manufacturer") and line.get("quote_item_id"):
+        quote = db.get(QuoteItem, line["quote_item_id"])
+        nomenclature = db.get(Nomenclature, quote.nomenclature_id) if quote else None
+        if nomenclature and nomenclature.manufacturer:
+            product["manufacturer"] = nomenclature.manufacturer
+            return {**line, "product": product}
+    return line
+
+
 def customer_line(line: dict, template: dict) -> dict:
     product = line["product"]
     group = line.get("product_group") or {}
     product_type = {"reference_standards": "Стандартный образец", "standards": "Стандартный образец",
-                    "columns": "Колонка", "reagents": "Реактив", "strains": "Штамм"}.get(group.get("slug"), group.get("name", ""))
+                    "columns": "Колонка", "equipment": "Оборудование", "reagents": "Реактив",
+                    "strains": "Штамм"}.get(group.get("slug"), group.get("name", ""))
+    manufacturer = str(product.get("manufacturer") or "").strip("() ")
     description = " ".join(str(value) for value in (
         product_type, product["name"],
+        f"({manufacturer})" if manufacturer and manufacturer != "0" else None,
         "(" + str(product["packaging"]).strip("() ") + ")" if product.get("packaging") else None,
         f"Арт. {product['article']}" if product.get("article") else None,
     ) if value)
@@ -337,7 +353,7 @@ def issue_proposal(request_id: str, data: ProposalIn, db: DB, user: Actor):
             calc,
             "proposal",
             number,
-            [customer_line(row, calc.snapshot["profile"]["template"]) for row in calc.snapshot["lines"]],
+            [customer_line(_line_with_card_manufacturer(db, row), calc.snapshot["profile"]["template"]) for row in calc.snapshot["lines"]],
             valid_until,
             data.terms,
         )
@@ -525,7 +541,7 @@ def issue_invoice(request_id: str, data: InvoiceIn, db: DB, user: Actor):
                 issued_invoice_lines(db, execution.id),
                 calc.snapshot["profile"],
             )
-            line = customer_line(part, calc.snapshot["profile"]["template"])
+            line = customer_line(_line_with_card_manufacturer(db, part), calc.snapshot["profile"]["template"])
             line["execution_id"] = execution.id
             lines.append(line)
         number = next_number(db, req.seller_id, "invoice")

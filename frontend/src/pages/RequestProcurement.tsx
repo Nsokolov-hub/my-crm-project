@@ -17,18 +17,22 @@ export function RequestRfqs({
   requestNumber,
   launchItemIds = [],
   onLaunchConsumed,
+  launchMailItemIds = [],
+  onLaunchMailConsumed,
 }: {
   requestId: string;
   requestNumber?: string;
   launchItemIds?: string[];
   onLaunchConsumed?: () => void;
+  launchMailItemIds?: string[];
+  onLaunchMailConsumed?: () => void;
 }) {
   const [selected, setSelected] = useState<Entity>();
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<unknown>();
   const [revision, setRevision] = useState(0);
   const [launching, setLaunching] = useState(launchItemIds.length > 0);
-  const [mailing, setMailing] = useState(false);
+  const [mailing, setMailing] = useState(launchMailItemIds.length > 0);
   const items = useApi<Page>(`/requests/${requestId}/supplier-mail/items`);
   const fields: Field[] = [
     {
@@ -75,12 +79,21 @@ export function RequestRfqs({
         <SupplierMailEditor
           requestId={requestId}
           requestNumber={requestNumber}
+          items={items.data?.items}
           itemIds={
-            launchItemIds.length ? launchItemIds : (items.data?.items || []).map((r) => r.id)
+            launchMailItemIds.length
+              ? launchMailItemIds
+              : launchItemIds.length
+                ? launchItemIds
+                : (items.data?.items || []).map((r) => r.id)
           }
-          onClose={() => setMailing(false)}
+          onClose={() => {
+            setMailing(false);
+            onLaunchMailConsumed?.();
+          }}
           onSuccess={() => {
             setMailing(false);
+            onLaunchMailConsumed?.();
             setRevision((v) => v + 1);
           }}
         />

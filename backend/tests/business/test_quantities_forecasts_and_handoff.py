@@ -38,7 +38,7 @@ def test_quantity_is_independent_of_quote_and_initial_demand(crm, quantity):  # 
     calculation = cmd(crm, f"/requests/{req['id']}/calculations", data)
     assert Decimal(calculation["snapshot"]["totals"]["purchase_rub"]) == Decimal(quantity) * 1000
     proposal, execution = release(crm, req, calculation, quantity)
-    assert proposal["snapshot"]["lines"][0]["description"] == "Стандартный образец Sample (100 mg) Арт. A123"
+    assert proposal["snapshot"]["lines"][0]["description"] == "Стандартный образец Sample (Aozeal) (100 mg) Арт. A123"
     assert proposal["snapshot"]["signature"] == {"name": "Гильмутдинов Т.Ф", "position": "Генеральный директор"}
     assert "bank_details" not in proposal["snapshot"]
     invoice = cmd(crm, f"/requests/{req['id']}/invoices", {

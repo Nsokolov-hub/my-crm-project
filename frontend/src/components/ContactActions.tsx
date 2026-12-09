@@ -6,6 +6,7 @@ export function PhoneLinks({ value }: { value: unknown }) {
   return (
     <span className="contact-actions">
       {value
+        .replace(/[,;]\s*((?:доб\.?|вн\.?|ext\.?|x|#)\s*\d{1,6})/gi, ' $1')
         .split(/[,;]/)
         .map((part) => part.trim())
         .filter(Boolean)

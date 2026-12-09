@@ -9,17 +9,20 @@ import type { Entity, Page } from '../lib/types';
 export function SupplierMailEditor({
   requestId,
   itemIds,
+  items,
   requestNumber,
   onClose,
   onSuccess,
 }: {
   requestId: string;
   itemIds: string[];
+  items?: Entity[];
   requestNumber?: string;
   onClose: () => void;
   onSuccess: () => void;
 }) {
   const [suppliers, setSuppliers] = useState<Entity[]>([]);
+  const [selectedItemIds, setSelectedItemIds] = useState<string[]>(itemIds);
   const [chosen, setChosen] = useState('');
   const [intro, setIntro] = useState('Dear Colleagues,\n\nPlease send us offer for:');
   const [subject, setSubject] = useState(`Request ${requestNumber || ''}`);
@@ -33,14 +36,18 @@ export function SupplierMailEditor({
     `/counterparties?kind=supplier&favorite=true&page=${favoritePage}&page_size=${favoritePageSize}`,
   );
   useEffect(() => {
+    setSelectedItemIds(itemIds);
+  }, [itemIds]);
+  useEffect(() => {
     if (favorites.data?.total === undefined) return;
     const lastPage = Math.max(1, Math.ceil(favorites.data.total / favoritePageSize));
     if (favoritePage > lastPage) setFavoritePage(lastPage);
   }, [favorites.data?.total, favoritePage]);
   const command = useCommand();
+  const positionRows = (items || []).filter((row) => Boolean(row.description));
   const body = {
     supplier_ids: suppliers.map((s) => s.id),
-    item_ids: itemIds,
+    item_ids: selectedItemIds,
     introduction: intro,
     cc: cc
       .split(/[;,\s]+/)
@@ -100,8 +107,84 @@ export function SupplierMailEditor({
         <ErrorBox error={error || command.error} />
         <p>
           Для каждого поставщика создаётся отдельное письмо с таблицей в тексте. Выбрано позиций:{' '}
-          {itemIds.length}.
+          {selectedItemIds.length}.
         </p>
+        {positionRows.length > 0 && (
+          <section className="supplier-mail-positions" aria-label="Позиции к запросу">
+            <div className="inline-actions">
+              <strong>
+                Позиции к запросу ({selectedItemIds.length} из {positionRows.length})
+              </strong>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setSelectedItemIds(positionRows.map((row) => row.id));
+                  setPreview(undefined);
+                }}
+              >
+                Выбрать все
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setSelectedItemIds([]);
+                  setPreview(undefined);
+                }}
+              >
+                Снять все
+              </Button>
+            </div>
+            <DataTable
+              rows={positionRows}
+              columns={[
+                {
+                  key: 'select',
+                  label: '',
+                  sortable: false,
+                  render: (row) => (
+                    <input
+                      type="checkbox"
+                      aria-label={`Включить позицию ${String(row.description)}`}
+                      checked={selectedItemIds.includes(row.id)}
+                      onChange={(e) => {
+                        setSelectedItemIds((current) =>
+                          e.target.checked
+                            ? [...current.filter((id) => id !== row.id), row.id]
+                            : current.filter((id) => id !== row.id),
+                        );
+                        setPreview(undefined);
+                      }}
+                    />
+                  ),
+                },
+                {
+                  key: 'position_number',
+                  label: '№',
+                  render: (row) => String(row.position_number ?? '—'),
+                },
+                { key: 'description', label: 'Наименование' },
+                {
+                  key: 'packaging',
+                  label: 'Фасовка / кол-во',
+                  render: (row) =>
+                    [
+                      row.packaging,
+                      row.quantity && `${String(row.quantity)} ${String(row.unit || '')}`.trim(),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || '—',
+                },
+                {
+                  key: 'cas',
+                  label: 'CAS / Артикул',
+                  render: (row) => [row.cas, row.article].filter(Boolean).join(' · ') || '—',
+                },
+              ]}
+            />
+          </section>
+        )}
         <div className="inline-actions">
           <DirectorySelect
             field={{
@@ -230,7 +313,7 @@ export function SupplierMailEditor({
           />
         </label>
         <Button
-          disabled={!suppliers.length || !itemIds.length}
+          disabled={!suppliers.length || !selectedItemIds.length}
           busy={command.busy}
           onClick={() => void showPreview()}
         >

@@ -35,6 +35,34 @@
   }
 }
 
+.phone-input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px;
+  gap: 8px;
+}
+
+.client-contacts-editor {
+  display: grid;
+  gap: 12px;
+}
+
+.client-contact-draft {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--theme-border, #e9eaf0);
+  border-radius: 10px;
+  background: var(--theme-surface-alt, #faf9fc);
+}
+
+.client-contact-draft-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .directory-select > input {
   width: 100%;
 }

@@ -41,7 +41,8 @@ export type Field = {
     | 'json'
     | 'tel'
     | 'week'
-    | 'counterparty-details';
+    | 'counterparty-details'
+    | 'contacts-list';
   required?: boolean;
   placeholder?: string;
   help?: string;

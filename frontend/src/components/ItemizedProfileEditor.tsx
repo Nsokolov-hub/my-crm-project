@@ -93,6 +93,7 @@ const groupNames: Record<string, string> = {
   reference_standards: 'Стандартные образцы',
   reagents: 'Реактивы',
   columns: 'Колонки',
+  equipment: 'Оборудование',
   lab_glassware: 'Лабораторная посуда',
   other: 'Другое',
 };

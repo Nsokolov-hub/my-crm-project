@@ -18265,6 +18265,18 @@
             ],
             "title": "Phone"
           },
+          "phone_extension": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Extension"
+          },
           "owner_id": {
             "anyOf": [
               {
@@ -18293,6 +18305,14 @@
               }
             ],
             "title": "Source"
+          },
+          "contacts": {
+            "items": {
+              "$ref": "#/components/schemas/ContactInput"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Contacts"
           }
         },
         "additionalProperties": false,
@@ -18371,6 +18391,18 @@
               }
             ],
             "title": "Phone"
+          },
+          "phone_extension": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Extension"
           },
           "owner_id": {
             "type": "string",
@@ -18494,6 +18526,18 @@
             ],
             "title": "Phone"
           },
+          "phone_extension": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Extension"
+          },
           "client_id": {
             "type": "string",
             "title": "Client Id"
@@ -18586,6 +18630,18 @@
               }
             ],
             "title": "Phone"
+          },
+          "phone_extension": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Extension"
           }
         },
         "additionalProperties": false,
@@ -18676,6 +18732,18 @@
               }
             ],
             "title": "Phone"
+          },
+          "phone_extension": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Extension"
           },
           "archived": {
             "type": "boolean",

@@ -6,6 +6,39 @@ import type { Entity } from '../../lib/types';
 import { QuoteTransport, TransportSummary } from './CalculationTransport';
 import { detailLabels } from './model';
 
+function sumBreakdownValues(rows: Entity[], getter: (row: Entity) => unknown): number | undefined {
+  let sum = 0;
+  let count = 0;
+  for (const row of rows) {
+    const raw = getter(row);
+    if (raw === null || raw === undefined || raw === '') continue;
+    const num = Number(raw);
+    if (Number.isFinite(num)) {
+      sum += num;
+      count += 1;
+    }
+  }
+  return count ? Math.round(sum * 100) / 100 : undefined;
+}
+
+function averageBreakdownValues(
+  rows: Entity[],
+  getter: (row: Entity) => unknown,
+): number | undefined {
+  let sum = 0;
+  let count = 0;
+  for (const row of rows) {
+    const raw = getter(row);
+    if (raw === null || raw === undefined || raw === '') continue;
+    const num = Number(raw);
+    if (Number.isFinite(num)) {
+      sum += num;
+      count += 1;
+    }
+  }
+  return count ? Math.round((sum / count) * 100) / 100 : undefined;
+}
+
 export function CalculationBreakdown({ snapshot }: { snapshot: Entity }) {
   const auth = useAuth();
   const totals = (snapshot.totals || {}) as Entity;
@@ -26,6 +59,38 @@ export function CalculationBreakdown({ snapshot }: { snapshot: Entity }) {
             description: 'Другие позиции волны',
             quantity: distribution.existing_quantity,
             detail: {},
+          },
+        ]
+      : []),
+    ...(lines.length > 0
+      ? [
+          {
+            id: 'calculation-summary',
+            isSummary: true,
+            description: 'Итого / среднее',
+            quantity: sumBreakdownValues(lines, (line) => line.quantity),
+            detail: {
+              cost: sumBreakdownValues(lines, (line) =>
+                Number(line.quantity) > 0 && (line.detail as Entity | undefined)?.cost != null
+                  ? Number((line.detail as Entity).cost) / Number(line.quantity)
+                  : undefined,
+              ),
+              sale_total: sumBreakdownValues(lines, (line) =>
+                Number(line.quantity) > 0 && (line.detail as Entity | undefined)?.sale_total != null
+                  ? Number((line.detail as Entity).sale_total) / Number(line.quantity)
+                  : undefined,
+              ),
+              profit: sumBreakdownValues(lines, (line) =>
+                Number(line.quantity) > 0 && (line.detail as Entity | undefined)?.profit != null
+                  ? Number((line.detail as Entity).profit) / Number(line.quantity)
+                  : undefined,
+              ),
+              profitability_percent: averageBreakdownValues(
+                lines,
+                (line) =>
+                  displayCalculationMetrics((line.detail || {}) as Entity).profitability_percent,
+              ),
+            },
           },
         ]
       : []),
@@ -88,21 +153,25 @@ export function CalculationBreakdown({ snapshot }: { snapshot: Entity }) {
       )}
       <DataTable<Entity>
         className="calculation-overview"
+        rowClassName={(row) => (row.id === 'calculation-summary' ? 'summary-table-row' : '')}
         rows={rows}
         columns={[
           {
             key: 'description',
             label: 'Товар',
-            render: (row) => (
-              <span className="calculation-product">
+            render: (row) =>
+              row.isSummary ? (
                 <strong>{String(row.description || '')}</strong>
-                <span className="calculation-manufacturer">
-                  {String((row.product as Entity | undefined)?.manufacturer || '—')}
+              ) : (
+                <span className="calculation-product">
+                  <strong>{String(row.description || '')}</strong>
+                  <span className="calculation-manufacturer">
+                    {String((row.product as Entity | undefined)?.manufacturer || '—')}
+                  </span>
+                  <small>Арт. {String((row.product as Entity | undefined)?.article || '—')}</small>
+                  {Boolean(row.product) && <QuoteTransport row={row.product as Entity} />}
                 </span>
-                <small>Арт. {String((row.product as Entity | undefined)?.article || '—')}</small>
-                {Boolean(row.product) && <QuoteTransport row={row.product as Entity} />}
-              </span>
-            ),
+              ),
           },
           {
             key: 'supplier_name',
@@ -122,9 +191,11 @@ export function CalculationBreakdown({ snapshot }: { snapshot: Entity }) {
               (row.detail as Entity | undefined)?.[key] == null
                 ? '—'
                 : metric(
-                    Number(row.quantity) > 0
-                      ? Number((row.detail as Entity)[key]) / Number(row.quantity)
-                      : undefined,
+                    row.isSummary
+                      ? Number((row.detail as Entity)[key])
+                      : Number(row.quantity) > 0
+                        ? Number((row.detail as Entity)[key]) / Number(row.quantity)
+                        : undefined,
                   ),
           })),
           {

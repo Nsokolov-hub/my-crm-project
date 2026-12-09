@@ -84,6 +84,7 @@ export function RequestDetail() {
   const [revision, setRevision] = useState(0);
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
   const [rfqItemIds, setRfqItemIds] = useState<string[]>([]);
+  const [mailItemIds, setMailItemIds] = useState<string[]>([]);
   const [quoteItemIds, setQuoteItemIds] = useState<string[]>([]);
   const [reductionQuoteItemIds, setReductionQuoteItemIds] = useState<string[]>([]);
   const reductions = useApi<Page>(
@@ -323,6 +324,17 @@ export function RequestDetail() {
               >
                 Создать запрос поставщику
               </Button>
+              <Button
+                variant="secondary"
+                disabled={selectedItemIds.size === 0}
+                title={selectedItemIds.size ? undefined : 'Сначала выберите позиции заявки'}
+                onClick={() => {
+                  setMailItemIds([...selectedItemIds]);
+                  selectTab('rfqs');
+                }}
+              >
+                Сформировать запрос поставщикам в почту
+              </Button>
             </div>
           </details>
           <ErrorBox error={start.error} />
@@ -432,6 +444,8 @@ export function RequestDetail() {
           requestNumber={String(row.number || '')}
           launchItemIds={rfqItemIds}
           onLaunchConsumed={() => setRfqItemIds([])}
+          launchMailItemIds={mailItemIds}
+          onLaunchMailConsumed={() => setMailItemIds([])}
         />
       )}
       {tab === 'quotes' && (

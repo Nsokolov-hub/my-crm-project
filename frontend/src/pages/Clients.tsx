@@ -62,6 +62,14 @@ const callProspectFields: Field[] = [
   { name: 'tax_id', label: 'ИНН', required: true },
   { name: 'phone', label: 'Телефон', type: 'tel' },
   { name: 'email', label: 'E-mail', type: 'email' },
+  {
+    name: 'contacts',
+    label: 'Контакты',
+    type: 'contacts-list',
+    value: [],
+    wide: true,
+    help: 'Можно сразу добавить одно или несколько контактных лиц.',
+  },
 ];
 
 function CallHistory({ clientId }: { clientId: string }) {
@@ -385,7 +393,10 @@ export function Clients() {
           method={form === 'edit' ? 'PATCH' : 'POST'}
           fields={
             form === 'edit'
-              ? [...editableClientFields, ...(canReassign ? [reassignmentReasonField] : [])]
+              ? [
+                  ...editableClientFields.filter((field) => field.name !== 'contacts'),
+                  ...(canReassign ? [reassignmentReasonField] : []),
+                ]
               : callFields
           }
           initial={form === 'edit' ? selected : { client_id: selected.id }}

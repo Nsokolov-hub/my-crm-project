@@ -472,6 +472,10 @@ def _customs_by_group(profile) -> tuple[dict, dict[str, Decimal]]:
             rules[group] = {"product_group_slug": group, "type": "NONE", "value": "0"}
         else:
             rules[group] = rule
+    if "equipment" not in rules:
+        rules["equipment"] = {"product_group_slug": "equipment", "type": "NONE", "value": "0"}
+        if "columns" in fees:
+            fees.setdefault("equipment", Decimal("72800"))
     return rules, fees
 
 
@@ -810,11 +814,15 @@ def itemized_profile() -> dict:
             {"product_group_slug": "reference_standards", "type": "PERCENTAGE", "value": "5"},
             {"product_group_slug": "reagents", "type": "PERCENTAGE", "value": "5"},
             {"product_group_slug": "columns", "type": "NONE", "value": "0"},
+            {"product_group_slug": "equipment", "type": "NONE", "value": "0"},
             {"product_group_slug": "strains", "type": "PERCENTAGE", "value": "12"},
             {"product_group_slug": "lab_glassware", "type": "PERCENTAGE", "value": "5"},
             {"product_group_slug": "other", "type": "PERCENTAGE", "value": "5"},
         ],
         "customs_fee_brackets": customs_fee_brackets_2026(),
-        "customs_fee_overrides": [{"product_group_slug": "columns", "amount": "73800"}],
+        "customs_fee_overrides": [
+            {"product_group_slug": "columns", "amount": "73800"},
+            {"product_group_slug": "equipment", "amount": "72800"},
+        ],
         "tax_category": "НДС 22%", "template": {"title": "Коммерческое предложение", "show_cas": True, "show_manufacturer": False},
     }

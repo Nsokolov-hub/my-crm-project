@@ -55,6 +55,7 @@ def checked_details(details: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 PHONE_EXTENSION = re.compile(r'\s*(?:доб\.?|вн\.?|ext\.?|x|#)\s*\d{1,6}\s*$', re.IGNORECASE)
+PHONE_EXTENSION_SEPARATOR = re.compile(r'[,;]\s*((?:доб\.?|вн\.?|ext\.?|x|#)\s*\d{1,6})', re.IGNORECASE)
 PHONE_CHARS = re.compile(r'\+?[\d\s().\-]+')
 # Digits of a whole international number for countries with one fixed length (Russia and Kazakhstan, the CIS,
 # North America); other countries are checked by the general 10–15 digits only.
@@ -62,6 +63,18 @@ PHONE_LENGTHS = {'375': 12, '374': 11, '373': 11, '380': 12, '992': 12, '993': 1
                  '998': 12, '7': 11, '1': 11}
 PHONE_MESSAGE = ('Телефон указан неверно: 10–15 цифр с кодом города или страны, например +7 495 123-45-67. '
                  'Добавочный — «доб. 123», несколько номеров — через запятую')
+
+
+def merge_phone_extension(phone: str | None, extension: str | None) -> str | None:
+    if not extension or not extension.strip():
+        return phone
+    raw_ext = re.sub(r'^\s*(?:доб\.?|вн\.?|ext\.?|x|#)\s*', '', extension.strip(), flags=re.IGNORECASE)
+    if not raw_ext.isdigit() or not 1 <= len(raw_ext) <= 6:
+        raise ValueError(PHONE_MESSAGE)
+    if not phone or not phone.strip():
+        raise ValueError(PHONE_MESSAGE)
+    base = PHONE_EXTENSION.sub('', phone.strip()).rstrip(' ,;')
+    return f'{base} доб. {raw_ext}'
 
 
 def checked_phone(value: str | None) -> str | None:
@@ -74,7 +87,8 @@ def checked_phone(value: str | None) -> str | None:
     if value is None or not value.strip():
         return None
     value = value.strip()
-    for part in re.split(r'[,;]', value):
+    normalized = PHONE_EXTENSION_SEPARATOR.sub(r' \1', value)
+    for part in re.split(r'[,;]', normalized):
         number = PHONE_EXTENSION.sub('', part.strip())
         if not number or not PHONE_CHARS.fullmatch(number) or '+' in number[1:]:
             raise ValueError(PHONE_MESSAGE)
@@ -88,6 +102,28 @@ def checked_phone(value: str | None) -> str | None:
     return value
 
 
+class ContactInput(Input):
+    name: str = Field(min_length=1, max_length=250)
+    position: str | None = Field(default=None, max_length=200)
+    department: str | None = Field(default=None, max_length=200)
+    purchase_area: str | None = Field(default=None, max_length=500)
+    comment: str | None = Field(default=None, max_length=10000)
+    email: EmailStr | None = None
+    phone: str | None = Field(default=None, max_length=100)
+    phone_extension: str | None = Field(default=None, max_length=20)
+
+    @field_validator('phone')
+    @classmethod
+    def phone_format(cls, value):
+        return checked_phone(value)
+
+    @model_validator(mode='after')
+    def apply_phone_extension(self):
+        if self.phone_extension:
+            self.phone = checked_phone(merge_phone_extension(self.phone, self.phone_extension))
+        return self
+
+
 class ClientInput(Input):
     name: str = Field(min_length=1, max_length=250)
     kind: Literal['client', 'supplier', 'both'] = 'client'
@@ -97,9 +133,11 @@ class ClientInput(Input):
     in_belarus: bool = False
     email: EmailStr | None = None
     phone: str | None = Field(default=None, max_length=100)
+    phone_extension: str | None = Field(default=None, max_length=20)
     owner_id: str | None = None
     details: dict[str, Any] = {}
     source: str | None = Field(default=None, max_length=250)
+    contacts: list[ContactInput] = Field(default_factory=list, max_length=100)
 
     @field_validator('phone')
     @classmethod
@@ -113,6 +151,8 @@ class ClientInput(Input):
 
     @model_validator(mode='after')
     def cold_clients_only(self):
+        if self.phone_extension:
+            self.phone = checked_phone(merge_phone_extension(self.phone, self.phone_extension))
         if self.client_base == 'cold' and self.kind != 'client':
             raise ValueError('В базе обзвона могут быть только клиенты')
         return self
@@ -136,6 +176,7 @@ class ClientPatch(Input):
     in_belarus: bool = Field(default=None)
     email: EmailStr | None = None
     phone: str | None = None
+    phone_extension: str | None = Field(default=None, max_length=20)
     owner_id: str = Field(default=None)
     details: dict[str, Any] = Field(default=None)
     reason: str | None = None
@@ -149,6 +190,12 @@ class ClientPatch(Input):
     @classmethod
     def known_details(cls, value):
         return checked_details(value)
+
+    @model_validator(mode='after')
+    def apply_phone_extension(self):
+        if self.phone_extension:
+            self.phone = checked_phone(merge_phone_extension(self.phone, self.phone_extension))
+        return self
 
 
 class CounterpartyArchiveInput(Input):
@@ -165,21 +212,6 @@ class CounterpartyMergeInput(Input):
     idempotency_key: str = Field(min_length=8, max_length=128)
 
 
-class ContactInput(Input):
-    name: str = Field(min_length=1, max_length=250)
-    position: str | None = Field(default=None, max_length=200)
-    department: str | None = Field(default=None, max_length=200)
-    purchase_area: str | None = Field(default=None, max_length=500)
-    comment: str | None = Field(default=None, max_length=10000)
-    email: EmailStr | None = None
-    phone: str | None = Field(default=None, max_length=100)
-
-    @field_validator('phone')
-    @classmethod
-    def phone_format(cls, value):
-        return checked_phone(value)
-
-
 class ContactPatch(Input):
     version: int
     name: str = Field(default=None, min_length=1, max_length=250)
@@ -189,6 +221,7 @@ class ContactPatch(Input):
     comment: str | None = Field(default=None, max_length=10000)
     email: EmailStr | None = None
     phone: str | None = None
+    phone_extension: str | None = Field(default=None, max_length=20)
     archived: bool = Field(default=None)
     reason: str | None = None
 
@@ -196,6 +229,12 @@ class ContactPatch(Input):
     @classmethod
     def phone_format(cls, value):
         return checked_phone(value)
+
+    @model_validator(mode='after')
+    def apply_phone_extension(self):
+        if self.phone_extension:
+            self.phone = checked_phone(merge_phone_extension(self.phone, self.phone_extension))
+        return self
 
 
 class ContactCreateInput(ContactInput):

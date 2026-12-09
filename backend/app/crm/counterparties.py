@@ -126,7 +126,7 @@ def counterparty_owners(user: User = Depends(current_user), db: Session = Depend
 def create_client(body: ClientInput, idempotency_key: str | None = Header(default=None),
                   user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
     require_permission(db, user, 'clients.write')
-    data = body.model_dump()
+    data = body.model_dump(exclude={'contacts', 'phone_extension'})
     data['owner_id'] = body.owner_id or user.id
     if data['owner_id'] != user.id:
         require_permission(db, user, 'requests.assign')
@@ -134,6 +134,13 @@ def create_client(body: ClientInput, idempotency_key: str | None = Header(defaul
     def operation() -> dict[str, Any]:
         active_user(db, data['owner_id'])
         result = save(db, user, Counterparty(**data), 'counterparty')
+        for contact in body.contacts:
+            save(
+                db,
+                user,
+                Contact(client_id=result['id'], **contact.model_dump(exclude={'phone_extension'})),
+                'contact',
+            )
         return counterparty_view(db, db.get(Counterparty, result['id']), user)
 
     return replayable(db, user, idempotency_key, 'counterparties.create', body.model_dump(mode='json'), operation)
@@ -201,7 +208,7 @@ def edit_client(entity_id: str, body: ClientPatch, idempotency_key: str | None =
         if row.client_base == 'cold' and body.kind in ('supplier', 'both'):
             raise DomainError('WORKING_CLIENT_REQUIRED', 'Сначала переведите контрагента в рабочую базу', 422, 'kind')
 
-        for k, v in body.model_dump(exclude_unset=True, exclude={'version', 'reason'}).items():
+        for k, v in body.model_dump(exclude_unset=True, exclude={'version', 'reason', 'phone_extension'}).items():
             setattr(row, k, v)
         row.version += 1
         audit(db, user, 'counterparty', row.id, 'updated', before, serialize(row), body.reason)
@@ -469,7 +476,7 @@ def create_contact(entity_id: str, body: ContactInput, idempotency_key: str | No
     def operation() -> dict[str, Any]:
         if client.client_base != 'working' or client.archived:
             raise DomainError('WORKING_CLIENT_REQUIRED', 'Выберите действующего контрагента рабочей базы', 422)
-        return save(db, user, Contact(client_id=entity_id, **body.model_dump()), 'contact')
+        return save(db, user, Contact(client_id=entity_id, **body.model_dump(exclude={'phone_extension'})), 'contact')
 
     return replayable(db, user, idempotency_key, f'contacts.create:{entity_id}', body.model_dump(mode='json'), operation)
 
@@ -516,7 +523,7 @@ def edit_contact(entity_id: str, body: ContactPatch, idempotency_key: str | None
         check_client(db, user, row.client_id, 'clients.write')
         check_version(row, body.version)
         before = serialize(row)
-        for k, v in body.model_dump(exclude_unset=True, exclude={'version', 'reason'}).items():
+        for k, v in body.model_dump(exclude_unset=True, exclude={'version', 'reason', 'phone_extension'}).items():
             setattr(row, k, v)
         row.version += 1
         audit(db, user, 'contact', row.id, 'updated', before, serialize(row), body.reason)
