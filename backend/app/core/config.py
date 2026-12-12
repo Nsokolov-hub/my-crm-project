@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     smtp_password: str = ''
     smtp_from: str = ''
     smtp_starttls: bool = True
+    crm_personal_smtp_hosts: str = 'smtp.yandex.ru,smtp.mail.ru,smtp.gmail.com'
     # Site integration (docs/site-integration.md): addresses the site server calls from, comma-separated
     # IPs or CIDR ranges. Empty means any address in development; production then refuses every call.
     site_integration_allowed_ips: str = ''

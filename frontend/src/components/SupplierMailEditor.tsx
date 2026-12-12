@@ -9,7 +9,7 @@ import type { Entity, Page } from '../lib/types';
 export function SupplierMailEditor({
   requestId,
   itemIds,
-  items,
+  items = [],
   requestNumber,
   onClose,
   onSuccess,
@@ -24,6 +24,7 @@ export function SupplierMailEditor({
   const [suppliers, setSuppliers] = useState<Entity[]>([]);
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>(itemIds);
   const [chosen, setChosen] = useState('');
+  const [group, setGroup] = useState('');
   const [intro, setIntro] = useState('Dear Colleagues,\n\nPlease send us offer for:');
   const [subject, setSubject] = useState(`Request ${requestNumber || ''}`);
   const [cc, setCc] = useState('info@ogk-chem.ru');
@@ -44,10 +45,17 @@ export function SupplierMailEditor({
     if (favoritePage > lastPage) setFavoritePage(lastPage);
   }, [favorites.data?.total, favoritePage]);
   const command = useCommand();
-  const positionRows = (items || []).filter((row) => Boolean(row.description));
+  const groupByItem = new Map(items.map((item) => [item.id, String(item.rfq_group ?? '')]));
+  const groups = [...new Set([...groupByItem.values()].filter(Boolean))].sort((left, right) =>
+    left.localeCompare(right, 'ru', { numeric: true }),
+  );
+  const matchesGroup = (id: string) => !group || groupByItem.get(id) === group;
+  const positionRows = items.filter((row) => row.description && matchesGroup(row.id));
+  const selectedIds = selectedItemIds.filter(matchesGroup);
   const body = {
-    supplier_ids: suppliers.map((s) => s.id),
-    item_ids: selectedItemIds,
+    supplier_ids: suppliers.map((supplier) => supplier.id),
+    item_ids: selectedIds,
+    ...(group ? { rfq_group: group } : {}),
     introduction: intro,
     cc: cc
       .split(/[;,\s]+/)
@@ -105,21 +113,43 @@ export function SupplierMailEditor({
     <Modal title="Письма поставщикам" wide onClose={onClose}>
       <div className="form-body">
         <ErrorBox error={error || command.error} />
+        {(groups.length > 0 || group) && (
+          <label className="field">
+            Группа отправки запроса
+            <select
+              value={group}
+              disabled={command.busy}
+              onChange={(event) => {
+                setGroup(event.target.value);
+                setPreview(undefined);
+              }}
+            >
+              <option value="">Все выбранные позиции</option>
+              {groups.map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <p>
           Для каждого поставщика создаётся отдельное письмо с таблицей в тексте. Выбрано позиций:{' '}
-          {selectedItemIds.length}.
+          {selectedIds.length}.
         </p>
         {positionRows.length > 0 && (
           <section className="supplier-mail-positions" aria-label="Позиции к запросу">
             <div className="inline-actions">
               <strong>
-                Позиции к запросу ({selectedItemIds.length} из {positionRows.length})
+                Позиции к запросу ({selectedIds.length} из {positionRows.length})
               </strong>
               <Button
                 type="button"
                 variant="ghost"
+                disabled={command.busy}
                 onClick={() => {
-                  setSelectedItemIds(positionRows.map((row) => row.id));
+                  setSelectedItemIds((current) => [
+                    ...current.filter((id) => !matchesGroup(id)),
+                    ...positionRows.map((row) => row.id),
+                  ]);
                   setPreview(undefined);
                 }}
               >
@@ -128,8 +158,9 @@ export function SupplierMailEditor({
               <Button
                 type="button"
                 variant="ghost"
+                disabled={command.busy}
                 onClick={() => {
-                  setSelectedItemIds([]);
+                  setSelectedItemIds((current) => current.filter((id) => !matchesGroup(id)));
                   setPreview(undefined);
                 }}
               >
@@ -147,7 +178,8 @@ export function SupplierMailEditor({
                     <input
                       type="checkbox"
                       aria-label={`Включить позицию ${String(row.description)}`}
-                      checked={selectedItemIds.includes(row.id)}
+                      checked={selectedIds.includes(row.id)}
+                      disabled={command.busy}
                       onChange={(e) => {
                         setSelectedItemIds((current) =>
                           e.target.checked
@@ -313,7 +345,7 @@ export function SupplierMailEditor({
           />
         </label>
         <Button
-          disabled={!suppliers.length || !selectedItemIds.length}
+          disabled={!suppliers.length || !selectedIds.length}
           busy={command.busy}
           onClick={() => void showPreview()}
         >
@@ -324,7 +356,11 @@ export function SupplierMailEditor({
             <p>Получатели: {preview.map((row) => String(row.recipient)).join(', ')}</p>
             {body.cc.length > 0 && <p>Копия: {body.cc.join(', ')}</p>}
             <pre className="mail-preview">{String(preview[0]?.body || '')}</pre>
-            <Button disabled={!subject.trim()} busy={command.busy} onClick={() => void send()}>
+            <Button
+              disabled={!subject.trim() || !selectedIds.length}
+              busy={command.busy}
+              onClick={() => void send()}
+            >
               Отправить отдельные письма ({preview.length})
             </Button>
           </>

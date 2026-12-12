@@ -15,7 +15,7 @@ from app.core.db import DB
 from app.core.errors import error
 from app.core.models import User
 from app.core.security import Actor, check_request, has_request_permission, require_permission
-from app.core.service import advisory, audit, check_version, idem, lock, serialize
+from app.core.service import advisory, audit, check_version, idem, lock, notify, serialize
 from app.crm.imports import xlsx as literal_workbook
 from app.crm.manufacturers import ensure_manufacturer
 from app.crm.models import Counterparty, Nomenclature, Packing, RequestItem, TableImport
@@ -248,6 +248,10 @@ def create_quote(
         after=serialize(quote),
         reason=data.revision_reason,
     )
+    request = db.get(CRMRequest, request_id)
+    if request:
+        notify(db, request.owner_id, f"legacy-quote:{quote.id}",
+               f"По вашей заявке №{request.number} внесена квота", "request", request.id)
     return {"id": quote.id}
 
 
@@ -372,7 +376,10 @@ def rfq_workbook(db: Session, columns: list[str], rows: list[list], items: list[
             original_sheet = originals[import_id][1]
             original_row = reference['row_number']
             sheet.row_dimensions[row_index].height = original_sheet.row_dimensions[original_row].height
+            public_columns = supplier_columns(item)
             for original_column, name in enumerate(item.source_columns, 1):
+                if name not in public_columns:
+                    continue
                 destination_column = columns.index(name) + 1
                 source = original_sheet.cell(original_row, original_column)
                 target = sheet.cell(row_index, destination_column)
@@ -405,7 +412,9 @@ SITE_SOURCE_COLUMNS = ["Бренд", "Аналоги (сайт)"]
 
 
 def supplier_columns(item) -> list[str]:
-    return [] if list(item.source_columns or []) == SITE_SOURCE_COLUMNS else list(item.source_columns or [])
+    columns = list(item.source_columns or [])
+    group_column = (item.source_format or {}).get("rfq_group_column")
+    return [] if columns == SITE_SOURCE_COLUMNS else [column for column in columns if column != group_column]
 
 
 def rfq_table(db, items):
@@ -416,8 +425,10 @@ def rfq_table(db, items):
         columns = list(dict.fromkeys([*columns, *manual_columns]))
     rows = []
     for item in items:
-        if supplier_columns(item):
-            values = dict(zip(item.source_columns, item.source_values, strict=True))
+        public_columns = supplier_columns(item)
+        if public_columns:
+            values = {column: value for column, value in zip(item.source_columns, item.source_values, strict=True)
+                      if column in public_columns}
         else:
             n = db.get(Nomenclature, item.nomenclature_id) if item.nomenclature_id else None
             p = db.get(Packing, item.packing_id) if item.packing_id else None

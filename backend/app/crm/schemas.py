@@ -322,6 +322,7 @@ class RequestCommentInput(Input):
 
 class ItemInput(Input):
     description: str | None = Field(default=None, min_length=1, max_length=10000)
+    rfq_group: str | None = Field(default=None, min_length=1, max_length=100)
     product_group_id: str | None = None
     nomenclature_id: str | None = None
     packing_id: str | None = None
@@ -350,6 +351,7 @@ class ItemInput(Input):
 class ItemPatch(Input):
     version: int
     description: str = Field(default=None, min_length=1, max_length=10000)
+    rfq_group: str | None = Field(default=None, min_length=1, max_length=100)
     product_group_id: str | None = None
     nomenclature_id: str | None = None
     packing_id: str | None = None

@@ -176,3 +176,54 @@ def projection(db, user, rows, start, end, selected_currency=None):
                           "balance": value if day_anchor else None})
             day += timedelta(days=1)
     return summary, daily
+
+
+def ruble_analytics(summary, daily, parties, rate_profile):
+    """Translate the existing per-currency ledger views using the current management rates."""
+    rates = rate_profile["rates"]
+    flows = ("income", "expense", "planned_income", "planned_expense")
+    balances = ("opening_balance", "closing_balance", "current_balance")
+    active_currencies = {row["currency"] for row in summary if (
+        any(row[key] for key in flows) or any(row[key] is not None for key in balances)
+    )}
+
+    def amount(value):
+        return value.quantize(Decimal("0.01"))
+
+    def total(rows, field):
+        return sum((row[field] * rates[row["currency"]] for row in rows
+                    if row["currency"] in rates and row.get(field) is not None), Decimal(0))
+
+    def balance(rows, field):
+        amounts = [row for row in rows if row["currency"] in active_currencies]
+        if not amounts or any(row["currency"] not in rates or row.get(field) is None for row in amounts):
+            return None
+        return amount(total(amounts, field))
+
+    converted = {"currency": "RUB", **{key: amount(total(summary, key)) for key in flows},
+                 **{key: balance(summary, key) for key in balances}}
+    for key in ("prepayment_count", "deferred_count"):
+        converted[key] = sum(row[key] for row in summary)
+    converted["balance"] = converted["income"] - converted["expense"]
+
+    by_day = defaultdict(list)
+    for row in daily:
+        by_day[row["date"]].append(row)
+    converted_daily = [{"date": day, "currency": "RUB",
+                        **{key: amount(total(rows, key)) for key in flows},
+                        "balance": balance(rows, "balance")}
+                       for day, rows in sorted(by_day.items())]
+
+    turnover = defaultdict(list)
+    for (party_id, currency, direction), row in parties.items():
+        if currency in rates:
+            turnover[party_id, direction].append(row)
+    converted_parties = []
+    for (_, direction), rows in turnover.items():
+        rubles = total(rows, "amount")
+        denominator = total(summary, direction)
+        converted_parties.append({"counterparty_name": rows[0]["counterparty_name"],
+                                  "currency": "RUB", "direction": direction, "amount": amount(rubles),
+                                  "share_percent": rubles / denominator * 100 if denominator else Decimal(0)})
+    return {"summary": converted, "daily": converted_daily, "parties": converted_parties,
+            "profile": rate_profile["profile"], "missing_currencies": sorted(active_currencies - rates.keys())}

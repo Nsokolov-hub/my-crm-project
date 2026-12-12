@@ -26,7 +26,7 @@ from .models import Calculation, CommercialDocument, Execution, Wave, WaveAlloca
 router = APIRouter(tags=["Согласования и поставки"])
 
 CURRENT_PROPOSALS = ("issued", "sent", "accepted")
-AMOUNTS = ("quantity", "sales", "net", "profit", "logistics")
+AMOUNTS = ("quantity", "sales", "net", "profit", "logistics", "purchase", "purchase_priced_quantity")
 BASIS = ("Продажи — реальный объём: принятые клиентом позиции, в волне, где они распределены. Заявки волны, "
          "по которым КП ещё не принято, показаны отдельно («В КП») и в продажи не входят. Продажи с НДС, "
          "рентабельность — прибыль к продажам без НДС, как внутри волны: цены документов и текущие общие "
@@ -41,8 +41,11 @@ def line_amounts(line: dict, quantity: Decimal) -> dict[str, Decimal]:
     detail = line.get("detail") or {}
     net = dec(line["net"])
     profit = dec(detail["profit"]) if "profit" in detail else net - dec(detail.get("cost", "0"))
+    purchase = detail.get("purchase_rub")
     return {"quantity": quantity, "sales": dec(line["total"]) * factor, "net": net * factor,
-            "profit": profit * factor, "logistics": dec(detail.get("international_logistics", "0")) * factor}
+            "profit": profit * factor, "logistics": dec(detail.get("international_logistics", "0")) * factor,
+            "purchase": dec(purchase or "0") * factor,
+            "purchase_priced_quantity": quantity if purchase not in (None, "") else Decimal(0)}
 
 
 class Ledger:
@@ -65,6 +68,10 @@ class Ledger:
 
 def money(value: Decimal) -> str:
     return format(value.quantize(Decimal("0.01")), "f")
+
+
+def purchase_amount(amounts: dict[str, Decimal]) -> str | None:
+    return money(amounts["purchase"]) if amounts["quantity"] == amounts["purchase_priced_quantity"] else None
 
 
 def pieces(value: Decimal) -> str:
@@ -241,6 +248,8 @@ def wave_board(db: DB, user: Actor):
         if amounts and ledger.requests <= priced:
             card["summary"] = {
                 "sales": money(real["sales"]), "sale_net": money(real["net"]),
+                "purchase": purchase_amount(real) if not ledger.unpriced else None,
+                "offered_purchase": purchase_amount(ledger.offered) if not ledger.unpriced else None,
                 "logistics": money(real["logistics"]),
                 "logistics_per_unit": money(real["logistics"] / real["quantity"]) if real["quantity"] else None,
                 "accepted_quantity": pieces(real["quantity"]), "accepted_sales": money(real["sales"]),

@@ -23,7 +23,7 @@ from app.core.security import (
     require_permission,
     task_predicate,
 )
-from app.core.service import audit, check_version, idem, lock, notify, page, serialize
+from app.core.service import audit, check_version, idem, lock, notify, page, prefetch, serialize
 from app.crm.models import Request as CRMRequest
 
 from . import cashflow
@@ -73,12 +73,10 @@ def submit_review(db, user, kind, entity, title, snapshot, request_id=None, revi
     return row
 
 
-def review_calculation(db, user, calculation):
-    # The restriction applies to sales work, including users combining several roles.
-    if not can(db, user, "documents.write") or can(db, user, "approvals.decide"):
-        return
-    low = [
-        line
+def calculation_review_lines(calculation):
+    return [
+        {"description": line.get("description"), "article": (line.get("product") or {}).get("article"),
+         "markup_coefficient": (line.get("detail") or {}).get("markup_coefficient", "1")}
         for line in calculation.snapshot.get("lines", [])
         if (
             (line.get("product_group") or {}).get("slug") in ("reference_standards", "standards", "reagents")
@@ -89,6 +87,13 @@ def review_calculation(db, user, calculation):
         )
         and dec((line.get("detail") or {}).get("markup_coefficient", "1")) <= dec("1.25")
     ]
+
+
+def review_calculation(db, user, calculation):
+    # The restriction applies to sales work, including users combining several roles.
+    if not can(db, user, "documents.write") or can(db, user, "approvals.decide"):
+        return
+    low = calculation_review_lines(calculation)
     if low:
         submit_review(
             db,
@@ -99,13 +104,7 @@ def review_calculation(db, user, calculation):
             {
                 "calculation_id": calculation.id,
                 "digest": calculation.digest,
-                "lines": [
-                    {
-                        "description": line["description"],
-                        "markup_coefficient": line["detail"]["markup_coefficient"],
-                    }
-                    for line in low
-                ],
+                "lines": low,
             },
             calculation.request_id,
         )
@@ -130,15 +129,25 @@ class ReviewDecision(VersionCommand):
     outside_payment_days: bool = False
 
 
-def review_view(value: dict, access: RequestAccess) -> dict:
+def review_view(value: dict, access: RequestAccess, calculation: Calculation | None = None) -> dict:
     kind = value["kind"]
     request_id = value.get("request_id")
     snapshot = value.get("snapshot") or {}
-    if kind == "calculation" and not (
-        access.allows(request_id, "finance.calculations.read")
-        and access.allows(request_id, "finance.profit.read")
-    ):
-        snapshot = {"lines": [{"description": line.get("description")} for line in snapshot.get("lines", [])]}
+    if kind == "calculation":
+        lines = snapshot.get("lines", [])
+        if calculation and snapshot.get("digest") == calculation.digest and any("article" not in row for row in lines):
+            old_lines = calculation_review_lines(calculation)
+            if len(old_lines) == len(lines) and all(
+                original.get("description") == saved.get("description")
+                and original.get("markup_coefficient") == saved.get("markup_coefficient")
+                for original, saved in zip(old_lines, lines)
+            ):
+                lines = [{**saved, "article": original["article"]} for original, saved in zip(old_lines, lines)]
+        if access.allows(request_id, "finance.calculations.read") and access.allows(request_id, "finance.profit.read"):
+            snapshot = {**snapshot, "lines": lines}
+        else:
+            snapshot = {"lines": [{"description": line.get("description"),
+                                   **({"article": line["article"]} if line.get("article") else {})} for line in lines]}
     if kind.startswith("price_reduction_") and not access.allows(request_id, "finance.purchase.read"):
         fields = {"quote_item_id", "nomenclature_name", "supplier_name", "article"}
         snapshot = {
@@ -216,8 +225,10 @@ def reviews(db: DB, user: Actor, status: str | None = None, request_id: str | No
                 "page": page_number, "page_size": page_size}
     result = page(db, query.order_by(order, WorkflowReview.id), page_number, page_size)
     access = RequestAccess(db, user)
+    calculations = prefetch(db, Calculation, (item["entity_id"] for item in result["items"]
+                                                if item["kind"] == "calculation"))
     result["items"] = [
-        {**review_view(item, access), "can_decide": item["status"] == "pending" and (
+        {**review_view(item, access, calculations.get(item["entity_id"])), "can_decide": item["status"] == "pending" and (
             item["reviewer_id"] == user.id or (not item["reviewer_id"] and global_decision and (
                 not item["request_id"] or access.allows(item["request_id"], "approvals.decide")
             ))
@@ -304,5 +315,6 @@ def review_decision(review_id: str, data: ReviewDecision, db: DB, user: Actor):
 
     return idem(
         db, user, data.idempotency_key, f"review:{review_id}", data.model_dump(mode="json"), operation,
-        lambda value: review_view(value, RequestAccess(db, user)),
+        lambda value: review_view(value, RequestAccess(db, user),
+                                  db.get(Calculation, value["entity_id"]) if value["kind"] == "calculation" else None),
     )

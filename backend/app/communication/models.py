@@ -77,7 +77,16 @@ class FileRecord(Entity):
                         'CASE WHEN calculation_id IS NULL THEN 0 ELSE 1 END + '
                         'CASE WHEN document_id IS NULL THEN 0 ELSE 1 END + '
                         'CASE WHEN calendar_entry_id IS NULL THEN 0 ELSE 1 END + '
-                        'CASE WHEN site_request_id IS NULL THEN 0 ELSE 1 END) = 1'),
+                        'CASE WHEN site_request_id IS NULL THEN 0 ELSE 1 END + '
+                        'CASE WHEN certificate_article_key IS NULL THEN 0 ELSE 1 END) = 1',
+                        name='ck_files_one_owner'),
+        CheckConstraint(
+            "(certificate_article IS NULL AND certificate_article_key IS NULL) OR "
+            "(certificate_article IS NOT NULL AND certificate_article_key IS NOT NULL "
+            "AND classification = 'general' AND media_type = 'application/pdf')",
+            name='ck_files_certificate',
+        ),
+        UniqueConstraint('certificate_article_key', 'sha256', name='uq_files_certificate_content'),
     )
     name: Mapped[str] = mapped_column(String(250))
     media_type: Mapped[str] = mapped_column(String(100))
@@ -100,6 +109,8 @@ class FileRecord(Entity):
     calendar_entry_id: Mapped[str | None] = mapped_column(ForeignKey('calendar_entries.id'), index=True)
     # Attachments a customer sent with a site request (app.integrations.site_requests).
     site_request_id: Mapped[str | None] = mapped_column(ForeignKey('site_requests.id'), index=True)
+    certificate_article: Mapped[str | None] = mapped_column(String(150), info={'internal': True})
+    certificate_article_key: Mapped[str | None] = mapped_column(Text, info={'internal': True})
 
 
 class MessageFile(Entity):

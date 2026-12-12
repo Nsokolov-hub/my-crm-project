@@ -120,6 +120,7 @@ function WorkflowDetails({
           }))}
           columns={[
             { key: 'description', label: 'Позиция' },
+            { key: 'article', label: 'Артикул' },
             {
               key: 'markup_coefficient',
               label: 'Наценка',

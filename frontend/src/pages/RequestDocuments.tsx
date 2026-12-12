@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react';
+import { Mail, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { useAuth } from '../app/Auth';
@@ -6,6 +6,7 @@ import { Collection } from '../components/Collection';
 import { DocumentFiles } from '../components/DocumentFiles';
 import { RecordForm } from '../components/Form';
 import { LineCommand } from '../components/LineCommand';
+import { ProposalEmailEditor } from '../components/ProposalEmailEditor';
 import { Badge, Button, DataTable, DetailPairs, Modal } from '../components/ui';
 import { commerceColumns } from '../lib/calculations';
 import { date, decimal, nowLocal, today } from '../lib/format';
@@ -28,7 +29,7 @@ export function RequestDocuments({
   const auth = useAuth();
   const [selected, setSelected] = useState<Entity>();
   const [action, setAction] = useState<
-    'proposal' | 'invoice' | 'accept' | 'sent' | 'cancel-invoice'
+    'proposal' | 'invoice' | 'accept' | 'sent' | 'email' | 'cancel-invoice'
   >();
   const [revision, setRevision] = useState(0);
   const executions = useApi<Page>(`/requests/${requestId}/executions`);
@@ -197,6 +198,16 @@ export function RequestDocuments({
                 <Button variant="secondary" onClick={() => setAction('sent')}>
                   Отметить отправку
                 </Button>
+                {auth.can('documents.write') &&
+                  auth.can('exports.download') &&
+                  auth.can('clients.read') &&
+                  !['cancelled', 'replaced', 'rejected'].includes(String(selected.status)) &&
+                  selected.can_download !== false && (
+                    <Button variant="secondary" onClick={() => setAction('email')}>
+                      <Mail size={16} />
+                      Отправить КП по почте
+                    </Button>
+                  )}
               </div>
             )}
             {selected.kind === 'invoice' &&
@@ -264,6 +275,9 @@ export function RequestDocuments({
           onClose={() => setAction(undefined)}
           onSuccess={done}
         />
+      )}
+      {selected && action === 'email' && (
+        <ProposalEmailEditor proposal={selected} requestId={requestId} onClose={done} />
       )}
       {selected && action === 'cancel-invoice' && (
         <RecordForm

@@ -34,6 +34,7 @@ export function RequestItemEditor({
   const [quantity, setQuantity] = useState(String(initial ? (initial.quantity ?? '') : '1'));
   const [rawUnit, setRawUnit] = useState(String(initial?.unit || 'pcs'));
   const [rawArticle, setRawArticle] = useState(String(initial?.article || ''));
+  const [rfqGroup, setRfqGroup] = useState(String(initial?.rfq_group ?? ''));
   const [description, setDescription] = useState(String(initial?.description || ''));
   const [reason, setReason] = useState('');
   const [allowAnalogue, setAllowAnalogue] = useState(Boolean(initial?.allow_analogue));
@@ -143,6 +144,7 @@ export function RequestItemEditor({
           ...(!nomenclatureId ? { article: rawArticle || null } : {}),
           description: description.trim() || String(selectedName?.name || ''),
           allow_analogue: allowAnalogue,
+          ...(rfqGroup.trim() || initial?.rfq_group ? { rfq_group: rfqGroup.trim() || null } : {}),
           ...(initial ? { version: initial.version, reason: reason.trim(), archived } : {}),
         },
         initial ? 'PATCH' : 'POST',
@@ -188,6 +190,17 @@ export function RequestItemEditor({
             error={localError || command.error || selectedNomenclature.error || groups.error}
           />
           <div className="form-grid">
+            <label className="field">
+              Группа отправки запроса
+              <input
+                value={rfqGroup}
+                maxLength={100}
+                onChange={(event) => {
+                  setRfqGroup(event.target.value);
+                  setDirty(true);
+                }}
+              />
+            </label>
             {!nomenclatureId && (
               <>
                 <label className="field">

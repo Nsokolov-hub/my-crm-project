@@ -756,10 +756,12 @@ export function RequestQuotes({
   requestId,
   onCalculate,
   onPriceReduction,
+  onChanged,
 }: {
   requestId: string;
   onCalculate: (quoteItemIds: string[]) => void;
   onPriceReduction?: (quoteItemIds: string[]) => void;
+  onChanged?: () => void;
 }) {
   const auth = useAuth();
   const [importing, setImporting] = useState(false);
@@ -772,6 +774,10 @@ export function RequestQuotes({
   const freightCommand = useCommand();
   const [freightEditing, setFreightEditing] = useState(false);
   const currencies = useApi<Page>('/currencies?page_size=100');
+  function refreshQuotes() {
+    setRevision((value) => value + 1);
+    onChanged?.();
+  }
   async function removeFreight() {
     if (!selected || !window.confirm(`Снять экстрафрахт с квоты ${String(selected.quote_number)}?`))
       return;
@@ -812,7 +818,7 @@ export function RequestQuotes({
           (current) => new Set([...current].filter((id) => !result.deleted_ids.includes(id))),
         );
         setSelected(undefined);
-        setRevision((value) => value + 1);
+        refreshQuotes();
       }
     } catch {
       /* ErrorBox displays the failure. */
@@ -951,7 +957,7 @@ export function RequestQuotes({
           onClose={() => setCreating(false)}
           onSaved={() => {
             setCreating(false);
-            setRevision((value) => value + 1);
+            refreshQuotes();
           }}
         />
       )}
@@ -961,7 +967,7 @@ export function RequestQuotes({
           onClose={() => setQuick(false)}
           onSaved={() => {
             setQuick(false);
-            setRevision((value) => value + 1);
+            refreshQuotes();
           }}
         />
       )}
@@ -970,7 +976,7 @@ export function RequestQuotes({
           requestId={requestId}
           kind="quotes"
           onClose={() => setImporting(false)}
-          onSuccess={() => setRevision((value) => value + 1)}
+          onSuccess={refreshQuotes}
         />
       )}
       {selected && freightEditing && (

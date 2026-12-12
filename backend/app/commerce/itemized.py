@@ -13,6 +13,8 @@ from app.core.errors import error
 from .calculator import ROUNDING, dec, distribute, profitability_metrics
 from .logistics import normalize_logistics_expenses
 
+ELECTRONIC_ACCESS = "electronic_access"
+
 
 def _money(value: Decimal, rounding: str) -> Decimal:
     return value.quantize(Decimal("0.01"), rounding=ROUNDING[rounding])
@@ -476,6 +478,8 @@ def _customs_by_group(profile) -> tuple[dict, dict[str, Decimal]]:
         rules["equipment"] = {"product_group_slug": "equipment", "type": "NONE", "value": "0"}
         if "columns" in fees:
             fees.setdefault("equipment", Decimal("72800"))
+    fees.pop(ELECTRONIC_ACCESS, None)
+    rules[ELECTRONIC_ACCESS] = {"product_group_slug": ELECTRONIC_ACCESS, "type": "NONE", "value": "0"}
     return rules, fees
 
 
@@ -495,7 +499,7 @@ def _apply_customs_duty(rules, rows, rounding) -> None:
             for row in group_rows:
                 row["duty"] = _money(row["customs_base"] * value / 100, rounding) if row['calculation_type'] == 'IMPORT' else Decimal('0')
     for row in rows:
-        if row['calculation_type'] == 'DAP':
+        if row['calculation_type'] == 'DAP' and row['group'] != ELECTRONIC_ACCESS:
             row['duty'] = _money(row['purchase_rub'] * Decimal('0.05'), rounding)
         elif row['calculation_type'] == 'RUSSIA':
             row['duty'] = Decimal('0')
@@ -513,7 +517,7 @@ def _apply_customs_fee(profile, overrides: dict[str, Decimal], wave: _Wave, roun
     """
     rows, existing = wave.rows, wave.existing
     charged = {group: dec(amount) for group, amount in (profile.get('customs_fee_charged') or {}).items()}
-    import_rows = [row for row in rows if row['calculation_type'] == 'IMPORT']
+    import_rows = [row for row in rows if row['calculation_type'] == 'IMPORT' and row['group'] != ELECTRONIC_ACCESS]
     customs_basis = sum((row['customs_base'] * row['share'] for row in import_rows), Decimal('0')) + existing['purchase_rub'] + existing['international_logistics']
     if wave.existing_quantity and overrides:
         error('WAVE_BASIS_REQUIRED', 'Для двух видов сбора нужен состав всех позиций волны с товарными группами')
@@ -728,7 +732,11 @@ def _priced_line(row, profile, rules, terms: _Terms, selected_ids, rounding) -> 
         "supplier_id": quote["supplier_id"], "product_group": source["product_group"],
         "supplier_name": source.get("supplier_name"),
         'calculation_type': mode,
-        "customs_rule": rules[row["group"]] if mode == "IMPORT" else {"type": "PERCENTAGE" if mode == "DAP" else "NONE", "value": "5" if mode == "DAP" else "0"},
+        "customs_rule": (
+            rules[row["group"]] if mode == "IMPORT" else
+            {"type": "PERCENTAGE", "value": "5"} if mode == "DAP" and row["group"] != ELECTRONIC_ACCESS else
+            {"type": "NONE", "value": "0"}
+        ),
         "quantity": _string(qty), "unit": "pcs", "purchase_currency": row["currency"],
         "delivery_days": quote.get("delivery_days"),
         "net": _string(sale_net), "tax": _string(sale_tax), "total": _string(sale_total),

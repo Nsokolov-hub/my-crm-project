@@ -101,6 +101,9 @@ def test_the_wave_names_its_positions_and_lists_them_with_their_figures(crm):  #
     assert (allocation["position"], allocation["article"], allocation["request_number"]) == (
         "Sample", "A123", req["number"])
     assert allocation["client_name"] == moved["client_name"]
+    assert allocation["purchase_unit_price"] == moved["purchase"]
+    assert allocation["sale_unit_price"] == moved["sale_unit_price"]
+    assert allocation["profitability_percent"] == moved["profitability_percent"]
 
 
 def test_closed_requests_leave_the_list_of_wave_positions(crm):  # noqa: F811

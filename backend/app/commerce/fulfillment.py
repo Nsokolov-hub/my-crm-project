@@ -124,13 +124,15 @@ def allocation_view(db, allocation: WaveAllocation) -> dict:
     }
 
 
-def allocation_positions(db, allocations: list[WaveAllocation]) -> dict[str, dict]:
+def allocation_positions(db, user, allocations: list[WaveAllocation]) -> dict[str, dict]:
     """What each allocation holds, for people: position, article, packaging, client and request.
 
     Business remark of 31 October 2026: the wave listed the allocations by their execution ids.
     """
-    from .wave_positions import product_of
+    from .financial import RequestAccess
+    from .wave_positions import line_figures, product_of
 
+    access = RequestAccess(db, user)
     executions = prefetch(db, Execution, (row.execution_id for row in allocations))
     requests = prefetch(db, CRMRequest, (row.request_id for row in executions.values()))
     clients = prefetch(db, Counterparty, (row.client_id for row in requests.values()))
@@ -149,11 +151,19 @@ def allocation_positions(db, allocations: list[WaveAllocation]) -> dict[str, dic
         request = requests.get(execution.request_id)
         client = clients.get(request.client_id) if request else None
         product = product_of(line, items.get(execution.item_id), str(execution.snapshot.get("description") or ""))
+        priced = (access.allows(execution.request_id, "finance.purchase.read")
+                  and access.allows(execution.request_id, "finance.calculations.read"))
+        ruble_calculation = calculation is not None and calculation.snapshot.get("currency", "RUB") == "RUB"
+        figures = line_figures(line, Decimal(1)) if priced and ruble_calculation else {}
         result[allocation.id] = {
             "position": product["name"], "article": product["article"], "packaging": product["packaging"],
             "manufacturer": product["manufacturer"], "request_id": execution.request_id,
             "request_number": request.number if request else None,
             "client_name": client.name if client else None, "unit": execution.unit,
+            "purchase_unit_price": figures.get("purchase"),
+            "sale_unit_price": figures.get("sale_unit_price"),
+            "profitability_percent": (figures.get("profitability_percent")
+                                      if access.allows(execution.request_id, "finance.profit.read") else None),
         }
     return result
 
@@ -471,6 +481,8 @@ def approval_labels(db, approvals: list[Approval]) -> dict[str, dict]:
     lines = {row.id: row.snapshot.get("lines") or [] for row in approvals}
     quotes = prefetch(db, QuoteItem, (line.get("quote_item_id") for rows in lines.values() for line in rows))
     executions = prefetch(db, Execution, (line.get("execution_id") for rows in lines.values() for line in rows))
+    products = prefetch(db, Nomenclature, (row.nomenclature_id for row in quotes.values()))
+    items = prefetch(db, RequestItem, (row.item_id for row in executions.values()))
     suppliers = prefetch(db, Counterparty, (row.supplier_id for row in quotes.values()))
     placed: dict[str, list[str]] = {}
     for approval_id, wave_id in db.execute(
@@ -492,6 +504,15 @@ def approval_labels(db, approvals: list[Approval]) -> dict[str, dict]:
         wave_names = list(dict.fromkeys(waves[wave].number for wave in wave_ids if wave in waves))
         positions = [str((executions[line["execution_id"]].snapshot or {}).get("description") or "").strip()
                      for line in rows if line.get("execution_id") in executions]
+        articles = []
+        for line in rows:
+            quote = quotes.get(line.get("quote_item_id"))
+            product = products.get(quote.nomenclature_id) if quote else None
+            execution = executions.get(line.get("execution_id"))
+            item = items.get(execution.item_id) if execution else None
+            article = (product.article if product else None) or (item.article if item else None)
+            if article:
+                articles.append(article)
         count = len(rows)
         details = [f"{count} {plural(count, 'позиция', 'позиции', 'позиций')}"]
         if names:
@@ -504,6 +525,7 @@ def approval_labels(db, approvals: list[Approval]) -> dict[str, dict]:
             "client_name": client.name if client else None,
             "positions": count,
             "position_names": [name for name in positions if name][:3],
+            "position_articles": list(dict.fromkeys(articles)),
             "supplier_names": names,
             "wave_numbers": wave_names,
             "title": " · ".join(part for part in (
@@ -650,13 +672,15 @@ def approval_details(db, user, request_id: str, executions: list[Execution]) -> 
     """Business remark of 13 November 2026: in the decision window the leader sees each position's supplier, the
     delivery term of its quote and its profitability, and below — the expenses the calculation laid on them.
     Profitability needs the right to see profit, expenses — the right to see calculations."""
-    from .wave_positions import line_figures
+    from .wave_positions import line_figures, product_of
 
     see_profit = has_request_permission(db, user, request_id, "finance.profit.read")
     see_costs = has_request_permission(db, user, request_id, "finance.calculations.read")
     documents = prefetch(db, CommercialDocument, (row.proposal_id for row in executions))
     calculations = prefetch(db, Calculation, (row.calculation_id for row in documents.values()))
     items = prefetch(db, QuoteItem, (row.quote_item_id for row in executions))
+    request_items = prefetch(db, RequestItem, (row.item_id for row in executions))
+    products = prefetch(db, Nomenclature, (row.nomenclature_id for row in items.values()))
     quotes = prefetch(db, Quote, (row.quote_id for row in executions if not row.quote_item_id))
     suppliers = prefetch(db, Counterparty, [*(row.supplier_id for row in items.values()),
                                             *(row.supplier_id for row in quotes.values())])
@@ -668,6 +692,10 @@ def approval_details(db, user, request_id: str, executions: list[Execution]) -> 
         lines = calculation.snapshot.get("lines", []) if calculation else []
         line = next((row for row in lines if row.get("line_id") == execution.line_id), None)
         item = items.get(execution.quote_item_id or "")
+        product = products.get(item.nomenclature_id) if item else None
+        article = ((line or {}).get("product") or {}).get("article") or (product.article if product else None)
+        if not article:
+            article = product_of(line, request_items.get(execution.item_id), "")["article"]
         quote = quotes.get(execution.quote_id or "") if not item else None
         supplier = suppliers.get(item.supplier_id if item else quote.supplier_id if quote else "")
         days = item.delivery_days if item else (quote.terms or {}).get("delivery_days") if quote else None
@@ -683,6 +711,7 @@ def approval_details(db, user, request_id: str, executions: list[Execution]) -> 
         positions.append({
             "execution_id": execution.id,
             "description": (execution.snapshot or {}).get("description") or "Позиция",
+            "article": article,
             "quantity": format(quantity, "f").rstrip("0").rstrip(".") or "0", "unit": execution.unit,
             "supplier_name": supplier.name if supplier else None, "delivery_days": days,
             "profitability_percent": figures["profitability_percent"] if see_profit else None,
@@ -1003,7 +1032,7 @@ def wave_view(db, user, wave: Wave) -> dict:
         ]
     plan = db.get(Wave, wave.plan_id) if wave.plan_id else None
     value["order_lines"] = wave_order_lines(db, wave)
-    positions = allocation_positions(db, list(allocations))
+    positions = allocation_positions(db, user, list(allocations))
     return {**value, "supplier_name": supplier.name if supplier else None,
             "plan_number": plan.number if plan else None,
             "allocations": [{**allocation_view(db, row), **positions.get(row.id, {})} for row in allocations]}

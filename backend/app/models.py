@@ -2,6 +2,7 @@
 
 import app.business.models  # noqa: F401
 import app.commerce.models  # noqa: F401
+import app.commerce.proposal_mail_models  # noqa: F401
 import app.communication.models  # noqa: F401
 import app.core.models  # noqa: F401
 import app.crm.models  # noqa: F401

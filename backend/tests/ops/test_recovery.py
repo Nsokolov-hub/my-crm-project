@@ -3,9 +3,11 @@
 import os
 import shlex
 import shutil
+import stat
 import subprocess
 import tarfile
 import time
+from argparse import Namespace
 
 import pytest
 
@@ -307,6 +309,44 @@ def test_encryption_needs_the_age_tool(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="age tool"):
         recovery.encrypt(archive, ["age1office"])
     assert archive.exists()
+
+
+def test_offsite_backup_needs_encryption_before_reading_the_database(tmp_path, monkeypatch):
+    recovery = recovery_module()
+    monkeypatch.setattr(recovery, "get_env", lambda: {})
+    with pytest.raises(SystemExit, match="Off-site backups require age encryption"):
+        recovery.backup(Namespace(database_url="postgresql://crm@localhost/crm", encrypt_to=None,
+                                  upload_command="unused", output_dir=str(tmp_path)))
+    assert not list(tmp_path.iterdir())
+
+
+def test_failed_encryption_leaves_no_plaintext_and_success_publishes_owner_only_archive(tmp_path, monkeypatch):
+    recovery = recovery_module()
+    monkeypatch.setattr(recovery, "get_env", lambda: {})
+    monkeypatch.setattr(recovery, "age_tool", lambda: "age")
+    monkeypatch.setattr(recovery.shutil, "which", lambda tool: tool)
+
+    def run(command, **_):
+        if command[0] == "pg_dump":
+            (tmp_path / command[command.index("-f") + 1]).write_bytes(b"stub dump")
+        else:
+            raise subprocess.CalledProcessError(1, command, stderr=b"Incorrect recipient")
+
+    monkeypatch.setattr(recovery.subprocess, "run", run)
+    files = tmp_path / "files"
+    files.mkdir()
+    (files / "source.txt").write_text("Fixture")
+    output = tmp_path / "backups"
+    args = Namespace(database_url="postgresql://crm@localhost/crm", encrypt_to=["wrong"], upload_command=None,
+                     output_dir=str(output), storage_dir=str(files), mode="host", compose_storage=False, retention=0)
+    with pytest.raises(SystemExit, match="Encryption failed"):
+        recovery.backup(args)
+    assert not list(output.iterdir())
+    args.encrypt_to = None
+    recovery.backup(args)
+    [archive] = output.iterdir()
+    assert stat.S_IMODE(output.stat().st_mode) == 0o700
+    assert stat.S_IMODE(archive.stat().st_mode) == 0o600
 
 
 def test_upload_command_gets_the_archive_and_failures_keep_the_local_copy(tmp_path):

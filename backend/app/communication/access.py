@@ -136,6 +136,9 @@ def check_file(db: Session, user: User, file_id: str, *, audit_chat_id: str | No
         row = db.scalar(select(FileRecord).where(FileRecord.id == file_id, linked))
     if row is None:
         raise DomainError("NOT_FOUND", "Файл не найден или недоступен", 404)
+    if row.certificate_article_key is not None:
+        require_permission(db, user, "catalog.read")
+        return row
     entity_type, entity_id = next(
         (kind, getattr(row, column)) for kind, column in ENTITY_COLUMNS.items() if getattr(row, column)
     )

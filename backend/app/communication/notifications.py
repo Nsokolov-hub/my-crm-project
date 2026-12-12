@@ -8,7 +8,7 @@ from app.core.security import can, client_predicate, request_predicate, task_pre
 
 # Notices that only tell what happened (a mail went out, a file was checked, a colleague's call, a chat
 # message with its own counter) are «Системные»; everything that asks for work is «Рабочие».
-SYSTEM_NOTICES = ("supplier-mail-sent", "file-verdict", "message", "call", "wave-working", "wave-change",
+SYSTEM_NOTICES = ("supplier-mail-sent", "proposal-mail-sent", "file-verdict", "message", "call", "wave-working", "wave-change",
                   "wave-completed", "absence", "job-failed")
 
 

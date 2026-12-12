@@ -166,6 +166,10 @@ def dispatch(db: Session, event: OutboxEvent) -> None:
         from app.business.worker import send_mail
         send_mail(db, event)
         return
+    if event.kind == 'proposal.mail':
+        from app.commerce.proposal_mail import deliver_proposal_email
+        deliver_proposal_email(db, event)
+        return
     if event.kind == 'file.scan':
         row = db.scalar(select(FileRecord).where(FileRecord.id == payload['file_id']).with_for_update())
         if row is None:
@@ -272,6 +276,9 @@ def process_events(db: Session, limit: int = 25, now: datetime | None = None) ->
                         mail.status = "failed"
                         mail.version += 1
                         notify(db, mail.author_id, f"supplier-mail-failed:{mail.id}", "Не удалось отправить запрос поставщику", "request", mail.request_id)
+                elif event.kind == "proposal.mail":
+                    from app.commerce.proposal_mail import notify_proposal_email_failure
+                    notify_proposal_email_failure(db, event)
                 elif event.kind == 'import.confirm':
                     batch = db.scalar(select(ImportBatch).where(ImportBatch.id == event.payload.get('batch_id'))
                                       .with_for_update().execution_options(populate_existing=True))

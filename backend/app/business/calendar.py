@@ -14,6 +14,7 @@ from app.business.common import calendar_visible
 from app.business.reviews import submit_review
 from app.commerce.files import workbook
 from app.commerce.models import CommercialDocument
+from app.commerce.rates import profile_rates
 from app.commerce.schemas import Command, Currency, Positive, VersionCommand
 from app.core.db import DB
 from app.core.errors import error
@@ -110,6 +111,7 @@ def calendar_list(
     return {"items": calendar_views(db, rows[(page_number-1)*page_size:page_number*page_size]),
             "total": len(rows), "page": page_number, "page_size": page_size,
             "summary": plain(totals), "daily": plain(daily), "parties": plain(list(parties.values())),
+            "ruble": plain(cashflow.ruble_analytics(totals, daily, parties, profile_rates(db))),
             "from_date": start.isoformat(), "to_date": end.isoformat(),
             "global_balance": cashflow.global_balance_allowed(db, user), "payment_days": cashflow.policy(db)}
 

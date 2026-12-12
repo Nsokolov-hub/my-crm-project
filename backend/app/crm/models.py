@@ -180,6 +180,7 @@ class RequestItem(Entity):
     source_format: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default='{}')
     quote_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default='false')
     work_status: Mapped[str] = mapped_column(String(20), default='requested', server_default='requested')
+    rfq_group: Mapped[str | None] = mapped_column(String(100))
     product_group_id: Mapped[str | None] = mapped_column(ForeignKey('product_groups.id'), index=True)
     nomenclature_id: Mapped[str | None] = mapped_column(ForeignKey('nomenclatures.id'), index=True)
     packing_id: Mapped[str | None] = mapped_column(ForeignKey('packings.id'), index=True)

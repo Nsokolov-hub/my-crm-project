@@ -23,6 +23,7 @@ def test_supplier_mail_items_expose_position_details_for_selection(crm):
         f"/requests/{req['id']}/items",
         {
             "description": "Acetonitrile HPLC",
+            "rfq_group": "Основная",
             "article": "ACN-2500",
             "cas": "75-05-8",
             "quantity": "4",
@@ -46,6 +47,7 @@ def test_supplier_mail_items_expose_position_details_for_selection(crm):
     assert listing["total"] == 2
     assert listing["items"][0] == {
         "id": first["id"],
+        "rfq_group": "Основная",
         "position_number": 1,
         "description": "Acetonitrile HPLC",
         "article": "ACN-2500",
@@ -56,6 +58,7 @@ def test_supplier_mail_items_expose_position_details_for_selection(crm):
     }
     assert listing["items"][1]["id"] == second["id"]
     assert listing["items"][1]["position_number"] == 2
+    assert listing["items"][1]["rfq_group"] is None
 
 
 def test_client_creation_accepts_phone_extension_and_multiple_contacts(crm):

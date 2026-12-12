@@ -40,6 +40,7 @@ def mail_items(request_id: str, db: DB, user: Actor):
         "items": [
             {
                 "id": row.id,
+                "rfq_group": row.rfq_group,
                 "position_number": index,
                 "description": row.description,
                 "article": row.article,
@@ -80,6 +81,7 @@ class MailPreviewIn(Command):
     item_ids: list[str] = Field(min_length=1, max_length=10000)
     introduction: str = Field(default="Dear Colleagues,\n\nPlease send us offer for:", max_length=4000)
     cc: list[EmailStr] = Field(default_factory=list, max_length=100)
+    rfq_group: str | None = Field(default=None, min_length=1, max_length=100)
 
 
 @router.post("/requests/{request_id}/supplier-mail/preview")
@@ -90,6 +92,8 @@ def mail_preview(request_id: str, data: MailPreviewIn, db: DB, user: Actor):
         RequestItem.archived.is_(False)).order_by(RequestItem.created_at, RequestItem.id)).all()
     if len(items) != len(set(data.item_ids)):
         error("ITEM_NOT_FOUND", "Выберите действующие позиции этой заявки")
+    if data.rfq_group is not None and any(item.rfq_group != data.rfq_group for item in items):
+        error("RFQ_GROUP_CHANGED", "Группа отправки позиций изменилась. Обновите заявку и выберите группу заново", 409)
     headers, lines = rfq_table(db, items)
     table = '<table border="1" cellpadding="6"><tr>' + "".join(f"<th>{escape(h)}</th>" for h in headers) + "</tr>"
     table += (
@@ -170,7 +174,8 @@ def mail_send(request_id: str, data: MailSendIn, db: DB, user: Actor):
         return {"items": result}
 
     return idem(
-        db, user, data.idempotency_key, f"supplier-mail:{request_id}", data.model_dump(mode="json"), operation
+        db, user, data.idempotency_key, f"supplier-mail:{request_id}",
+        data.model_dump(mode="json", exclude_none=True), operation
     )
 
 

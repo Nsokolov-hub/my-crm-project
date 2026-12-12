@@ -112,6 +112,13 @@ type CalendarPage = Page & {
   summary: Entity[];
   daily: Entity[];
   parties: Entity[];
+  ruble?: {
+    summary: Entity;
+    daily: Entity[];
+    parties: Entity[];
+    profile: string | null;
+    missing_currencies: string[];
+  };
   global_balance: boolean;
   payment_days: { version: number; weekdays: number[] };
 };
@@ -368,6 +375,7 @@ export function PaymentCalendar() {
     balancesOpen && list.data?.global_balance ? '/payment-calendar/balances' : null,
   );
   const rules = list.data?.payment_days || { version: 1, weekdays: [1, 3] };
+  const ruble = list.data?.ruble;
   function refresh() {
     setSelected(undefined);
     setEditing(false);
@@ -502,7 +510,13 @@ export function PaymentCalendar() {
           Показаны доступные вам платежи. Общее сальдо организации доступно руководителю.
         </p>
       )}
-      {list.data?.summary.map((row) => (
+      {Boolean(ruble?.missing_currencies.length) && (
+        <p className="info-note" role="status">
+          Итоги рассчитаны по доступным курсам. Добавьте курсы в финансовый профиль для{' '}
+          {ruble?.missing_currencies.join(', ')}.
+        </p>
+      )}
+      {(ruble ? [ruble.summary] : list.data?.summary)?.map((row) => (
         <Section key={String(row.currency)} title={`Денежные средства — ${row.currency}`}>
           <div className="calendar-metrics">
             <div>
@@ -543,6 +557,7 @@ export function PaymentCalendar() {
             и согласованные. Черновики и отклонённые платежи не меняют остаток. Итоги относятся ко
             всему доступному календарю за выбранный период; фильтры ниже меняют список.
           </p>
+          {ruble?.profile && <p className="calendar-note">Курсы из профиля «{ruble.profile}».</p>}
           {detailed && (
             <DetailPairs
               values={{
@@ -552,7 +567,7 @@ export function PaymentCalendar() {
             />
           )}
           <CashCharts
-            days={list.data?.daily || []}
+            days={ruble?.daily || list.data?.daily || []}
             currency={String(row.currency)}
             grouping={grouping}
             showBalance={Boolean(list.data?.global_balance)}
@@ -730,7 +745,10 @@ export function PaymentCalendar() {
       {detailed && (
         <Section title="Доля контрагентов в фактических поступлениях и расходах">
           <DataTable<Entity>
-            rows={(list.data?.parties || []).map((row, i) => ({ ...row, id: String(i) }))}
+            rows={(ruble?.parties || list.data?.parties || []).map((row, i) => ({
+              ...row,
+              id: String(i),
+            }))}
             columns={[
               { key: 'counterparty_name', label: 'Контрагент' },
               { key: 'direction', label: 'Приход / расход' },

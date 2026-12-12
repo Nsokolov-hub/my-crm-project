@@ -4,6 +4,8 @@ import hashlib
 import io
 import re
 import zipfile
+from collections.abc import Iterable
+from contextlib import suppress
 from pathlib import Path
 from urllib.parse import quote
 
@@ -13,7 +15,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.communication.access import ENTITY_COLUMNS, FILE_PERMISSIONS, check_entity, check_file, file_view
-from app.communication.files import store_quarantine, upload_name, validate_upload, verified_content
+from app.communication.files import (
+    safe_path,
+    store_quarantine,
+    upload_name,
+    validate_upload,
+    verified_content,
+)
 from app.communication.models import FileRecord
 from app.communication.voice import VOICE_MAX_SIZE, VOICE_MEDIA_TYPES, VOICE_TYPES
 from app.core.config import settings
@@ -28,6 +36,34 @@ def upload_maximum(db: Session) -> int:
     if policy and isinstance(policy.value.get('max_file_size'), int):
         return max(1024, min(100 * 1024 * 1024, policy.value['max_file_size']))
     return settings.max_file_size
+
+
+def protect_upload_source(db: Session, checksum: str, classification: str, column: str, entity_id: str) -> None:
+    advisory(db, f'file-hash:{checksum}')
+    # Copies keep all original access boundaries. Known uploads are referenced in place, never reclassified.
+    for original in db.scalars(select(FileRecord).where(FileRecord.sha256 == checksum)):
+        if original.classification != 'general' and original.classification != classification:
+            raise DomainError('FILE_CLASSIFICATION_DOWNGRADE', 'Используйте ссылку на исходный финансовый файл', 422, 'file')
+        if (original.classification != 'general' or original.chat_id) and (
+                original.classification != classification or getattr(original, column) != entity_id):
+            raise DomainError('FILE_SOURCE_PROTECTED', 'Копия защищённого файла сохраняет исходные права. Прикрепите ссылку.', 422, 'file')
+
+
+def register_file(db: Session, user: User, filename: str, media_type: str, content: bytes,
+                  classification: str = 'general', **fields) -> FileRecord:
+    key, digest = store_quarantine(content)
+    try:
+        row = FileRecord(name=filename, media_type=media_type, size=len(content), sha256=digest,
+                         storage_key=key, author_id=user.id, classification=classification, **fields)
+        db.add(row)
+        db.flush()
+        db.add(OutboxEvent(event_key=f'file-scan:{row.id}', kind='file.scan', payload={'file_id': row.id}))
+        audit(db, user, 'file', row.id, 'uploaded', after={'classification': classification, 'sha256': digest, 'size': row.size})
+    except Exception:
+        with suppress(OSError):
+            safe_path(key).unlink(missing_ok=True)
+        raise
+    return row
 
 
 def attach_file(db: Session, user: User, upload: UploadFile, entity_type: str, entity_id: str,
@@ -62,24 +98,10 @@ def attach_file(db: Session, user: User, upload: UploadFile, entity_type: str, e
     checksum = hashlib.sha256(content).hexdigest()
 
     def operation():
-        advisory(db, f'file-hash:{checksum}')
-        # Copies keep all original access boundaries. Known uploads are referenced in place, never reclassified.
-        originals = db.scalars(select(FileRecord).where(FileRecord.sha256 == checksum)).all()
-        for original in originals:
-            if original.classification != 'general' and original.classification != classification:
-                raise DomainError('FILE_CLASSIFICATION_DOWNGRADE', 'Используйте ссылку на исходный финансовый файл', 422, 'classification')
-            if (original.classification != 'general' or original.chat_id) and (
-                    original.classification != classification or getattr(original, ENTITY_COLUMNS[entity_type]) != entity_id):
-                raise DomainError('FILE_SOURCE_PROTECTED', 'Копия защищённого файла сохраняет исходные права. Прикрепите ссылку.', 422, 'file')
-        key, digest = store_quarantine(content)
-        row = FileRecord(name=filename, media_type=media_type, size=len(content), sha256=digest,
-                         storage_key=key, author_id=user.id, classification=classification,
-                         voice_duration_seconds=voice_duration_seconds,
-                         **{ENTITY_COLUMNS[entity_type]: entity_id})
-        db.add(row)
-        db.flush()
-        db.add(OutboxEvent(event_key=f'file-scan:{row.id}', kind='file.scan', payload={'file_id': row.id}))
-        audit(db, user, 'file', row.id, 'uploaded', after={'classification': classification, 'sha256': digest, 'size': row.size})
+        column = ENTITY_COLUMNS[entity_type]
+        protect_upload_source(db, checksum, classification, column, entity_id)
+        row = register_file(db, user, filename, media_type, content, classification,
+                            voice_duration_seconds=voice_duration_seconds, **{column: entity_id})
         return file_view(row)
     payload: dict[str, str | int] = {'entity_type': entity_type, 'entity_id': entity_id, 'classification': classification,
                                     'name': filename, 'sha256': checksum}
@@ -92,6 +114,10 @@ def attach_file(db: Session, user: User, upload: UploadFile, entity_type: str, e
 def file_download(db: Session, user: User, file_id: str, *, audit_chat_id: str | None = None) -> StreamingResponse:
     """A checked, clean file as an attachment the browser cannot render or sniff."""
     row, content = downloadable(db, user, file_id, audit_chat_id=audit_chat_id)
+    return attachment_response(row, content)
+
+
+def attachment_response(row: FileRecord, content: bytes) -> StreamingResponse:
     return StreamingResponse(io.BytesIO(content), media_type='application/octet-stream', headers={
         'Content-Disposition': f"attachment; filename*=UTF-8''{quote(row.name, safe='')}",
         'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "sandbox; default-src 'none'",
@@ -148,10 +174,13 @@ def files_archive(db: Session, user: User, file_ids: list[str], name: str) -> St
     ids = list(dict.fromkeys(value.strip() for value in file_ids if value.strip()))
     if not ids or len(ids) > 100:
         raise DomainError('FILES_REQUIRED', 'Выберите от 1 до 100 проверенных файлов', 422, 'ids')
+    return archive_response((downloadable(db, user, file_id) for file_id in ids), name)
+
+
+def archive_response(files: Iterable[tuple[FileRecord, bytes]], name: str) -> StreamingResponse:
     buffer, names, total = io.BytesIO(), set(), 0
     with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
-        for file_id in ids:
-            row, content = downloadable(db, user, file_id)
+        for row, content in files:
             total += len(content)
             if total > ARCHIVE_LIMIT:
                 raise DomainError('ARCHIVE_TOO_LARGE', 'Выбранные файлы больше 300 МБ. Скачайте их частями', 413, 'ids')
@@ -172,7 +201,9 @@ def files_archive(db: Session, user: User, file_ids: list[str], name: str) -> St
 def downloadable(db: Session, user: User, file_id: str, *, audit_chat_id: str | None = None) -> tuple[FileRecord, bytes]:
     """A file the user may download, after its virus check, with its verified content; the download is audited."""
     row = check_file(db, user, file_id, audit_chat_id=audit_chat_id)
-    if not (audit_chat_id and row.chat_id == audit_chat_id and row.classification == 'general'):
+    if row.certificate_article_key is not None:
+        require_permission(db, user, 'exports.download')
+    elif not (audit_chat_id and row.chat_id == audit_chat_id and row.classification == 'general'):
         request_id = row.request_id
         if not request_id:
             entity_type, source_id = next(
@@ -181,8 +212,12 @@ def downloadable(db: Session, user: User, file_id: str, *, audit_chat_id: str | 
             source = check_entity(db, user, entity_type, source_id)
             request_id = getattr(source, 'request_id', None)
         require_permission(db, user, 'exports.download', request_id)
+    return row, verified_download(db, user, row)
+
+
+def verified_download(db: Session, user: User, row: FileRecord) -> bytes:
     if row.status != 'clean':
         raise DomainError('FILE_NOT_READY', 'Скачивание доступно только после успешной проверки файла', 409)
     content = verified_content(row.storage_key, row.sha256, row.size)
     audit(db, user, 'file', row.id, 'downloaded', after={'sha256': row.sha256})
-    return row, content
+    return content

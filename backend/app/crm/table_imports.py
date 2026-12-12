@@ -89,6 +89,8 @@ ALIASES = {
     "unit": ["единица", "ед.", "unit"],
     "packaging": ["фасовка", "packaging", "packing"],
     "manufacturer": ["производитель", "бренд", "manufacturer", "brand"],
+    "rfq_group": ["группа отправки запроса", "группа отправки", "группа запроса", "группа рассылки",
+                  "rfq group", "rfq_group"],
     "source_row": ["позиция заявки", "номер позиции", "source row"],
     "supplier_code": ["код поставщика", "поставщик (код)", "supplier code"],
     "name": ["наименование", "название", "product name", "product name (english)", "name"],
@@ -203,7 +205,7 @@ def infer_mapping(columns, mapping, kind):
     keys = (
         QUOTE_COLUMNS
         if kind == "quotes"
-        else {key: key for key in ("description", "article", "quantity", "unit", "packaging", "cas")}
+        else {key: key for key in ("description", "article", "quantity", "unit", "packaging", "cas", "rfq_group")}
     )
     if not isinstance(mapping, dict) or any(
         key not in keys or not isinstance(value, str) or value and value not in columns
@@ -215,9 +217,13 @@ def infer_mapping(columns, mapping, kind):
         if key in mapping:
             result[key] = mapping[key]
         else:
-            result[key] = next((col for col in columns if col.casefold().strip() in ALIASES.get(key, [])), "")
+            result[key] = next((col for col in columns if " ".join(col.casefold().split()) in ALIASES.get(key, [])), "")
     if kind == "items" and not result.get("description"):
-        result["description"] = columns[0]
+        result["description"] = next((col for col in columns if col != result["rfq_group"]), "")
+    if kind == "items" and result["rfq_group"] and any(
+        col == result["rfq_group"] for key, col in result.items() if key != "rfq_group"
+    ):
+        raise DomainError("IMPORT_MAPPING", "Для группы отправки выберите отдельный столбец", 422)
     return result
 
 
@@ -265,7 +271,9 @@ def request_plan(columns, rows, mapping):
         values = values_for(columns, row, mapping)
         errors = []
         fields = {key: value or None for key, value in values.items() if key != "quantity"}
-        fields["description"] = fields.get("description") or " / ".join(cell for cell in row if cell)[:10000]
+        fields["description"] = fields.get("description") or " / ".join(
+            cell for col, cell in zip(columns, row, strict=True) if cell and col != mapping.get("rfq_group")
+        )[:10000]
         quantity = values.get("quantity", "")
         if quantity:
             match = re.fullmatch(r"([\d.,\s]+)\s*([^\d.,\s]+)?", quantity)
@@ -1142,10 +1150,14 @@ def confirm(
         if batch.kind == "items":
             for index, (entry, raw) in enumerate(zip(batch.plan, batch.rows, strict=True)):
                 fields = structured_item_fields(db, ItemInput(**entry["data"]).model_dump())
+                source_format = {}
+                if batch.file_metadata.get('source_rows'):
+                    source_format.update(import_id=batch.id, row_number=batch.file_metadata['source_rows'][index])
+                if group_column := batch.mapping.get("rfq_group"):
+                    source_format["rfq_group_column"] = group_column
                 item = RequestItem(
                     request_id=request_id, **fields, source_columns=batch.columns, source_values=raw,
-                    source_format={'import_id': batch.id, 'row_number': batch.file_metadata['source_rows'][index]}
-                    if batch.file_metadata.get('source_rows') else {},
+                    source_format=source_format,
                 )
                 db.add(item)
                 db.flush()

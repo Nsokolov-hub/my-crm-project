@@ -204,6 +204,7 @@ export function Registry({ kind }: { kind: keyof typeof names }) {
                           .filter(Boolean)
                           .join('; ') || '—',
                       Поставщики: ((selected.supplier_names as string[]) || []).join(', ') || '—',
+                      Артикулы: ((selected.position_articles as string[]) || []).join(', ') || '—',
                       Волны: ((selected.wave_numbers as string[]) || []).join(', ') || '—',
                       Руководитель: selected.reviewer_name || '—',
                     }

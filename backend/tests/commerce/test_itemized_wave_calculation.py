@@ -87,6 +87,23 @@ def test_wave_quantity_shares_fixed_expenses_and_fee():
         Decimal(result["wave_distribution"]["existing_customs_fee_share"]) == Decimal("4997.00")
 
 
+@pytest.mark.parametrize("mode", ["IMPORT", "DAP"])
+def test_electronic_access_is_excluded_from_duty_and_customs_fee(mode):
+    profile = itemized_profile()
+    profile["import_country_id"] = "country-1"
+    profile["customs_fee_brackets"] = [
+        {"from_amount": "0", "to_amount": "10000", "fee": "1231"},
+        {"from_amount": "10000.01", "to_amount": None, "fee": "2462"},
+    ]
+    digital = quote_selection("access", "electronic_access", "1", "200", "1")
+    digital["calculation_type"] = mode
+    goods = quote_selection("goods", "reference_standards", "1", "100", "1")
+    digital_line, physical_line = calculate_itemized(profile, [digital, goods], [], USD_RATE)["lines"]
+    assert Decimal(digital_line["detail"]["duty"]) == Decimal(digital_line["detail"]["customs_fee"]) == 0
+    assert Decimal(physical_line["detail"]["customs_fee"]) == Decimal("1231")
+    assert Decimal(calculate_itemized(profile, [digital], [], USD_RATE)["totals"]["customs_fee"]) == 0
+
+
 def test_old_columns_duty_is_charged_as_the_columns_fee():
     # Business remark of 13 October 2026: columns carry no duty, the customs fee is 73 800 ₽,
     # and the 1 231 ₽ of the scale is not charged on top.

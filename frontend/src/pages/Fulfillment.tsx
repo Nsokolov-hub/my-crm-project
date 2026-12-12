@@ -138,6 +138,7 @@ export function RequestFulfillment({ requestId }: { requestId: string }) {
               values={{
                 Позиции:
                   (approval.position_names as string[] | undefined)?.join('; ') || approval.details,
+                Артикулы: (approval.position_articles as string[] | undefined)?.join(', '),
                 Состояние: approval.status,
                 Руководитель: approval.reviewer_name,
                 Комментарий: approval.reason,
@@ -451,6 +452,7 @@ export function ApprovalDecision({
 type ApprovalPosition = {
   execution_id: string;
   description: string;
+  article?: string | null;
   quantity: string;
   unit: string;
   supplier_name: string | null;
@@ -506,6 +508,7 @@ function ApprovalPositions({ positions }: { positions: ApprovalPosition[] }) {
             render: (position) =>
               `${position.description} — ${decimal(position.quantity)} ${position.unit}`,
           },
+          { key: 'article', label: 'Артикул', render: (position) => position.article || '—' },
           {
             key: 'supplier_name',
             label: 'Поставщик',
@@ -1372,6 +1375,29 @@ export function Waves() {
                           ),
                       },
                       { key: 'quantity', label: 'Количество', render: (r) => decimal(r.quantity) },
+                      ...(auth.can('finance.purchase.read') && auth.can('finance.calculations.read')
+                        ? [
+                            {
+                              key: 'purchase_unit_price',
+                              label: 'Закупочная цена, ₽/шт.',
+                              render: (r: Entity) => decimal(r.purchase_unit_price),
+                            },
+                            {
+                              key: 'sale_unit_price',
+                              label: 'Цена реализации, ₽/шт.',
+                              render: (r: Entity) => decimal(r.sale_unit_price),
+                            },
+                            ...(auth.can('finance.profit.read')
+                              ? [
+                                  {
+                                    key: 'profitability_percent',
+                                    label: 'Рентабельность, %',
+                                    render: (r: Entity) => metric(r.profitability_percent),
+                                  },
+                                ]
+                              : []),
+                          ]
+                        : []),
                       { key: 'shipped', label: 'Отправлено', render: (r) => decimal(r.shipped) },
                       {
                         key: 'delivered',

@@ -8,6 +8,7 @@ import { Collection } from '../components/Collection';
 import { ExpenseTypeEditor } from '../components/ExpenseTypeEditor';
 import { FinancialProfileEditor } from '../components/FinancialProfileEditor';
 import { ItemizedProfileEditor } from '../components/ItemizedProfileEditor';
+import { PersonalMailboxSettings } from '../components/PersonalMailboxSettings';
 import { PushSettings } from '../components/PushSettings';
 import { RolePermissionsEditor, UserAccessEditor } from '../components/RolePermissionsEditor';
 import { WorkingRulesEditor } from '../components/WorkingRulesEditor';
@@ -95,7 +96,9 @@ const baseLabels: Record<string, string> = {
 };
 export function Settings() {
   const auth = useAuth();
-  const [tab, setTab] = useState('organization');
+  const [tab, setTab] = useState(
+    () => new URLSearchParams(window.location.search).get('tab') || 'organization',
+  );
   const [seller, setSeller] = useState<Entity>();
   const [selected, setSelected] = useState<Entity>();
   const [editing, setEditing] = useState(false);
@@ -497,6 +500,7 @@ export function Settings() {
       )}
       {currentTab === 'account' && <AppearanceSettings />}
       {currentTab === 'account' && <PushSettings />}
+      {currentTab === 'account' && <PersonalMailboxSettings />}
       {currentTab === 'account' && (
         <Section title="Защита аккаунта">
           <div className="form-body">

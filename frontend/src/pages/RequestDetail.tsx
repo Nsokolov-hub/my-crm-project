@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApi, useCommand } from '../lib/hooks';
 import { useAuth } from '../app/Auth';
+import { RequestCertificatesButton } from '../components/CertificateAttachments';
 import { TableImportDialog } from '../components/TableImportDialog';
 import { StockSnapshot } from '../components/StockSnapshot';
 import type { Entity, Page } from '../lib/types';
@@ -163,6 +164,7 @@ export function RequestDetail() {
         actions={
           <>
             <Badge value={row.commercial_stage} />
+            <RequestCertificatesButton requestId={id} refreshKey={revision} />
             <Button variant="secondary" onClick={() => setFilesOpen(true)}>
               <Paperclip size={16} />
               Вложения{files.data ? ` (${files.data.total})` : ''}
@@ -451,6 +453,7 @@ export function RequestDetail() {
       {tab === 'quotes' && (
         <RequestQuotes
           requestId={id}
+          onChanged={refresh}
           onCalculate={(ids) => {
             setQuoteItemIds(ids);
             selectTab('calculations');

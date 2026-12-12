@@ -556,11 +556,10 @@ def record_quote_sheet(db: Session, user: User, request_id: str, body: QuoteShee
             parent.version += 1
             audit(db, user, 'request', parent.id, 'quote_given', before={'commercial_stage': before_stage}, after={'commercial_stage': parent.commercial_stage})
         batch_id = db.info.get("quote_import_batch")
-        # The owner hears of quotes that someone else brought, not of the ones they loaded themselves.
-        if parent.owner_id != user.id:
-            notify(db, parent.owner_id, f"quote-import:{batch_id}" if batch_id else f"quote-sheet:{sheet.id}",
-                   (f"Загружены квоты по заявке №{parent.number}" if batch_id else f"По заявке №{parent.number} добавлена квота {sheet.number}"),
-                   "request", parent.id)
+        notify(db, parent.owner_id, f"quote-import:{batch_id}" if batch_id else f"quote-sheet:{sheet.id}",
+               (f"По вашей заявке №{parent.number} внесены квоты" if batch_id else
+                f"По вашей заявке №{parent.number} внесена квота {sheet.number}"),
+               "request", parent.id)
         result = quote_sheet_view(db, sheet)
         audit(db, user, 'quote_sheet', sheet.id, 'created', after=result)
         return result

@@ -1,0 +1,49 @@
+.proposal-email-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 20px;
+}
+
+.proposal-email-main {
+  display: grid;
+  min-inline-size: 0;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.proposal-email-attachments {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--theme-border, #e9eaf0);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+.proposal-email-history {
+  margin-block-start: 18px;
+
+  ul {
+    display: grid;
+    gap: 8px;
+    padding-inline-start: 0;
+    list-style: none;
+  }
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (width <= 760px) {
+  .proposal-email-fields {
+    grid-template-columns: 1fr;
+  }
+}

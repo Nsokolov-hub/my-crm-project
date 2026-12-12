@@ -8,6 +8,7 @@ from uuid import uuid4
 from openpyxl import load_workbook
 from sqlalchemy import select
 
+from app.commerce.models import CalculationProfile
 from app.communication.models import FileRecord
 from app.core.models import AppSetting, AuditEvent, PermissionGrant
 from app.crm.models import Request
@@ -117,6 +118,34 @@ def test_currencies_have_independent_balances_and_no_invented_opening_saldo(crm)
     usd = calendar(crm, currency="USD")["summary"]
     assert len(usd) == 1 and Decimal(usd[0]["current_balance"]) == 125
     assert Decimal(calendar(crm, currency="RUB")["summary"][0]["current_balance"]) == 1000
+
+
+def test_analytics_converts_foreign_payments_at_the_published_management_rate(crm):  # noqa: F811
+    login(crm)
+    with crm["sessions"].begin() as db:
+        db.add(CalculationProfile(name="Управленческие курсы", status="published", effective_from=date(2026, 1, 1),
+            author_id=crm["admin"].id, reason="Курсы для календаря", definition={"methodology": "itemized_v2",
+                "exchange_rates": [{"currency": "CNY", "management_per_unit": "150", "quoted_units": "10"}]}))
+    balance(crm)
+    balance(crm, amount="100", currency="CNY")
+    decide(crm, submit(crm, planned(crm, "income", "100")))
+    yuan = planned(crm, "expense", "25", currency="CNY")
+    invoice(crm, yuan)
+    decide(crm, submit(crm, yuan))
+    data = calendar(crm)
+    native = {row["currency"]: row for row in data["summary"]}
+    assert Decimal(native["CNY"]["expense"]) == 25
+    ruble = data["ruble"]
+    assert ruble["profile"] == "Управленческие курсы" and ruble["missing_currencies"] == []
+    assert Decimal(ruble["summary"]["expense"]) == 375
+    assert Decimal(ruble["summary"]["current_balance"]) == 2225
+    assert Decimal(next(row for row in ruble["daily"] if row["date"] == "2026-10-08")["expense"]) == 375
+
+    decide(crm, submit(crm, planned(crm, "income", "25", currency="USD")))
+    ruble = calendar(crm)["ruble"]
+    assert ruble["missing_currencies"] == ["USD"]
+    assert Decimal(ruble["summary"]["income"]) == 100
+    assert ruble["summary"]["current_balance"] is None
 
 
 def test_payment_days_apply_to_expenses_with_explicit_exception_and_versioned_rules(crm):  # noqa: F811

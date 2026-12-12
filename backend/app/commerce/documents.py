@@ -718,6 +718,17 @@ def download_document(
     )
 
 
+def record_document_delivery(db, user, req, doc: CommercialDocument, sent_at: datetime, channel: str) -> None:
+    if doc.status in ("cancelled", "replaced", "rejected"):
+        error("DOCUMENT_STATE", "Документ недоступен для отправки")
+    doc.sent_at, doc.sent_channel = sent_at, channel
+    if doc.status == "issued":
+        doc.status = "sent"
+    doc.version += 1
+    advance_stage(db, user, req, "proposal_sent" if doc.kind == "proposal" else "awaiting_payment")
+    audit(db, user, "document", doc.id, "sent", after={"channel": channel, "sent_at": sent_at})
+
+
 @router.post("/proposals/{document_id}/sent")
 @router.post("/documents/{document_id}/sent")
 def mark_sent(document_id: str, data: SentIn, db: DB, user: Actor):
@@ -731,14 +742,7 @@ def mark_sent(document_id: str, data: SentIn, db: DB, user: Actor):
         req = lock(db, CRMRequest, obj.request_id)
         doc = lock(db, CommercialDocument, document_id)
         check_version(doc, data.version)
-        if doc.status in ("cancelled", "replaced", "rejected"):
-            error("DOCUMENT_STATE", "Документ недоступен для отправки")
-        doc.sent_at, doc.sent_channel = data.sent_at, data.channel
-        if doc.status == "issued":
-            doc.status = "sent"
-        doc.version += 1
-        advance_stage(db, user, req, "proposal_sent" if doc.kind == "proposal" else "awaiting_payment")
-        audit(db, user, "document", doc.id, "sent", after={"channel": data.channel, "sent_at": data.sent_at})
+        record_document_delivery(db, user, req, doc, data.sent_at, data.channel)
         return document_view(doc)
 
     return idem(

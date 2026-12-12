@@ -157,13 +157,20 @@ def backup(args):
     if not db_url:
         sys.exit("ERROR: DATABASE_URL not provided or found in .env")
 
+    recipients = args.encrypt_to or env.get("BACKUP_AGE_RECIPIENTS", "").split()
+    upload_command = args.upload_command or env.get("BACKUP_UPLOAD_COMMAND", "")
+    if upload_command and not recipients:
+        sys.exit("ERROR: Off-site backups require age encryption. Set BACKUP_AGE_RECIPIENTS or --encrypt-to.")
+    if recipients:
+        age_tool()
+
     storage_dir = args.storage_dir or env.get("STORAGE_DIR", ".runtime/files")
     out_dir = Path(args.output_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
 
     mode = detect_mode(args.mode, db_url)
     backup_id = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
-    archive_path = out_dir / f"backup_{backup_id}.tar.gz"
+    archive_name = f"backup_{backup_id}.tar.gz"
 
     db_args, db_name, db_user, db_pass = extract_db_args(db_url)
     container_db_user = env.get("POSTGRES_USER", db_user)
@@ -173,7 +180,7 @@ def backup(args):
 
     print(f"[{backup_id}] Starting backup in mode: {mode}")
 
-    with tempfile.TemporaryDirectory() as tmpdir:
+    with tempfile.TemporaryDirectory(prefix=".backup-", dir=out_dir) as tmpdir:
         tmp = Path(tmpdir)
         db_dump = tmp / "db.dump"
         files_tar = tmp / "files.tar.gz"
@@ -282,18 +289,24 @@ def backup(args):
             json.dump(manifest, f, indent=2, ensure_ascii=False)
 
         # 4. Pack final backup archive
-        print(f"[{backup_id}] Creating final backup archive {archive_path}...")
-        with tarfile.open(archive_path, "w:gz") as tar:
+        archive = tmp / archive_name
+        print(f"[{backup_id}] Creating backup archive {archive_name}...")
+        with tarfile.open(archive, "w:gz") as tar:
             tar.add(db_dump, arcname="db.dump")
             tar.add(files_tar, arcname="files.tar.gz")
             tar.add(manifest_path, arcname="manifest.json")
 
-    # 5. Encrypt, copy off the server, then rotate the local copies
-    recipients = args.encrypt_to or env.get("BACKUP_AGE_RECIPIENTS", "").split()
-    if recipients:
-        print(f"[{backup_id}] Encrypting the archive for {len(recipients)} recipient(s)...")
-        archive_path = encrypt(archive_path, recipients)
-    upload_command = args.upload_command or env.get("BACKUP_UPLOAD_COMMAND", "")
+        # Publish only a finished owner-readable archive from the private staging directory.
+        if recipients:
+            print(f"[{backup_id}] Encrypting the archive for {len(recipients)} recipient(s)...")
+            archive = encrypt(archive, recipients)
+        archive.chmod(0o600)
+        archive_path = out_dir / archive.name
+        try:
+            os.link(archive, archive_path)
+        except FileExistsError:
+            sys.exit(f"ERROR: A backup already exists at {archive_path}.")
+
     if upload_command:
         print(f"[{backup_id}] Copying the archive off the server...")
         upload(archive_path, upload_command)

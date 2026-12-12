@@ -15,8 +15,10 @@ type Summary = {
   logistics_per_unit: string | null;
   accepted_quantity: string;
   accepted_sales: string;
+  purchase?: string | null;
   offered_quantity: string;
   offered_sales: string;
+  offered_purchase?: string | null;
   potential_sales?: string;
   incomplete: boolean;
   profit: string | null;
@@ -203,6 +205,12 @@ function WaveCard({
             <dd>{summary ? rubles(summary.sales) : '—'}</dd>
           </div>
         )}
+        {!empty && board.amounts && (
+          <div>
+            <dt>Закупка</dt>
+            <dd>{rubles(summary?.purchase)}</dd>
+          </div>
+        )}
         {/* Business remark of 19 October 2026: proposals not accepted yet are not sales. */}
         {!empty && Number(wave.offered_quantity || 0) > 0 && (
           <div className="wave-card-offered">
@@ -211,6 +219,12 @@ function WaveCard({
               {summary ? rubles(summary.offered_sales) : '—'}
               <small> · {decimal(wave.offered_quantity)} шт.</small>
             </dd>
+          </div>
+        )}
+        {!empty && board.amounts && Number(wave.offered_quantity || 0) > 0 && (
+          <div className="wave-card-offered">
+            <dt>Закупка по КП</dt>
+            <dd>{rubles(summary?.offered_purchase)}</dd>
           </div>
         )}
         {!empty && board.profitability && (

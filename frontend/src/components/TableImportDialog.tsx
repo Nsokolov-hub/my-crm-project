@@ -51,6 +51,7 @@ const itemFields: Record<string, string> = {
   unit: 'Единица',
   packaging: 'Фасовка',
   cas: 'CAS',
+  rfq_group: 'Группа отправки запроса',
 };
 export function TableImportDialog({
   requestId,

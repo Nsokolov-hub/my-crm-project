@@ -114,6 +114,58 @@ it('requires a fresh preview after changing CC and sends all chosen copy recipie
   );
 });
 
+it('filters the position selection by the supplier mailing group and invalidates the preview', async () => {
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path === '/counterparties/group-supplier')
+      return { id: 'group-supplier', name: 'Поставщик', email: 'sales@example.com' };
+    if (path.endsWith('/preview'))
+      return { items: [{ recipient: 'sales@example.com', body: 'Товар' }] };
+    return { items: [{ id: 'group-supplier', name: 'Поставщик' }], total: 1 };
+  });
+  render(
+    <SupplierMailEditor
+      requestId="request-with-groups"
+      itemIds={['first', 'second', 'ungrouped']}
+      items={[
+        { id: 'first', description: 'Позиция 1', rfq_group: '1' },
+        { id: 'second', description: 'Позиция 2', rfq_group: '2' },
+        { id: 'third', description: 'Позиция 3', rfq_group: '2' },
+        { id: 'ungrouped', description: 'Без группы' },
+      ]}
+      onClose={vi.fn()}
+      onSuccess={vi.fn()}
+    />,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Поставщик' }));
+  await screen.findByText('sales@example.com');
+  fireEvent.click(screen.getByRole('button', { name: 'Предпросмотр' }));
+  await screen.findByRole('button', { name: /Отправить отдельные письма/ });
+  fireEvent.change(screen.getByLabelText('Группа отправки запроса'), { target: { value: '2' } });
+  expect(
+    screen.queryByRole('button', { name: /Отправить отдельные письма/ }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByRole('checkbox', { name: 'Включить позицию Позиция 1' })).toBeNull();
+  expect(screen.getByRole('checkbox', { name: 'Включить позицию Позиция 2' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Включить позицию Позиция 3' })).not.toBeChecked();
+  fireEvent.click(screen.getByRole('button', { name: 'Снять все' }));
+  expect(screen.getByRole('button', { name: 'Предпросмотр' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Выбрать все' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Включить позицию Позиция 2' }));
+  fireEvent.change(screen.getByLabelText('Группа отправки запроса'), { target: { value: '1' } });
+  expect(screen.getByRole('checkbox', { name: 'Включить позицию Позиция 1' })).toBeChecked();
+  fireEvent.change(screen.getByLabelText('Группа отправки запроса'), { target: { value: '2' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Предпросмотр' }));
+  fireEvent.click(await screen.findByRole('button', { name: /Отправить отдельные письма/ }));
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith(
+      '/requests/request-with-groups/supplier-mail/send',
+      expect.objectContaining({
+        body: expect.objectContaining({ item_ids: ['third'], rfq_group: '2' }),
+      }),
+    ),
+  );
+});
+
 it('selects a calculation by its number and defaults proposal validity to five calendar days', async () => {
   vi.mocked(api).mockImplementation(async (path) =>
     path.includes('/calculations')

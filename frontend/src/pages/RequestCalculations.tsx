@@ -53,7 +53,14 @@ function fixedFeeGroups(profile: Entity | undefined, rows: Entity[]): FixedFeeGr
   for (const row of rows) {
     const slug = String(row.product_group_slug || '');
     const id = String(row.product_group_id || '');
-    if (!slug || !id || !(slug in fees) || result.some((group) => group.id === id)) continue;
+    if (
+      slug === 'electronic_access' ||
+      !slug ||
+      !id ||
+      !(slug in fees) ||
+      result.some((group) => group.id === id)
+    )
+      continue;
     result.push({ id, slug, name: String(row.product_group_name || slug), amount: fees[slug] });
   }
   return result;
