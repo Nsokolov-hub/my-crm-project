@@ -59,7 +59,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     const previousColor = themeColor?.content;
     root.dataset.theme = 'custom';
-    if (themeColor) themeColor.content = '#101411';
+    if (themeColor) themeColor.content = '#171d19';
     return () => {
       delete root.dataset.theme;
       if (themeColor && previousColor !== undefined) themeColor.content = previousColor;
@@ -115,7 +115,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const changed = [...grants].some(
             (permission) => before[permission] !== after[permission],
           );
-          if (previous.csrf_token !== value.csrf_token || changed) hideSession();
+          if (
+            previous.csrf_token !== value.csrf_token ||
+            previous.can_audit_chats !== value.can_audit_chats ||
+            changed
+          ) {
+            hideSession();
+          }
         }
         setCsrf(value.csrf_token);
         sessionRef.current = value;

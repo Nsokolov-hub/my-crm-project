@@ -814,7 +814,6 @@ export function Requests() {
     <>
       <PageHeading
         title="Заявки"
-        description="От первого запроса клиента до исполнения каждой позиции."
         actions={
           canWrite && (
             <Button onClick={() => setCreating(true)}>

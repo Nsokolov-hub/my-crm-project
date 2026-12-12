@@ -6747,6 +6747,11 @@ export interface components {
              * @enum {string}
              */
             appearance_theme: "basic" | "custom";
+            /**
+             * Can Audit Chats
+             * @default false
+             */
+            can_audit_chats: boolean;
         };
         /** SettingInput */
         SettingInput: {

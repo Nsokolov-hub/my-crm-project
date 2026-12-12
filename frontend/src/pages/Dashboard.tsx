@@ -8,7 +8,6 @@ import {
   Clock3,
   Plus,
   Target,
-  Truck,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../app/Auth';
@@ -17,6 +16,7 @@ import { date, decimal, stageLabels } from '../lib/format';
 import { useApi } from '../lib/hooks';
 import type { Entity, Page } from '../lib/types';
 import { useMobileViewport } from '../lib/useMobileViewport';
+import './Dashboard.scss';
 export type DashboardData = {
   period: { from: string; to: string; basis: string; timezone: string; generated_at: string };
   new_requests: number;
@@ -60,7 +60,7 @@ function Today() {
     timeZone: 'Europe/Moscow',
   }).format(new Date());
   return (
-    <div className="mobile-dashboard">
+    <div className="work-overview mobile-dashboard">
       <div className="page-heading">
         <div>
           <h1>Сегодня</h1>
@@ -188,56 +188,25 @@ function DesktopDashboard() {
     day: 'numeric',
     month: 'long',
     weekday: 'long',
+    timeZone: 'Europe/Moscow',
   }).format(new Date());
   return (
-    <>
+    <div className="work-overview">
       <div className="dashboard-heading">
         <div>
-          <div className="eyebrow">
-            <span className="online-dot" /> Команда в одном пространстве
-          </div>
-          <h1>
-            Хорошего рабочего дня, {auth.session?.user.name.split(' ')[0]}
-            <span className="greeting-dot">.</span>
-          </h1>
-          <p>Все важные процессы под контролем. Начните с того, что требует внимания.</p>
+          <h1>Рабочий стол</h1>
+          <p className="work-overview-date">
+            <CalendarDays size={16} aria-hidden="true" /> {greeting}
+          </p>
         </div>
-        <div className="date-chip">
-          <CalendarDays size={16} />
-          {greeting}
-        </div>
-      </div>
-      <div className="welcome-strip">
-        <div>
-          <span className="eyebrow">От потребности до результата</span>
-          <h2>Каждая заявка — связная история.</h2>
-          <p>Запрос, квоты, расчёт и поставка. Следующий шаг всегда рядом.</p>
-          {auth.can('requests.write') && (
-            <Link className="button lime" to="/requests?new=1">
-              <Plus size={17} />
-              Создать заявку
-            </Link>
-          )}
-        </div>
-        <div className="process-art" aria-hidden="true">
-          <span>
-            <ClipboardList size={24} />
-            <small>Запрос</small>
-          </span>
-          <i />
-          <span>
-            <Target size={24} />
-            <small>Решение</small>
-          </span>
-          <i />
-          <span>
-            <Truck size={24} />
-            <small>Поставка</small>
-          </span>
-        </div>
+        {auth.can('requests.write') && (
+          <Link className="button primary" to="/requests?new=1">
+            <Plus size={18} aria-hidden="true" /> Создать заявку
+          </Link>
+        )}
       </div>
       {!canReadAnalytics ? (
-        <Section title="Доступные разделы" description="Откройте нужную часть CRM для своей роли.">
+        <Section title="Доступные разделы">
           <div className="quick-grid">
             {availableLinks.map((item) => (
               <Link to={item.to} key={item.to}>
@@ -277,7 +246,6 @@ function DesktopDashboard() {
                   value: data.active_requests,
                   icon: ClipboardList,
                   to: '/requests',
-                  hint: 'В текущей работе',
                 },
                 {
                   title: 'Новые заявки',
@@ -298,26 +266,25 @@ function DesktopDashboard() {
                   value: data.overdue_tasks,
                   icon: Clock3,
                   to: '/tasks?overdue=true',
-                  hint: 'Требуют вашего внимания',
+                  urgent: data.overdue_tasks > 0,
                 },
-              ].map(({ title, value, icon: Icon, to, hint }) => (
-                <Link key={title} className="metric-card" to={to}>
+              ].map(({ title, value, icon: Icon, to, hint, urgent }) => (
+                <Link key={title} className={`metric-card${urgent ? ' is-urgent' : ''}`} to={to}>
                   <div>
+                    <span className="work-metric-icon">
+                      <Icon size={18} aria-hidden="true" />
+                    </span>
                     <span>{title}</span>
-                    <Icon size={19} />
+                    <ArrowUpRight className="work-metric-arrow" size={16} aria-hidden="true" />
                   </div>
                   <strong>{value ?? '—'}</strong>
-                  <small>
-                    {hint}
-                    <ArrowUpRight size={15} />
-                  </small>
+                  {hint && <small>{hint}</small>}
                 </Link>
               ))}
             </div>
             <div className="dashboard-columns">
               <Section
                 title="Заявки в работе"
-                description="Последние изменения и текущие этапы"
                 action={<TextLink to="/requests">Все заявки</TextLink>}
               >
                 <DataTable
@@ -344,8 +311,7 @@ function DesktopDashboard() {
                   empty={
                     <Empty
                       compact
-                      title="Первые заявки уже ждут"
-                      description="Создайте заявку и соберите весь процесс вокруг потребности клиента."
+                      title="Заявок в работе пока нет"
                       action={
                         <Link className="text-link" to="/requests?new=1">
                           Создать заявку
@@ -356,11 +322,7 @@ function DesktopDashboard() {
                   }
                 />
               </Section>
-              <Section
-                title="В фокусе сегодня"
-                description="Ближайшие действия команды"
-                action={<TextLink to="/tasks">Все</TextLink>}
-              >
+              <Section title="Задачи команды" action={<TextLink to="/tasks">Все задачи</TextLink>}>
                 {data.tasks?.length ? (
                   <div className="task-preview">
                     {data.tasks.slice(0, 5).map((task) => (
@@ -377,11 +339,7 @@ function DesktopDashboard() {
                     ))}
                   </div>
                 ) : (
-                  <Empty
-                    compact
-                    title="Можно планировать дальше"
-                    description="Нет задач в выбранной выборке."
-                  />
+                  <Empty compact title="Нет задач в выбранном периоде" />
                 )}
               </Section>
             </div>
@@ -392,14 +350,13 @@ function DesktopDashboard() {
                 action={<TextLink to="/analytics">Аналитика</TextLink>}
               >
                 <div className="funnel">
-                  {data.stages?.map((stage, index) => (
+                  {data.stages?.map((stage) => (
                     <Link key={stage.stage} to={`/requests?stage=${stage.stage}`}>
                       <span>{stageLabels[stage.stage] || stage.stage}</span>
                       <div>
                         <i
                           style={{
                             width: `${data.new_requests ? Math.max(2, (stage.count / data.new_requests) * 100) : 0}%`,
-                            background: ['#8b78ed', '#a695ed', '#bdb0f2', '#d1c8f7'][index % 4],
                           }}
                         />
                       </div>
@@ -444,6 +401,6 @@ function DesktopDashboard() {
           </>
         )
       )}
-    </>
+    </div>
   );
 }

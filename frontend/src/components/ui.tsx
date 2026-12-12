@@ -78,9 +78,7 @@ export function PageHeading({
   return (
     <div className="page-heading">
       <div>
-        <div className={eyebrow ? 'eyebrow' : 'eyebrow workspace-eyebrow'}>
-          {eyebrow ?? 'Рабочее пространство'}
-        </div>
+        {eyebrow && <div className="eyebrow">{eyebrow}</div>}
         <h1>{title}</h1>
         {description && <p>{description}</p>}
       </div>

@@ -5,12 +5,18 @@ import { Layout } from '../app/Layout';
 import { EmailLink, PhoneLinks } from '../components/ContactActions';
 import { DataTable } from '../components/ui';
 
+const navigation = vi.hoisted(() => ({ permissions: [] as string[], installed: false }));
+
 vi.mock('../app/Auth', () => ({
   useAuth: () => ({
     phase: 'ready',
-    can: (code: string) => ['requests.read', 'tasks.read'].includes(code),
+    can: (code: string) => navigation.permissions.includes(code),
     logout: vi.fn(),
   }),
+}));
+vi.mock('../lib/api', async (original) => ({
+  ...(await original<typeof import('../lib/api')>()),
+  api: vi.fn().mockResolvedValue({ unread: 120 }),
 }));
 vi.mock('../lib/hooks', () => ({
   useApi: () => ({ data: { unread: 0 }, loading: false, refresh: vi.fn() }),
@@ -19,6 +25,8 @@ vi.mock('../lib/hooks', () => ({
 
 describe('mobile CRM presentation', () => {
   beforeEach(() => {
+    navigation.permissions = ['requests.read', 'tasks.read', 'chats.use', 'site_requests.read'];
+    navigation.installed = false;
     HTMLDialogElement.prototype.showModal = function () {
       this.open = true;
     };
@@ -26,14 +34,14 @@ describe('mobile CRM presentation', () => {
       this.open = false;
     };
     vi.stubGlobal('matchMedia', (media: string) => ({
-      matches: media.includes('768px'),
+      matches: media.includes('768px') || (navigation.installed && media.includes('standalone')),
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     }));
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('places only permitted routes in the bottom navigation and opens More', () => {
+  function renderWorkspace() {
     render(
       <MemoryRouter>
         <Routes>
@@ -43,21 +51,54 @@ describe('mobile CRM presentation', () => {
         </Routes>
       </MemoryRouter>,
     );
+  }
+
+  it('places chats with their unread count and site requests in the dock', async () => {
+    renderWorkspace();
     const nav = screen.getByRole('navigation', { name: 'Мобильная навигация' });
-    expect(within(nav).getByRole('link', { name: 'Сегодня' })).toHaveAttribute('href', '/');
-    expect(within(nav).getByRole('link', { name: 'Заявки' })).toHaveAttribute('href', '/requests');
-    expect(within(nav).queryByRole('link', { name: 'Клиенты' })).not.toBeInTheDocument();
+    const chats = within(nav).getByRole('link', { name: 'Чаты' });
+    expect(chats).toHaveAttribute('href', '/chats');
+    expect(await within(chats).findByText('99+')).toBeInTheDocument();
+    expect(chats).toHaveAccessibleDescription('Непрочитанных: 120');
+    expect(within(nav).getByRole('link', { name: 'Заявки с сайта' })).toHaveAttribute(
+      'href',
+      '/site-requests',
+    );
+    expect(within(nav).getAllByRole('link')).toHaveLength(2);
 
     const more = within(nav).getByRole('button', { name: 'Ещё' });
     more.focus();
     fireEvent.click(more);
     const dialog = screen.getByRole('dialog', { name: 'Ещё' });
+    expect(within(dialog).getByRole('link', { name: 'Сегодня' })).toHaveAttribute('href', '/');
+    expect(within(dialog).getByRole('link', { name: 'Заявки' })).toHaveAttribute(
+      'href',
+      '/requests',
+    );
     expect(within(dialog).getByRole('link', { name: 'Задачи' })).toHaveAttribute('href', '/tasks');
+    expect(within(dialog).queryByRole('link', { name: 'Клиенты' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('link', { name: 'Чаты' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('link', { name: 'Заявки с сайта' })).not.toBeInTheDocument();
     expect(
       within(dialog).getByRole('button', { name: 'Установить приложение' }),
     ).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' }));
     expect(more).toHaveFocus();
+  });
+
+  it('respects shortcut permissions and omits the install action in standalone mode', () => {
+    navigation.permissions = ['requests.read'];
+    navigation.installed = true;
+    renderWorkspace();
+    const nav = screen.getByRole('navigation', { name: 'Мобильная навигация' });
+    expect(within(nav).queryByRole('link')).not.toBeInTheDocument();
+    fireEvent.click(within(nav).getByRole('button', { name: 'Ещё' }));
+    const dialog = screen.getByRole('dialog', { name: 'Ещё' });
+    expect(within(dialog).getByRole('link', { name: 'Заявки' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('link', { name: 'Заявки с сайта' })).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole('button', { name: 'Установить приложение' }),
+    ).not.toBeInTheDocument();
   });
 
   it('uses mobile cards with an accessible open action and keeps all selected fields', () => {

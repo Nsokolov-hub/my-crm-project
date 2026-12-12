@@ -57,3 +57,4 @@ class SessionView(BaseModel):
     csrf_token: str
     permissions: dict[str, str]
     appearance_theme: AppearanceTheme = "basic"
+    can_audit_chats: bool = False

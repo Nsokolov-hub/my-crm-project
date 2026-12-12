@@ -1,30 +1,68 @@
+:root {
+  color-scheme: light;
+
+  --theme-canvas: #f5f7fb;
+  --theme-surface: #fff;
+  --theme-surface-alt: #f6f7fb;
+  --theme-tint: #f1eefb;
+  --theme-selected: #ebe5fb;
+  --theme-border: #dee3ec;
+  --theme-control-border: #ccd4e1;
+  --theme-text: #1b2030;
+  --theme-muted: #566178;
+  --theme-accent: #573cb3;
+  --theme-action: #6048c9;
+  --theme-action-hover: #5138b5;
+  --theme-on-action: #fff;
+  --theme-brand-surface: #d7f0a8;
+  --theme-brand-ink: #253817;
+  --theme-success: #216147;
+  --theme-success-surface: #e7f5ed;
+  --theme-danger: #9e3046;
+  --theme-danger-surface: #fcebf0;
+  --theme-danger-border: #eebac8;
+  --theme-warning: #83550c;
+  --theme-warning-surface: #fff5df;
+  --theme-warning-border: #ead39f;
+  --theme-chart-secondary: #327e82;
+  --theme-shadow: 0 2px 3px #16234206, 0 8px 26px #16234208;
+  --theme-elevation: 0 24px 72px #18213c30;
+  --theme-overlay: #17213d66;
+}
+
 :root[data-theme='custom'] {
   color-scheme: dark;
 
-  --theme-canvas: #101411;
-  --theme-surface: #171e18;
-  --theme-tint: #222f24;
-  --theme-selected: #2b4030;
-  --theme-border: #426049;
-  --theme-text: #e4ede5;
-  --theme-muted: #aabfae;
-  --theme-accent: #a0cba6;
-  --theme-action: #8db696;
-  --theme-on-action: #122016;
-  --theme-danger: #f3a5af;
-  --theme-danger-surface: #312025;
-  --theme-danger-border: #89515d;
-  --theme-warning: #e6c286;
-  --theme-warning-surface: #30291c;
-  --theme-warning-border: #7d663d;
-  --theme-chart-secondary: #85aaa7;
+  --theme-canvas: #101310;
+  --theme-surface: #171d19;
+  --theme-surface-alt: #1c241e;
+  --theme-tint: #212d22;
+  --theme-selected: #293a29;
+  --theme-border: #34463a;
+  --theme-control-border: #536959;
+  --theme-text: #eef4ef;
+  --theme-muted: #a7b6ac;
+  --theme-accent: #b8ed91;
+  --theme-action: #b8ed91;
+  --theme-action-hover: #c9f5a9;
+  --theme-on-action: #142512;
+  --theme-brand-surface: #b8ed91;
+  --theme-brand-ink: #142512;
+  --theme-success: #a4e1b5;
+  --theme-success-surface: #1e3426;
+  --theme-danger: #ffa8b7;
+  --theme-danger-surface: #352329;
+  --theme-danger-border: #825461;
+  --theme-warning: #f1cb85;
+  --theme-warning-surface: #342b1e;
+  --theme-warning-border: #776142;
+  --theme-chart-secondary: #85c9c4;
+  --theme-shadow: 0 2px 3px #00000025, 0 8px 24px #0000001c;
+  --theme-elevation: 0 24px 72px #0009;
+  --theme-overlay: #060906b8;
   --request-overdue-ink: var(--theme-danger);
   --request-overdue-fill: var(--theme-danger-surface);
   --request-overdue-border: var(--theme-danger-border);
-}
-
-:root[data-theme='custom'] .modal {
-  background-color: var(--theme-surface);
 }
 
 .appearance-settings {

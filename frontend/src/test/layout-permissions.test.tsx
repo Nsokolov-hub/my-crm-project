@@ -27,6 +27,7 @@ function renderLayout(permissions: string[]) {
       },
       csrf_token: 'test',
       appearance_theme: 'basic',
+      can_audit_chats: false,
       permissions: {},
     },
     phase: 'ready',

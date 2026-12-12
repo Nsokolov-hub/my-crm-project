@@ -33,6 +33,7 @@ from app.core.models import (
 from app.core.schemas import Input, SessionView, UserPage, UserView
 from app.core.security import (
     PERMISSIONS,
+    can_audit_chats,
     cipher,
     current_user,
     digest,
@@ -110,6 +111,7 @@ def session_view(db: Session, user: User, csrf_token: str) -> dict[str, Any]:
         "csrf_token": csrf_token,
         "permissions": view["permissions"],
         "appearance_theme": theme,
+        "can_audit_chats": can_audit_chats(user),
     }
 
 

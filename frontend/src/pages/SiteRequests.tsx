@@ -1,10 +1,13 @@
 import {
+  ChartNoAxesCombined,
   ClipboardPlus,
   Download,
   FileSpreadsheet,
+  Inbox,
   Link2,
   Search,
   UserRoundCheck,
+  UsersRound,
   XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -28,7 +31,7 @@ import {
 import { download } from '../lib/api';
 import { date } from '../lib/format';
 import { useApi, useDebounced } from '../lib/hooks';
-import type { Entity, Page } from '../lib/types';
+import type { Column, Entity, Page } from '../lib/types';
 import { SiteRequestConvert } from './SiteRequestConvert';
 import { AttachToRequest, ChannelReport, SiteSubscribers } from './SiteRequestsExtra';
 import '../styles/site-requests.scss';
@@ -104,6 +107,61 @@ const CHANNELS: Record<string, string> = {
   email: 'Рассылка',
   social: 'Соцсети',
 };
+const SITE_REQUEST_COLUMNS: Column<SiteRequestRow>[] = [
+  {
+    key: 'number',
+    label: 'Номер',
+    render: (row) => <strong className="site-request-number">{row.number}</strong>,
+  },
+  { key: 'received_at', label: 'Получена', render: (row) => date(row.received_at, true) },
+  {
+    key: 'status',
+    label: 'Статус',
+    render: (row) => <Badge value={row.status_label} tone={STATUS_TONES[row.status]} />,
+  },
+  { key: 'kind_label', label: 'Тип' },
+  {
+    key: 'company',
+    label: 'Компания',
+    render: (row) => (
+      <span className="site-request-company">
+        <strong>{row.company}</strong>
+        {row.inn && <small>ИНН {row.inn}</small>}
+      </span>
+    ),
+  },
+  { key: 'customer_name', label: 'Контакт' },
+  { key: 'items_count', label: 'Позиций' },
+  {
+    key: 'channel',
+    label: 'Канал',
+    render: (row) => (row.channel ? CHANNELS[row.channel] : '—'),
+  },
+  {
+    key: 'assignee_name',
+    label: 'Ответственный',
+    render: (row) => row.assignee_name || '—',
+  },
+];
+const SITE_CARD_COLUMNS: Column<SiteRequestRow>[] = [
+  {
+    key: 'number',
+    label: 'Заявка',
+    render: (row) => (
+      <span className="site-request-card-identity">
+        <strong className="site-request-number">{row.number}</strong>
+        <Badge value={row.status_label} tone={STATUS_TONES[row.status]} />
+        {(row.company || row.inn) && (
+          <span className="site-request-company">
+            {row.company && <strong>{row.company}</strong>}
+            {row.inn && <small>ИНН {row.inn}</small>}
+          </span>
+        )}
+      </span>
+    ),
+  },
+  ...SITE_REQUEST_COLUMNS.filter((column) => !['number', 'company', 'status'].includes(column.key)),
+];
 const ANALOGUES: Record<string, string> = {
   none: 'Только этот товар',
   allowed: 'Готовы рассмотреть аналоги',
@@ -407,17 +465,18 @@ export function SiteRequests() {
     <>
       <PageHeading
         title="Заявки с сайта"
-        description="Запросы с ogk-chem.ru: корзина, «Заказать в 1 клик», формы услуг. Новые назначает главный администратор, ответственный связывается с клиентом за 2 рабочих часа."
+        description="Главный администратор назначает ответственного. Ответственный связывается с клиентом за 2 рабочих часа."
       />
-      <div className="tabs">
+      <div className="site-request-views" role="group" aria-label="Разделы заявок с сайта">
         {(
           [
-            ['requests', 'Заявки'],
-            ['report', 'Отчёт по каналам'],
-            ['subscribers', 'Подписчики сайта'],
+            ['requests', 'Заявки', Inbox],
+            ['report', 'Отчёт по каналам', ChartNoAxesCombined],
+            ['subscribers', 'Подписчики сайта', UsersRound],
           ] as const
-        ).map(([key, title]) => (
-          <button key={key} className={view === key ? 'active' : ''} onClick={() => setView(key)}>
+        ).map(([key, title, Icon]) => (
+          <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>
+            <Icon size={17} aria-hidden="true" />
             {title}
           </button>
         ))}
@@ -425,14 +484,15 @@ export function SiteRequests() {
       {view === 'report' && <ChannelReport />}
       {view === 'subscribers' && <SiteSubscribers />}
       {view === 'requests' && (
-        <div className="panel">
-          <div className="tabs">
+        <div className="panel site-request-list">
+          <div className="site-request-statuses" role="group" aria-label="Статус заявки с сайта">
             {TABS.map((tab) => {
               const count = tab.key ? list.data?.counts[tab.key] : total;
               return (
                 <button
                   key={tab.key}
-                  className={status === tab.key ? 'active' : ''}
+                  type="button"
+                  aria-pressed={status === tab.key}
                   onClick={() => {
                     setStatus(tab.key);
                     setPage(1);
@@ -449,7 +509,7 @@ export function SiteRequests() {
               <Search size={17} />
               <input
                 aria-label="Поиск по заявкам с сайта"
-                placeholder="Компания, ИНН, телефон, почта или номер…"
+                placeholder="Компания, ИНН, контакт, №…"
                 value={q}
                 onChange={(e) => {
                   setQ(e.target.value);
@@ -477,6 +537,9 @@ export function SiteRequests() {
               <DataTable
                 rows={list.data?.items || []}
                 onRow={(row) => setParams({ ...(status ? { status } : {}), id: row.id })}
+                className="site-requests-table"
+                cardsOnMobile
+                cardColumns={SITE_CARD_COLUMNS}
                 empty={
                   <Empty
                     compact
@@ -484,48 +547,11 @@ export function SiteRequests() {
                     description={
                       q
                         ? 'По запросу ничего не найдено.'
-                        : 'Новые заявки с сайта появятся здесь сами.'
+                        : 'Новые обращения с сайта появятся здесь.'
                     }
                   />
                 }
-                columns={[
-                  { key: 'number', label: 'Номер' },
-                  {
-                    key: 'received_at',
-                    label: 'Получена',
-                    render: (row) => date(row.received_at, true),
-                  },
-                  {
-                    key: 'status',
-                    label: 'Статус',
-                    render: (row) => (
-                      <Badge value={row.status_label} tone={STATUS_TONES[row.status]} />
-                    ),
-                  },
-                  { key: 'kind_label', label: 'Тип' },
-                  {
-                    key: 'company',
-                    label: 'Компания',
-                    render: (row) => (
-                      <span>
-                        {row.company}
-                        {row.inn && <small className="muted"> · ИНН {row.inn}</small>}
-                      </span>
-                    ),
-                  },
-                  { key: 'customer_name', label: 'Контакт' },
-                  { key: 'items_count', label: 'Позиций' },
-                  {
-                    key: 'channel',
-                    label: 'Канал',
-                    render: (row) => (row.channel ? CHANNELS[row.channel] : '—'),
-                  },
-                  {
-                    key: 'assignee_name',
-                    label: 'Ответственный',
-                    render: (row) => row.assignee_name || '—',
-                  },
-                ]}
+                columns={SITE_REQUEST_COLUMNS}
               />
               <Pagination page={page} total={Number(list.data?.total || 0)} onChange={setPage} />
             </>

@@ -16,6 +16,7 @@ from app.communication.access import (
     check_file,
     file_view,
     file_visibility,
+    require_chat_audit,
 )
 from app.communication.attachments import (
     attach_file,
@@ -167,7 +168,10 @@ def chats(page: int = 1, page_size: int = 25, q: str = '', entity_id: str | None
           user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict:
     from app.commerce.models import Wave
     from app.crm.models import Request as CRMRequest
-    require_permission(db, user, 'admin.users' if scope == 'other' else 'chats.use')
+    if scope == 'other':
+        require_chat_audit(user)
+    else:
+        require_permission(db, user, 'chats.use')
     mine = select(Chat.id).where(Chat.id.in_(select(ChatMember.chat_id).where(
         ChatMember.user_id == user.id, ChatMember.active.is_(True))))
     mine = mine.where(or_(Chat.request_id.is_(None), Chat.request_id.in_(
@@ -372,7 +376,7 @@ def messages(entity_id: str, after: str | None = None, limit: int = Query(defaul
             audit(db, user, 'chat', chat.id, 'history_viewed')
     else:
         chat, member = check_chat(db, user, entity_id)
-    can_view_deleted = can(db, user, 'admin.users')
+    can_view_deleted = scope == 'other' or can(db, user, 'admin.users')
     cursor = 0
     if after:
         if after.isascii() and after.isdigit():

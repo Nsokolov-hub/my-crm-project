@@ -1,4 +1,4 @@
-import { ArrowRight, FlaskConical, LockKeyhole } from 'lucide-react';
+import { ArrowRight, FlaskConical } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '../app/Auth';
 import { Button, ErrorBox } from '../components/ui';
@@ -23,7 +23,7 @@ export function Login() {
   }
   return (
     <div className="login-page">
-      <aside className="login-brand">
+      <main className="login-form-area">
         <a className="brand" href="/">
           <span className="brand-symbol">
             <FlaskConical size={23} />
@@ -32,36 +32,8 @@ export function Login() {
             реактив<span className="brand-crm"> CRM</span>
           </span>
         </a>
-        <div className="login-story">
-          <span className="eyebrow">Химия сильных связей</span>
-          <h1>
-            От первого звонка
-            <br />
-            до точной поставки.
-          </h1>
-          <p>
-            Клиенты, закупки, расчёты и команда.
-            <br />В одном рабочем пространстве.
-          </p>
-          <div className="molecule" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-            <i />
-            <i />
-            <i />
-            <i />
-          </div>
-        </div>
-        <small>Единая история. Прозрачные решения.</small>
-      </aside>
-      <main className="login-form-area">
         <form onSubmit={submit} className="login-form">
-          <span className="login-icon">
-            <LockKeyhole size={23} />
-          </span>
-          <h2>С возвращением</h2>
-          <p>Войдите в рабочее пространство вашей команды.</p>
+          <h1>Вход в CRM</h1>
           <ErrorBox error={error} />
           <label htmlFor="email">Рабочая почта</label>
           <input
@@ -99,13 +71,8 @@ export function Login() {
             Войти в CRM
             <ArrowRight size={18} />
           </Button>
-          <p className="login-help">
-            Доступ выдаёт администратор вашей организации.
-            <br />
-            Если это первый запуск, создайте пользователя по инструкции развёртывания.
-          </p>
+          <p className="login-help">Доступ выдаёт администратор вашей организации.</p>
         </form>
-        <span className="login-footer">Реактив CRM · Продажи и закупки химической продукции</span>
       </main>
     </div>
   );

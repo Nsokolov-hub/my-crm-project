@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '../lib/api';
 import { SiteRequests } from '../pages/SiteRequests';
 
@@ -21,6 +21,7 @@ beforeEach(() => {
     this.removeAttribute('open');
   };
 });
+afterEach(() => vi.unstubAllGlobals());
 
 const row = {
   id: 'sr-1',
@@ -78,7 +79,8 @@ const detail = {
   can_process: true,
 };
 
-it('lists site requests, shows one as sent and rejects it with a reason', async () => {
+it.each([false, true])('opens and rejects a site request (mobile: %s)', async (mobile) => {
+  vi.stubGlobal('matchMedia', () => ({ matches: mobile }));
   vi.mocked(api).mockImplementation(async (path, options) => {
     if (path === '/site-requests/sr-1/reject' && options?.method === 'POST')
       return { ...detail, status: 'rejected', status_label: 'Отклонена', reject_reason: 'Дубль' };
@@ -97,7 +99,16 @@ it('lists site requests, shows one as sent and rejects it with a reason', async 
       <SiteRequests />
     </MemoryRouter>,
   );
-  fireEvent.click(await screen.findByText('W-1'));
+  if (mobile) {
+    const mobileCard = await screen.findByRole('button', { name: /W-1/ });
+    expect(within(mobileCard).getByText('Новая')).toBeVisible();
+    expect(within(mobileCard).getByText('ООО «Пример-Фарма»')).toBeVisible();
+    expect(within(mobileCard).getByText('ИНН 7707083893')).toBeVisible();
+    expect(screen.getByText('Иван Петров')).toBeVisible();
+    fireEvent.click(mobileCard);
+  } else {
+    fireEvent.click(await screen.findByText('W-1'));
+  }
   const card = await screen.findByRole('dialog', { name: 'Заявка с сайта W-1' });
   expect(await within(card).findByText('Oxcarbazepine CRS')).toBeVisible();
   expect(within(card).getByText('Подберите аналог')).toBeVisible();

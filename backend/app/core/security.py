@@ -46,6 +46,10 @@ def digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def can_audit_chats(user: User) -> bool:
+    return user.active and user.id in {entry.strip() for entry in settings.crm_chat_auditor_ids.split(',')}
+
+
 def cipher() -> Fernet:
     import base64
     return Fernet(base64.urlsafe_b64encode(hashlib.sha256(settings.secret_key.encode()).digest()))

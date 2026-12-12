@@ -5,7 +5,7 @@ from app.communication.models import Chat, ChatMember, FileRecord, Message, Mess
 from app.communication.voice import VOICE_MEDIA_TYPES
 from app.core.errors import DomainError
 from app.core.models import User
-from app.core.security import check_client, check_request, require_permission, scope_for
+from app.core.security import can, can_audit_chats, check_client, check_request, require_permission, scope_for
 
 FILE_PERMISSIONS = {
     "purchase": "finance.purchase.read",
@@ -65,12 +65,23 @@ def check_chat_entity(db: Session, user: User, chat: Chat) -> None:
         check_wave(db, user, chat.wave_id)
 
 
+def require_chat_audit(user: User) -> None:
+    if not can_audit_chats(user):
+        raise DomainError('CHAT_AUDIT_FORBIDDEN', 'Просмотр чужих чатов недоступен', 403)
+
+
 def check_chat_audit(db: Session, user: User, chat_id: str) -> Chat:
-    require_permission(db, user, 'admin.users')
+    require_chat_audit(user)
     chat = db.get(Chat, chat_id)
     if chat is None:
         raise DomainError('NOT_FOUND', 'Обсуждение не найдено', 404)
     return chat
+
+
+def check_chat_attachment_audit(db: Session, user: User, chat_id: str) -> Chat:
+    if not can_audit_chats(user) and can(db, user, 'admin.users'):
+        return check_chat(db, user, chat_id)[0]
+    return check_chat_audit(db, user, chat_id)
 
 
 def check_entity(db: Session, user: User, entity_type: str, entity_id: str):
@@ -126,7 +137,7 @@ def file_visibility(user: User):
 
 
 def check_file(db: Session, user: User, file_id: str, *, audit_chat_id: str | None = None) -> FileRecord:
-    audit_chat = check_chat_audit(db, user, audit_chat_id) if audit_chat_id else None
+    audit_chat = check_chat_attachment_audit(db, user, audit_chat_id) if audit_chat_id else None
     if audit_chat is None:
         row = db.scalar(select(FileRecord).where(FileRecord.id == file_id, file_visibility(user)))
     else:

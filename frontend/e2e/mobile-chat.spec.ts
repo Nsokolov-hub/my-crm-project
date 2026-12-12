@@ -331,6 +331,7 @@ test('mobile chat shows read receipts and keeps deleted messages in the administ
   let through = 0;
   let deletedAt: string | null = null;
   let otherRead = false;
+  let canAudit = false;
   const ownChat = chats[0];
   const otherChat = { ...chats[1], members: [members[1], { id: 'mike', name: 'Михаил' }] };
   const ownMessage = {
@@ -348,7 +349,10 @@ test('mobile chat shows read receipts and keeps deleted messages in the administ
       return route.fulfill({
         json: {
           csrf_token: 'test',
-          permissions: { 'chats.use': 'all', 'admin.users': 'all' },
+          permissions: canAudit
+            ? { 'chats.use': 'all' }
+            : { 'chats.use': 'all', 'admin.users': 'all' },
+          can_audit_chats: canAudit,
           user: members[0],
         },
       });
@@ -393,6 +397,8 @@ test('mobile chat shows read receipts and keeps deleted messages in the administ
   });
 
   await page.goto('/chats');
+  await expect(page.getByRole('button', { name: /Команда/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Чужие чаты' })).toHaveCount(0);
   await page.getByRole('button', { name: /Команда/ }).click();
   const room = page.locator('.chat-room');
   await expect(room.getByText('Отправлено')).toBeVisible();
@@ -404,6 +410,8 @@ test('mobile chat shows read receipts and keeps deleted messages in the administ
   await expect(room.getByText('Удалено')).toBeVisible();
   await expect(room.getByText('Моё сообщение')).toBeVisible();
   await room.getByRole('button', { name: 'Назад к обсуждениям' }).click();
+  canAudit = true;
+  await page.reload();
   await page.getByRole('button', { name: 'Чужие чаты' }).click();
   await page.getByRole('button', { name: /Склад/ }).click();
   await expect(room.getByText('Архив склада')).toBeVisible();

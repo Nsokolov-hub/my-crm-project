@@ -3,7 +3,13 @@ import { expect, test, type Page } from '@playwright/test';
 // These scenarios use API route mocks; the worker itself has a separate production suite.
 test.use({ serviceWorkers: 'block' });
 
-const permissions = { 'requests.read': 'all', 'requests.write': 'all', 'tasks.read': 'all' };
+const permissions = {
+  'requests.read': 'all',
+  'requests.write': 'all',
+  'tasks.read': 'all',
+  'chats.use': 'all',
+  'site_requests.read': 'all',
+};
 const taskPage = { items: [], total: 0, page: 1 };
 const requests = Array.from({ length: 35 }, (_, index) => ({
   id: `request-${index + 1}`,
@@ -32,6 +38,7 @@ async function mockWorkspace(page: Page) {
     if (url.pathname.endsWith('/events')) {
       return route.fulfill({ contentType: 'text/event-stream', body: ': test\n\n' });
     }
+    if (url.pathname.endsWith('/chats/unread-count')) return route.fulfill({ json: { unread: 4 } });
     if (url.pathname.endsWith('/requests')) {
       const page = Number(url.searchParams.get('page') || 1);
       const size = Number(url.searchParams.get('page_size') || 25);
@@ -66,8 +73,25 @@ test('mobile requests and the edit form fit supported phone widths', async ({ pa
   await page.goto('/requests');
   const nav = page.getByRole('navigation', { name: 'Мобильная навигация' });
   const firstRequest = page.getByRole('button', { name: /^PWA-1\b/ });
-  await expect(nav.getByRole('link', { name: 'Сегодня' })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Клиенты' })).toHaveCount(0);
+  const chats = nav.getByRole('link', { name: 'Чаты' });
+  const siteRequests = nav.getByRole('link', { name: 'Заявки с сайта' });
+  await expect(chats).toBeVisible();
+  await expect(chats.getByText('4', { exact: true })).toBeVisible();
+  await expect(siteRequests).toBeVisible();
+  await expect(nav.getByRole('link')).toHaveCount(2);
+  await siteRequests.click();
+  await expect(page).toHaveURL('/site-requests');
+  await expect(siteRequests).toHaveAttribute('aria-current', 'page');
+  await chats.click();
+  await expect(page).toHaveURL('/chats');
+  await expect(chats).toHaveAttribute('aria-current', 'page');
+  await nav.getByRole('button', { name: 'Ещё' }).click();
+  const more = page.getByRole('dialog', { name: 'Ещё' });
+  await expect(more.getByRole('link', { name: 'Сегодня' })).toBeVisible();
+  await expect(more.getByRole('link', { name: 'Заявки с сайта' })).toHaveCount(0);
+  await more.getByRole('link', { name: 'Заявки', exact: true }).click();
+  await expect(page).toHaveURL('/requests');
+  await expect(more).toBeHidden();
   for (const width of [320, 360, 390, 430]) {
     await page.setViewportSize({ width, height: 700 });
     await expect(firstRequest).toBeVisible();
@@ -76,10 +100,8 @@ test('mobile requests and the edit form fit supported phone widths', async ({ pa
     const header = await page.getByRole('banner').boundingBox();
     const bottomNav = await nav.boundingBox();
     expect(header?.height).toBeLessThanOrEqual(52);
-    expect(bottomNav?.height).toBeLessThanOrEqual(56);
-    expect(
-      (await nav.getByRole('link', { name: 'Сегодня' }).boundingBox())?.height,
-    ).toBeGreaterThanOrEqual(44);
+    expect(bottomNav?.height).toBeLessThanOrEqual(60);
+    expect((await chats.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await expect(
       page.getByRole('main').getByText('Рабочее пространство', { exact: true }),
     ).toBeHidden();

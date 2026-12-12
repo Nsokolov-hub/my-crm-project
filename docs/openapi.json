@@ -24707,6 +24707,11 @@
             ],
             "title": "Appearance Theme",
             "default": "basic"
+          },
+          "can_audit_chats": {
+            "type": "boolean",
+            "title": "Can Audit Chats",
+            "default": false
           }
         },
         "type": "object",

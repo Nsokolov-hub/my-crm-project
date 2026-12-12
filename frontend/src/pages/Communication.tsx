@@ -927,7 +927,7 @@ export function ChatRoom({
         ) : (
           <Empty
             title={auditView ? 'Нет сообщений' : 'Начните обсуждение'}
-            description={auditView ? undefined : 'Сообщения и решения останутся в истории команды.'}
+            description={auditView ? undefined : 'Напишите сообщение внизу.'}
           />
         )}
       </div>
@@ -1221,7 +1221,7 @@ export function Chats({
   entityType?: string;
 }) {
   const [params, setParams] = useSearchParams();
-  const canAudit = useAuth().can('admin.users') && !entityId;
+  const canAudit = useAuth().session?.can_audit_chats === true && !entityId;
   const auditView = canAudit && params.get('scope') === 'other';
   const rawPage = Number(params.get('chat_page'));
   const otherPage = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
@@ -1333,12 +1333,7 @@ export function Chats({
   usePolling(chats.refresh, auditView || live ? null : 10000);
   const content = (
     <>
-      {!entityId && !compact && (
-        <PageHeading
-          title="Обсуждения"
-          description="Решения, контекст и файлы команды рядом с работой."
-        />
-      )}
+      {!entityId && !compact && <PageHeading title="Обсуждения" />}
       {canAudit && !compact && (
         <nav className="tabs" aria-label="Разделы обсуждений">
           <button
@@ -1363,7 +1358,7 @@ export function Chats({
       <div className={`chats-layout ${selected ? 'has-selection' : ''}`}>
         <aside ref={sidebar} className="chat-sidebar">
           <div className="section-heading">
-            <h2>Обсуждения</h2>
+            <h2>Чаты</h2>
             {!auditView && (
               <button
                 className="icon-button"
@@ -1383,9 +1378,10 @@ export function Chats({
                 key={chat.id}
                 id={entityId ? undefined : `chat-list-${chat.id}`}
                 className={`chat-list-item ${selected?.id === chat.id ? 'active' : ''}`}
+                aria-current={selected?.id === chat.id || undefined}
                 onClick={() => select(chat)}
               >
-                <span className="chat-icon">
+                <span className="chat-icon" aria-hidden="true">
                   <MessageSquare size={20} />
                 </span>
                 <span className="chat-card-content">
@@ -1402,7 +1398,11 @@ export function Chats({
                       .join(', ')}
                   </small>
                 </span>
-                {Boolean(chat.unread) && <b className="chat-unread">{String(chat.unread)}</b>}
+                {Boolean(chat.unread) && (
+                  <b className="chat-unread" aria-label={`Непрочитанных: ${chat.unread}`}>
+                    {Number(chat.unread) > 99 ? '99+' : String(chat.unread)}
+                  </b>
+                )}
               </button>
             ))
           ) : (
@@ -1430,18 +1430,13 @@ export function Chats({
           />
         ) : (
           <div className="chat-placeholder">
-            <MessageSquare size={40} />
-            {auditView ? (
-              <h2>Выберите обсуждение</h2>
-            ) : (
-              <>
-                <h2>Держите команду в контексте</h2>
-                <p>Выберите обсуждение или создайте новое.</p>
-                <Button onClick={() => setCreating(true)}>
-                  <Plus size={16} />
-                  Новое обсуждение
-                </Button>
-              </>
+            <MessageSquare size={30} aria-hidden="true" />
+            <h2>Выберите обсуждение</h2>
+            {!auditView && (
+              <Button onClick={() => setCreating(true)}>
+                <Plus size={16} />
+                Новое обсуждение
+              </Button>
             )}
           </div>
         )}

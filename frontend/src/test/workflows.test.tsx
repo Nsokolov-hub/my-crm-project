@@ -58,6 +58,7 @@ describe('everyday CRM forms', () => {
         },
         csrf_token: 'test',
         appearance_theme: 'basic',
+        can_audit_chats: false,
         permissions: { 'tasks.read': 'all', 'tasks.write': 'all' },
       },
       can: (key) => key === 'tasks.read' || key === 'tasks.write',
