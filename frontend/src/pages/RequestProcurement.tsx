@@ -1,4 +1,4 @@
-import { Download, Plus, Search, Trash2, Upload } from 'lucide-react';
+import { Download, Plus, Search, Sparkles, Trash2, Upload } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Collection } from '../components/Collection';
 import { DirectorySelect, RecordForm } from '../components/Form';
@@ -12,6 +12,13 @@ import { SupplierMailEditor } from '../components/SupplierMailEditor';
 import { TableImportDialog } from '../components/TableImportDialog';
 import { QuickQuoteDialog } from './QuickQuote';
 import { RequestSupplierResponses } from './SupplierResponses';
+import {
+  QuoteAssistant,
+  quoteMatchLabels,
+  quoteSourcePrice,
+  quoteSourceQuantity,
+} from '../components/assistant/QuoteAssistant';
+import type { AssistantQuoteDocument, AssistantQuoteRow } from '../components/assistant/quoteTypes';
 export function RequestRfqs({
   requestId,
   requestNumber,
@@ -221,6 +228,7 @@ type QuoteDraft = {
   currency_id: string;
   delivery_days: string;
   historyHint?: string;
+  original?: AssistantQuoteRow;
 };
 function blankQuoteRow(key: number): QuoteDraft {
   return {
@@ -327,12 +335,79 @@ export function freightLabel(freight: Entity | null | undefined): string {
     : '';
   return [amount, String(freight.comment || '')].filter(Boolean).join(' · ');
 }
+
+function quoteRowsFromAssistant(document: AssistantQuoteDocument): QuoteDraft[] {
+  return document.items.map((row, key) => ({
+    key,
+    source_request_item_id: row.source_request_item_id || '',
+    nomenclature_id: row.nomenclature_id || '',
+    packing_id: row.packing_id || '',
+    quantity: row.quantity_basis === 'package' ? (row.draft_quantity ?? '') : '',
+    unit_price: row.price_basis === 'package' ? (row.draft_unit_price ?? '') : '',
+    currency_id: row.currency_id || '',
+    delivery_days: String(row.delivery_days ?? ''),
+    original: row,
+  }));
+}
+
+function AssistantPackingSelect({
+  row,
+  rowNumber,
+  onChange,
+}: {
+  row: QuoteDraft;
+  rowNumber: number;
+  onChange: (id: string) => void;
+}) {
+  const packings = useApi<Page>(
+    row.nomenclature_id
+      ? `/nomenclatures/${encodeURIComponent(row.nomenclature_id)}/packings`
+      : null,
+  );
+  const proposed = row.original?.candidates.find(
+    (candidate) => candidate.nomenclature_id === row.nomenclature_id,
+  )?.packings;
+  const options =
+    packings.data?.items.map((item) => ({
+      id: item.id,
+      name: String(item.display_name || item.name || `${item.value} ${item.unit}`),
+    })) ||
+    proposed ||
+    [];
+
+  return (
+    <>
+      <select
+        aria-label={`Фасовка, строка ${rowNumber}`}
+        value={row.packing_id}
+        disabled={!row.nomenclature_id}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="">Выберите фасовку</option>
+        {row.packing_id && !options.some((item) => item.id === row.packing_id) && (
+          <option value={row.packing_id}>
+            {row.original?.packaging || 'Фасовка из черновика'}
+          </option>
+        )}
+        {options.map((item) => (
+          <option key={item.id} value={item.id}>
+            {item.name}
+          </option>
+        ))}
+      </select>
+      <ErrorBox error={packings.error} retry={packings.refresh} />
+    </>
+  );
+}
+
 function QuoteSheetEditor({
   requestId,
+  initialDraft,
   onClose,
   onSaved,
 }: {
   requestId: string;
+  initialDraft?: AssistantQuoteDocument;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -352,10 +427,12 @@ function QuoteSheetEditor({
   );
   const rfqs = useApi<Page>(`/requests/${requestId}/rfqs?page_size=100`);
   const operation = useCommand();
-  const nextKey = useRef(1);
-  const [supplierId, setSupplierId] = useState('');
+  const nextKey = useRef(initialDraft?.items.length || 1);
+  const [supplierId, setSupplierId] = useState(initialDraft?.supplier_id || '');
   const [rfqId, setRfqId] = useState('');
-  const [rows, setRows] = useState<QuoteDraft[]>([blankQuoteRow(0)]);
+  const [rows, setRows] = useState<QuoteDraft[]>(() =>
+    initialDraft?.items.length ? quoteRowsFromAssistant(initialDraft) : [blankQuoteRow(0)],
+  );
   const [localError, setLocalError] = useState<unknown>();
   const [rowErrors, setRowErrors] = useState<Record<number, string>>({});
   // Business remark of 3 November 2026: the supplier ships this quote by extra freight.
@@ -385,7 +462,7 @@ function QuoteSheetEditor({
     packing: string,
     currency = '',
   ) {
-    if (!supplier || !nomenclature || !packing) return;
+    if (initialDraft || !supplier || !nomenclature || !packing) return;
     const query = new URLSearchParams({
       supplier_id: supplier,
       nomenclature_id: nomenclature,
@@ -419,6 +496,7 @@ function QuoteSheetEditor({
   async function save() {
     const active = rows.filter(
       (row) =>
+        row.original ||
         row.source_request_item_id ||
         row.nomenclature_id ||
         row.packing_id ||
@@ -493,7 +571,11 @@ function QuoteSheetEditor({
     }
   }
   return (
-    <Modal title="Новая квота поставщика" wide onClose={close}>
+    <Modal
+      title={initialDraft ? 'Проверка черновика квоты' : 'Новая квота поставщика'}
+      wide
+      onClose={close}
+    >
       <form
         noValidate
         onSubmit={(event) => {
@@ -502,10 +584,38 @@ function QuoteSheetEditor({
         }}
       >
         <div className="form-body quote-sheet-editor">
-          <p className="muted">
-            Заполните строки подряд и сохраните квоту одним действием. Цены из актуальной истории
-            подставляются при выборе фасовки.
-          </p>
+          {initialDraft ? (
+            <div className="inline-actions">
+              <span>
+                {initialDraft.filename}
+                {initialDraft.payment_terms && ` · ${initialDraft.payment_terms}`}
+              </span>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() =>
+                  void download(
+                    `/files/${encodeURIComponent(initialDraft.file_id)}/download`,
+                    initialDraft.filename,
+                  ).catch(setLocalError)
+                }
+              >
+                <Download size={15} /> Исходник КП
+              </Button>
+            </div>
+          ) : (
+            <p className="muted">
+              Заполните строки подряд и сохраните квоту одним действием. Цены из актуальной истории
+              подставляются при выборе фасовки.
+            </p>
+          )}
+          {initialDraft?.items.some(
+            (row) => row.draft_quantity == null || row.draft_unit_price == null,
+          ) && (
+            <p className="info-note">
+              Сверьте единицы измерения в исходном КП и заполните пустые поля по выбранной фасовке.
+            </p>
+          )}
           <ErrorBox
             error={operation.error || localError || currencies.error || requestItems.error}
           />
@@ -587,11 +697,12 @@ function QuoteSheetEditor({
               <thead>
                 <tr>
                   <th scope="col">№</th>
+                  {initialDraft && <th scope="col">В исходнике</th>}
                   <th scope="col">Позиция заявки</th>
                   <th scope="col">Номенклатура</th>
                   <th scope="col">Фасовка</th>
-                  <th scope="col">Кол-во</th>
-                  <th scope="col">Цена</th>
+                  <th scope="col">{initialDraft ? 'Кол-во фасовок' : 'Кол-во'}</th>
+                  <th scope="col">{initialDraft ? 'Цена за фасовку' : 'Цена'}</th>
                   <th scope="col">Валюта</th>
                   <th scope="col">Срок, дней</th>
                   <th scope="col">
@@ -607,6 +718,30 @@ function QuoteSheetEditor({
                   return (
                     <tr key={row.key} className={rowErrors[row.key] ? 'quote-row-error' : ''}>
                       <td>{index + 1}</td>
+                      {initialDraft && (
+                        <td className="assistant-quote-source">
+                          {row.original && (
+                            <span className="stacked">
+                              <strong>{row.original.name || 'Позиция из КП'}</strong>
+                              <small>
+                                {[row.original.article, row.original.cas, row.original.packaging]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </small>
+                              <small>
+                                {quoteMatchLabels[row.original.match_status]}
+                                {row.original.page ? ` · стр. ${row.original.page}` : ''}
+                              </small>
+                              {row.original.quantity != null && (
+                                <small>Количество по КП {quoteSourceQuantity(row.original)}</small>
+                              )}
+                              {row.original.unit_price != null && (
+                                <small>Цена по КП {quoteSourcePrice(row.original)}</small>
+                              )}
+                            </span>
+                          )}
+                        </td>
+                      )}
                       <td>
                         <select
                           aria-label={`Позиция заявки, строка ${index + 1}`}
@@ -618,6 +753,16 @@ function QuoteSheetEditor({
                             if (item) setKnownItems((current) => ({ ...current, [item.id]: item }));
                             const nomenclatureId = String(item?.nomenclature_id || '');
                             const packingId = String(item?.packing_id || '');
+                            if (initialDraft) {
+                              patchRow(row.key, {
+                                source_request_item_id: event.target.value,
+                                ...(item && {
+                                  nomenclature_id: nomenclatureId,
+                                  packing_id: packingId,
+                                }),
+                              });
+                              return;
+                            }
                             patchRow(row.key, {
                               source_request_item_id: event.target.value,
                               nomenclature_id: nomenclatureId,
@@ -636,6 +781,11 @@ function QuoteSheetEditor({
                           }}
                         >
                           <option value="">Отдельное предложение</option>
+                          {row.source_request_item_id && !sourceItem && (
+                            <option value={row.source_request_item_id}>
+                              Связанная позиция заявки
+                            </option>
+                          )}
                           {requestItemOptions.map((item) => (
                             <option key={item.id} value={item.id}>
                               {String(item.nomenclature_name || item.description)}
@@ -643,8 +793,72 @@ function QuoteSheetEditor({
                           ))}
                         </select>
                       </td>
-                      <td>{String(sourceItem?.nomenclature_name || '—')}</td>
-                      <td>{String(sourceItem?.packing_name || '—')}</td>
+                      {initialDraft ? (
+                        <>
+                          <td>
+                            <label
+                              className="sr-only"
+                              htmlFor={`field-assistant-nomenclature-${row.key}`}
+                            >
+                              Номенклатура, строка {index + 1}
+                            </label>
+                            <DirectorySelect
+                              field={{
+                                name: `assistant-nomenclature-${row.key}`,
+                                label: 'Номенклатура',
+                                source: '/nomenclatures',
+                              }}
+                              value={row.nomenclature_id}
+                              onChange={(value) =>
+                                patchRow(row.key, {
+                                  nomenclature_id: String(value),
+                                  packing_id: '',
+                                  source_request_item_id: '',
+                                })
+                              }
+                            />
+                            {!row.nomenclature_id && Boolean(row.original?.candidates.length) && (
+                              <select
+                                aria-label={`Совпадения из каталога, строка ${index + 1}`}
+                                value=""
+                                onChange={(event) =>
+                                  patchRow(row.key, {
+                                    nomenclature_id: event.target.value,
+                                    packing_id: '',
+                                    source_request_item_id: '',
+                                  })
+                                }
+                              >
+                                <option value="">Найденные совпадения</option>
+                                {row.original?.candidates.map((candidate) => (
+                                  <option
+                                    key={candidate.nomenclature_id}
+                                    value={candidate.nomenclature_id}
+                                  >
+                                    {[candidate.name, candidate.article, candidate.cas]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </td>
+                          <td>
+                            <AssistantPackingSelect
+                              row={row}
+                              rowNumber={index + 1}
+                              onChange={(id) =>
+                                patchRow(row.key, { packing_id: id, source_request_item_id: '' })
+                              }
+                            />
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td>{String(sourceItem?.nomenclature_name || '—')}</td>
+                          <td>{String(sourceItem?.packing_name || '—')}</td>
+                        </>
+                      )}
                       <td>
                         <input
                           aria-label={`Количество, строка ${index + 1}`}
@@ -764,7 +978,12 @@ export function RequestQuotes({
   onChanged?: () => void;
 }) {
   const auth = useAuth();
+  const canUseAssistant =
+    auth.can('quotes.write') && auth.can('finance.purchase.read') && auth.can('catalog.read');
   const [importing, setImporting] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantJobId, setAssistantJobId] = useState<string>();
+  const [assistantDraft, setAssistantDraft] = useState<AssistantQuoteDocument>();
   const [selected, setSelected] = useState<Entity>();
   const [creating, setCreating] = useState(false);
   const [quick, setQuick] = useState(false);
@@ -838,6 +1057,11 @@ export function RequestQuotes({
         {auth.can('quotes.write') && auth.can('finance.purchase.read') && (
           <Button variant="secondary" onClick={() => setImporting(true)}>
             <Upload size={16} /> Загрузить квоты XLSX
+          </Button>
+        )}
+        {canUseAssistant && (
+          <Button type="button" variant="secondary" onClick={() => setAssistantOpen(true)}>
+            <Sparkles size={16} /> Сравнить КП с помощником
           </Button>
         )}
         <span className="selection-count">Выбрано позиций: {selectedIds.size}</span>
@@ -977,6 +1201,27 @@ export function RequestQuotes({
           kind="quotes"
           onClose={() => setImporting(false)}
           onSuccess={refreshQuotes}
+        />
+      )}
+      {canUseAssistant && assistantOpen && !assistantDraft && (
+        <QuoteAssistant
+          requestId={requestId}
+          jobId={assistantJobId}
+          canUpload={auth.can('files.upload')}
+          onChangeJob={setAssistantJobId}
+          onClose={() => setAssistantOpen(false)}
+          onReview={setAssistantDraft}
+        />
+      )}
+      {canUseAssistant && assistantOpen && assistantDraft && (
+        <QuoteSheetEditor
+          requestId={requestId}
+          initialDraft={assistantDraft}
+          onClose={() => setAssistantDraft(undefined)}
+          onSaved={() => {
+            setAssistantDraft(undefined);
+            refreshQuotes();
+          }}
         />
       )}
       {selected && freightEditing && (

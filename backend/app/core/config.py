@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -46,6 +47,10 @@ class Settings(BaseSettings):
     # site checks them with (CRM_EVENTS_SECRET of the site). Empty — no events are queued.
     site_events_url: str = ''
     site_events_secret: str = ''
+    # Private OpenAI-compatible inference service for the procurement assistant.
+    crm_ai_base_url: str = ''
+    crm_ai_api_key: SecretStr = SecretStr('')
+    crm_ai_model: str = 'kimi-vl'
 
     def verify(self) -> None:
         if self.environment == 'production':

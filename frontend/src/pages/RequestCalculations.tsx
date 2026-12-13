@@ -11,6 +11,7 @@ import { useApi, useCommand, useDirtyProtection } from '../lib/hooks';
 import type { Entity, Page } from '../lib/types';
 import { waveKindLabel } from '../lib/waves';
 import { CalculationBreakdown } from './calculations/CalculationBreakdown';
+import { CalculationWarnings, type ProfitabilityWarning } from './calculations/CalculationWarnings';
 import { QuoteTransport, TransportSummary } from './calculations/CalculationTransport';
 import { SalePriceHistory } from './calculations/SalePriceHistory';
 import { WavePickerDialog } from './calculations/WavePicker';
@@ -1982,6 +1983,9 @@ function CalculationEditor({
                   {showDetails ? 'Скрыть детали' : 'Показать детали'}
                 </Button>
               </div>
+              <CalculationWarnings
+                items={preview.profitability_warnings as ProfitabilityWarning[] | undefined}
+              />
               {totals && (
                 <DetailPairs
                   formulas={{

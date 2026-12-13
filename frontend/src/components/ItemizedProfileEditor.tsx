@@ -56,6 +56,7 @@ type ItemizedDefinition = {
   day_basis: number;
   financing_start_event: 'delivery' | 'shipment' | 'invoice';
   default_markup_coefficient: string;
+  minimum_profitability_percent?: string | null;
   default_bonus_coefficient: string;
   bonus_withdrawal_percent: string;
   round_sale_up_to_ruble: boolean;
@@ -283,6 +284,13 @@ function ItemizedProfileForm({
       Number(definition.default_markup_coefficient.replace(',', '.')) <= 0
     )
       return 'Наценка должна быть положительным коэффициентом.';
+    const minimumProfitability = definition.minimum_profitability_percent?.trim();
+    if (
+      minimumProfitability &&
+      (!/^\d+(?:[.,]\d{1,2})?$/.test(minimumProfitability) ||
+        Number(minimumProfitability.replace(',', '.')) > 100)
+    )
+      return 'Укажите порог рентабельности от 0 до 100% с точностью до двух знаков.';
     if (
       !decimal.test(definition.default_bonus_coefficient || '1') ||
       Number((definition.default_bonus_coefficient || '1').replace(',', '.')) < 1
@@ -355,6 +363,8 @@ function ItemizedProfileForm({
           vat_rate: definition.vat_rate.replace(',', '.'),
           financing_annual_rate: definition.financing_annual_rate.replace(',', '.'),
           default_markup_coefficient: definition.default_markup_coefficient.replace(',', '.'),
+          minimum_profitability_percent:
+            definition.minimum_profitability_percent?.trim().replace(',', '.') || null,
           default_bonus_coefficient: (definition.default_bonus_coefficient || '1').replace(
             ',',
             '.',
@@ -510,6 +520,17 @@ function ItemizedProfileForm({
                   value={definition.default_markup_coefficient}
                   onChange={(event) => update({ default_markup_coefficient: event.target.value })}
                 />
+              </label>
+              <label className="field">
+                Порог рентабельности, %
+                <input
+                  inputMode="decimal"
+                  value={definition.minimum_profitability_percent ?? ''}
+                  onChange={(event) =>
+                    update({ minimum_profitability_percent: event.target.value })
+                  }
+                />
+                <small>При пустом пороге расчёт предупреждает об убытке.</small>
               </label>
               <label className="field">
                 Бонус по умолчанию, коэффициент

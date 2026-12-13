@@ -1,0 +1,28 @@
+.calculation-warnings {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--theme-warning-border, #f0c77a);
+  border-radius: 9px;
+  background: var(--theme-warning-surface, #fffaf0);
+  color: var(--theme-text, #283544);
+  font-size: 13px;
+}
+
+.calculation-warning {
+  display: grid;
+  gap: 4px;
+  padding: 5px 0;
+}
+
+.calculation-warning-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.calculation-warnings summary {
+  cursor: pointer;
+  font-weight: 600;
+}

@@ -1,0 +1,65 @@
+name: crm-inference
+
+services:
+  kimi-vl:
+    image: ghcr.io/ggml-org/llama.cpp:server-b12949@sha256:df64ba4823d816624f4e14e6e79da6d1f876925905a7a4fb72a1ec868d5b5959
+    user: "${KIMI_USER:?Set KIMI_USER to the UID:GID that created secrets/api-key}"
+    ports:
+      - "${KIMI_BIND_ADDR:-127.0.0.1}:${KIMI_PORT:-18080}:8080"
+    volumes:
+      - type: bind
+        source: ./models
+        target: /models
+        read_only: true
+        bind:
+          create_host_path: false
+    secrets:
+      - llama-api-key
+    cap_drop: [ALL]
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 24g
+    restart: unless-stopped
+    command:
+      - --model
+      - /models/Kimi-VL-A3B-Thinking-2506-Q4_K_M.gguf
+      - --mmproj
+      - /models/mmproj-Kimi-VL-A3B-Thinking-2506-Q8_0.gguf
+      - --alias
+      - kimi-vl
+      - --ctx-size
+      - "8192"
+      - --parallel
+      - "1"
+      - --n-gpu-layers
+      - "0"
+      - --threads
+      - "8"
+      - --threads-batch
+      - "8"
+      - --reasoning
+      - "off"
+      - --reasoning-budget
+      - "0"
+      - --api-key-file
+      - /run/secrets/llama-api-key
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --no-webui
+      - --no-slots
+      - --offline
+      - --log-verbosity
+      - "2"
+    healthcheck:
+      test: [CMD, curl, -fsS, "http://127.0.0.1:8080/health"]
+      interval: 20s
+      timeout: 5s
+      start_period: 2m
+      retries: 5
+
+secrets:
+  llama-api-key:
+    file: ./secrets/api-key

@@ -452,6 +452,7 @@ export function RequestDetail() {
       )}
       {tab === 'quotes' && (
         <RequestQuotes
+          key={id}
           requestId={id}
           onChanged={refresh}
           onCalculate={(ids) => {

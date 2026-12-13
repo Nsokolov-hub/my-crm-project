@@ -31,7 +31,7 @@ from app.crm.models import (
 
 from .calculator import calculate, dec, digest, example_profile, profitability_metrics, validate_profile
 from .commerce_summary import calculation_commerce_summary
-from .itemized import calculate_itemized, fixed_customs_fees, itemized_profile
+from .itemized import calculate_itemized, fixed_customs_fees, itemized_profile, profitability_warnings
 from .logistics import normalize_logistics_expenses
 from .models import (
     Calculation,
@@ -63,6 +63,8 @@ def filter_profile_definition(definition: dict, *, purchase: bool, reward: bool,
     if not purchase:
         definition.pop("default_expenses", None)
         definition.pop("exchange_rates", None)
+    if not profit:
+        definition.pop("minimum_profitability_percent", None)
     # Profile variables and formulas are user-defined: their names do not identify
     # the financial information they contain or can be used to reconstruct.
     if not (purchase and reward and profit):
@@ -1090,6 +1092,8 @@ def create_profile(data: ProfileIn, db: DB, user: Actor):
 
     def operation():
         definition = data.definition.model_dump(mode="json")
+        if definition.get("minimum_profitability_percent") is None:
+            definition.pop("minimum_profitability_percent", None)
         if definition.get("methodology") == "itemized_v2":
             try:
                 definition["default_expenses"] = [
@@ -1183,8 +1187,12 @@ def preview_calculation(request_id: str, data: CalculationIn, db: DB, user: Acto
         error("CALCULATION_VERSION_CONFLICT", "Основание версии изменилось. Обновите расчёт", 409)
     result, _ = stamp_version(db, request_id, result, previous)
     result, _ = mark_copy(db, request_id, result, "", data.copy_of_id)
-    result = filter_calculation_snapshot(db, user, request_id, result)
-    return {"saved": False, "snapshot": result}
+    access = RequestAccess(db, user)
+    snapshot = filter_calculation_snapshot(db, user, request_id, result, access)
+    response = {"saved": False, "snapshot": snapshot}
+    if snapshot.get("algorithm_version") == "itemized-v2" and access.allows(request_id, "finance.profit.read"):
+        response["profitability_warnings"] = profitability_warnings(snapshot)
+    return response
 
 
 @router.post("/requests/{request_id}/calculations")

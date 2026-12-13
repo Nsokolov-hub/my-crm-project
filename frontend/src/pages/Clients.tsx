@@ -25,6 +25,7 @@ import { useApi, useCommand } from '../lib/hooks';
 import type { Entity, Field, Page, User } from '../lib/types';
 import { CounterpartyDocuments } from '../components/CounterpartyDocuments';
 import { SupplierFavoriteButton } from '../components/SupplierFavoriteButton';
+import { ClientSummary } from '../components/assistant/ClientSummary';
 // The API requires a reason to change the owner and keeps it in the counterparty history.
 const reassignmentReasonField: Field = {
   name: 'reason',
@@ -116,6 +117,11 @@ export function Clients() {
     (field) => field.name !== 'owner_id' || canReassign,
   );
   const [selected, setSelected] = useState<Entity>();
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const canSummarize =
+    !selected?.merged_into_id &&
+    ['client', 'both'].includes(String(selected?.kind)) &&
+    auth.can('requests.read');
   const [form, setForm] = useState<'edit' | 'call' | 'archive' | 'merge'>();
   const [notice, setNotice] = useState('');
   const [archive, setArchive] = useState(false);
@@ -124,6 +130,7 @@ export function Clients() {
   const refreshClients = useCallback(() => setRevision((value) => value + 1), []);
   function open(row: Entity | undefined) {
     setNotice('');
+    setSummaryOpen(false);
     setSelected(row);
   }
   function changed(row: Entity) {
@@ -275,6 +282,16 @@ export function Clients() {
                   Заявки клиента
                 </Link>
               )}
+              {canSummarize && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  aria-expanded={summaryOpen}
+                  onClick={() => setSummaryOpen((current) => !current)}
+                >
+                  Сводка по клиенту
+                </Button>
+              )}
               {!selected.archived && canReassign && auth.can('clients.write') && (
                 <Button variant="secondary" onClick={() => setForm('merge')}>
                   <Merge size={15} />
@@ -288,6 +305,9 @@ export function Clients() {
                 </Button>
               )}
             </div>
+            {canSummarize && summaryOpen && (
+              <ClientSummary clientId={selected.id} onNavigate={() => open(undefined)} />
+            )}
             <div className="client-card-columns">
               <div>
                 <DetailPairs

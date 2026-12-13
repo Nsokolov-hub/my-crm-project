@@ -1,0 +1,47 @@
+.assistant-panel {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.assistant-panel > section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.assistant-panel .inline-actions .field {
+  flex: 1 1 230px;
+  min-width: 0;
+}
+
+.assistant-panel select {
+  max-width: 100%;
+}
+
+.assistant-records {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assistant-records > li {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--theme-border, #e9eaf0);
+}
+
+.assistant-client-panel {
+  padding: 16px 0;
+  border-block-end: 1px solid var(--theme-border, #e9eaf0);
+}
+
+.assistant-quote-source {
+  min-width: 185px;
+  overflow-wrap: anywhere;
+}

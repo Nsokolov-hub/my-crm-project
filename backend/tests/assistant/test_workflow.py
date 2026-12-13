@@ -1,0 +1,91 @@
+from uuid import uuid4
+
+import httpx
+from pydantic import SecretStr
+
+from app.assistant import inference, worker
+from app.communication.models import FileRecord
+from app.core.config import settings
+from app.core.models import PermissionGrant
+from app.crm.models import Counterparty, Request
+from tests.support.crm import login
+
+
+def test_quote_files_wait_for_scan_and_keep_source_links(crm, monkeypatch):
+    monkeypatch.setattr(settings, 'crm_ai_base_url', 'http://127.0.0.1:8080/v1')
+    monkeypatch.setattr(settings, 'crm_ai_api_key', SecretStr('test-only'))
+    owner, manager = crm['admin'], crm['manager']
+    with crm['sessions'].begin() as db:
+        client = Counterparty(kind='client', name='Покупатель', owner_id=owner.id)
+        db.add(client)
+        db.flush()
+        request = Request(title='Канцелярия', number='AI-TEST-1', client_id=client.id, owner_id=owner.id)
+        db.add(request)
+        db.add(PermissionGrant(user_id=manager.id, code='requests.read', scope='all'))
+        db.flush()
+        request_id = request.id
+
+    login(crm)
+    api = crm['client']
+    path = f'/api/v1/ai/requests/{request_id}'
+    headers = {'Idempotency-Key': str(uuid4())}
+    uploads = [('files', ('offer.csv', b'article,price\nP-001,12.34', 'text/csv')),
+               ('files', ('another.csv', b'article,price\nP-002,13.50', 'text/csv'))]
+    first = api.post(f'{path}/quotes', files=uploads, headers=headers)
+    assert first.status_code == 202, first.text
+    queued = first.json()
+    assert queued['status'] == 'queued'
+    assert api.post(f'{path}/quotes', files=uploads, headers=headers).json()['id'] == queued['id']
+    assert len(api.get(f'{path}/jobs').json()['items']) == 1
+    assert not worker.run_one(crm['sessions'])
+
+    with crm['sessions'].begin() as db:
+        for source in queued['files']:
+            row = db.get(FileRecord, source['id'])
+            assert row.classification == 'purchase' and row.request_id == request_id
+            row.status = 'clean' if row.name == 'offer.csv' else 'infected'
+
+    model_calls = []
+
+    def fake_extract(data, filename):
+        model_calls.append((data, filename))
+        return {'supplier': 'Поставщик', 'payment_terms': 'Предоплата', 'items': [
+            {'name': 'Папка', 'article': 'P-001', 'cas': None, 'packaging': '10 шт', 'quantity': '2',
+             'unit_price': '12.34', 'currency': 'RUB', 'delivery_days': 5, 'page': None},
+        ]}
+
+    monkeypatch.setattr(worker, 'extract_offer', fake_extract)
+    assert worker.run_one(crm['sessions'])
+    assert worker.run_one(crm['sessions'])
+    assert not worker.run_one(crm['sessions'])
+    assert model_calls == [(b'article,price\nP-001,12.34', 'offer.csv')]
+    detail = api.get(f"{path}/jobs/{queued['id']}")
+    assert detail.status_code == 200, detail.text
+    result = detail.json()
+    assert result['status'] == 'completed'
+    assert {source['status'] for source in result['files']} == {'failed', 'completed'}
+    document = result['result']['documents'][0]
+    assert document['file_id'] == next(source['id'] for source in queued['files'] if source['name'] == 'offer.csv')
+    assert document['items'][0]['article'] == 'P-001'
+
+    login(crm, 'manager@example.com')
+    assert api.get(f"{path}/jobs/{queued['id']}").status_code == 403
+    assert api.get(f"/api/v1/files/{document['file_id']}/download").status_code == 403
+
+
+def test_model_requires_complete_structured_output(monkeypatch):
+    monkeypatch.setattr(settings, 'crm_ai_model', 'kimi-vl')
+    sample = inference.SourcePart([{'type': 'text', 'text': 'Пример'}])
+
+    def model(request):
+        assert request.url.path == '/v1/chat/completions'
+        assert b'json_schema' in request.content
+        return httpx.Response(200, json={'choices': [{'finish_reason': 'length', 'message': {'content': '{}'}}]})
+
+    with httpx.Client(base_url='http://127.0.0.1:8080/v1/', transport=httpx.MockTransport(model)) as client:
+        try:
+            inference.read_offer_part(client, sample)
+        except inference.DomainError as exc:
+            assert exc.code == 'AI_INCOMPLETE'
+        else:
+            raise AssertionError('The truncated response must not be stored')

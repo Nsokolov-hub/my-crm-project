@@ -88,6 +88,19 @@ services:
         condition: service_healthy
     restart: unless-stopped
     stop_grace_period: 120s
+  assistant-worker:
+    <<: *backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://crm_api:${CRM_API_PASSWORD:?Set CRM_API_PASSWORD in .env}@db:5432/${POSTGRES_DB:-crm}
+      STORAGE_DIR: /data/files
+    command: ['python', '-m', 'app.assistant.worker']
+    volumes:
+      - files-data:/data/files:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    stop_grace_period: 120s
   web:
     image: ${CRM_WEB_IMAGE:-reaktiv-crm-web:local}
     build:

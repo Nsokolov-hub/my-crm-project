@@ -1,5 +1,6 @@
 """Import every ORM module so Base.metadata knows all tables (Alembic, tests and scripts)."""
 
+import app.assistant.models  # noqa: F401
 import app.business.models  # noqa: F401
 import app.commerce.models  # noqa: F401
 import app.commerce.proposal_mail_models  # noqa: F401

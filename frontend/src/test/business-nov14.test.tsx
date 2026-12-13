@@ -51,6 +51,22 @@ function mockCalculator(copy = false) {
       const input = options?.body as Input;
       const unitPrice = input.selections[0].sale_unit_price || '1500';
       return {
+        profitability_warnings:
+          unitPrice === '900'
+            ? [
+                {
+                  code: 'loss',
+                  line_id: null,
+                  description: null,
+                  profit: '-250.00',
+                  profitability_percent: '-5.55',
+                  minimum_profitability_percent: null,
+                  sale_net: '4500.00',
+                  cost: '4750.00',
+                  cost_drivers: [{ field: 'financing_cost', amount: '300' }],
+                },
+              ]
+            : [],
         snapshot: {
           lines: [
             {
@@ -203,6 +219,20 @@ it('recalculates a manually set sale price, saves it and can return to the formu
       }),
     ),
   );
+});
+
+it('explains a loss from the current preview and clears it after recalculation', async () => {
+  openCalculation();
+  await chooseProfile();
+  const price = screen.getByLabelText('Цена продажи за шт. Колонка C18');
+  fireEvent.change(price, { target: { value: '900' } });
+  const warning = await screen.findByRole('complementary', { name: 'Риски рентабельности' });
+  expect(within(warning).getByText('Убыток')).toBeVisible();
+  expect(warning).toHaveTextContent('Стоимость финансирования 300 ₽');
+
+  fireEvent.change(price, { target: { value: '1500' } });
+  await waitFor(() => expect(previewInputs().at(-1)?.selections[0].sale_unit_price).toBe('1500'));
+  expect(screen.queryByRole('complementary', { name: 'Риски рентабельности' })).toBeNull();
 });
 
 it('rejects a zero, negative or overprecise manual price before sending the calculation', async () => {

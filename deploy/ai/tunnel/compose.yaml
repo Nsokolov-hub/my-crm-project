@@ -1,0 +1,39 @@
+name: crm-ai-tunnel
+
+services:
+  crm-ai-tunnel:
+    build:
+      context: .
+      args:
+        AI_SSH_UID: ${AI_SSH_UID:-1000}
+        AI_SSH_GID: ${AI_SSH_GID:-1000}
+    user: "${AI_SSH_UID:-1000}:${AI_SSH_GID:-1000}"
+    environment:
+      AI_HOST: ${AI_HOST:?Set AI_HOST to the SSH host pinned in known_hosts}
+      AI_USER: ${AI_USER:-crm-ai}
+    volumes:
+      - type: bind
+        source: ${AI_SSH_DIR:-../secrets/tunnel}/identity
+        target: /run/crm-ssh/identity
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${AI_SSH_DIR:-../secrets/tunnel}/known_hosts
+        target: /run/crm-ssh/known_hosts
+        read_only: true
+        bind:
+          create_host_path: false
+    cap_drop: [ALL]
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: unless-stopped
+    networks:
+      - crm
+
+networks:
+  crm:
+    external: true
+    name: ${CRM_NETWORK:-crm-project_default}

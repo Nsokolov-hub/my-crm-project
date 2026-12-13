@@ -759,6 +759,56 @@ TOTAL_KEYS = (
 )
 
 
+WARNING_COST_FIELDS = (
+    "purchase_rub", "international_logistics", "general_expenses", "duty",
+    "customs_fee", "financing_cost", "internal_bonus", "service_fee", "domestic_logistics", "client_delivery",
+)
+
+
+def profitability_warnings(snapshot: dict) -> list[dict]:
+    """Describe the current risk using only values in the reader's snapshot projection."""
+    threshold = snapshot["profile"].get("minimum_profitability_percent")
+    minimum = dec(threshold) if threshold is not None else None
+    amounts = [(None, None, snapshot["totals"])] + [
+        (line["line_id"], line["description"], line["detail"])
+        for line in snapshot["lines"]
+    ]
+    warnings = []
+    for line_id, description, values in amounts:
+        profit = dec(values["profit"])
+        profitability = dec(values["profitability_percent"])
+        if profit < 0:
+            code = "loss"
+        elif minimum is not None and dec(values["sale_net"]) > 0 and profitability < minimum:
+            code = "low_margin"
+        else:
+            continue
+        expenses = {field: dec(values[field]) for field in WARNING_COST_FIELDS if field in values}
+        if "general_expenses" in expenses:
+            expenses["general_expenses"] -= sum(
+                expenses.get(field, Decimal("0")) for field in ("domestic_logistics", "client_delivery")
+            )
+        cost_drivers = sorted(
+            expenses.items(),
+            key=lambda expense: expense[1],
+            reverse=True,
+        )
+        warnings.append({
+            "code": code,
+            "line_id": line_id,
+            "description": description,
+            "profit": values["profit"],
+            "profitability_percent": values["profitability_percent"],
+            "minimum_profitability_percent": threshold,
+            "sale_net": values["sale_net"],
+            "cost": values["cost"],
+            "cost_drivers": [
+                {"field": field, "amount": _string(amount)} for field, amount in cost_drivers[:3] if amount > 0
+            ],
+        })
+    return warnings
+
+
 def _totals(lines: list[dict]) -> dict:
     totals = {key: _string(sum(dec(line["detail"][key]) for line in lines)) for key in TOTAL_KEYS}
     totals.update(net=totals["sale_net"], tax=totals["sale_tax"], total=totals["sale_total"])
