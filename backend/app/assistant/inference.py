@@ -49,6 +49,11 @@ UnitBasis = Literal['package', 'mass', 'volume', 'other']
 DeliveryDays = Annotated[int, Field(ge=1, le=3660)]
 CAS_NUMBER = re.compile(r'\d{2,7}-\d{2}-\d')
 CAS_DASHES = str.maketrans({'‐': '-', '‑': '-', '–': '-', '—': '-'})
+DOCUMENT_DELIVERY = re.compile(
+    r'^\s*(?:общий\s+)?срок\s+(?:поставки|доставки)\s*[:–—-]\s*'
+    r'([1-9][0-9]{0,3})\s+(?:день|дня|дней)\s*\.?\s*$',
+    re.IGNORECASE | re.MULTILINE,
+)
 
 
 class OfferLine(BaseModel):
@@ -238,6 +243,7 @@ def extract_offer(data: bytes, filename: str) -> dict[str, Any]:
     if not configured():
         raise DomainError('AI_UNAVAILABLE', 'ИИ‑стенд ещё не подключён', 503)
     supplier, payment_terms, document_delivery_days = None, None, None
+    printed_delivery_days: set[int] = set()
     items: list[dict[str, Any]] = []
     with httpx.Client(base_url=settings.crm_ai_base_url.rstrip('/') + '/', trust_env=False,
                       headers={'Authorization': f'Bearer {settings.crm_ai_api_key.get_secret_value()}'},
@@ -245,6 +251,11 @@ def extract_offer(data: bytes, filename: str) -> dict[str, Any]:
         for number, part in enumerate(source_parts(data, filename), start=1):
             if number > MAX_PARTS:
                 raise DomainError('AI_DOCUMENT_LENGTH', 'Разбейте длинное КП на несколько файлов', 422)
+            for block in part.content:
+                if block.get('type') == 'text':
+                    printed_delivery_days.update(
+                        days for value in DOCUMENT_DELIVERY.findall(block['text']) if (days := int(value)) <= 3660
+                    )
             result = read_offer_part(client, part)
             supplier = supplier or result.supplier
             payment_terms = payment_terms or result.payment_terms
@@ -253,6 +264,10 @@ def extract_offer(data: bytes, filename: str) -> dict[str, Any]:
             items.extend({**line.model_dump(), 'page': part.page} for line in result.items)
     if not items:
         raise DomainError('AI_NO_LINES', 'В документе не найдено товарных позиций. Проверьте исходник', 422)
+    if len(printed_delivery_days) == 1:
+        document_delivery_days = printed_delivery_days.pop()
+    elif len(printed_delivery_days) > 1:
+        document_delivery_days = None
     if document_delivery_days is not None:
         for item in items:
             if item['delivery_days'] is None:

@@ -89,3 +89,21 @@ def test_model_requires_complete_structured_output(monkeypatch):
             assert exc.code == 'AI_INCOMPLETE'
         else:
             raise AssertionError('The truncated response must not be stored')
+
+
+def test_quote_uses_explicit_document_delivery_when_model_leaves_it_empty(monkeypatch):
+    monkeypatch.setattr(settings, 'crm_ai_base_url', 'http://127.0.0.1:8080/v1')
+    monkeypatch.setattr(settings, 'crm_ai_api_key', SecretStr('test-only'))
+    first = inference.OfferLine(name='Папка', article='00042', cas=None, packaging='10 шт.',
+                                quantity='3', quantity_basis='package', unit_price='120.75', price_basis='package',
+                                currency='RUB', delivery_days=None)
+    second = first.model_copy(update={'delivery_days': 8})
+    result = inference.OfferPart(supplier=None, payment_terms=None, document_delivery_days=None, items=[first, second])
+    monkeypatch.setattr(inference, 'read_offer_part', lambda client, part: result)
+
+    def days(source: str) -> list:
+        return [row['delivery_days'] for row in inference.extract_offer(source.encode(), 'quote.txt')['items']]
+
+    assert days('Условия оплаты: 30 дней\nСрок поставки: 5 дней.') == [5, 8]
+    assert days('Срок поставки: 5 дней.\nСрок поставки: 12 дней.') == [None, 8]
+    assert days('Срок поставки: 5–7 дней.') == [None, 8]
