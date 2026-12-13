@@ -1,0 +1,143 @@
+import json
+
+import httpx
+import pytest
+from pydantic import SecretStr
+
+from app.assistant import chat, routes
+from app.assistant.models import QuoteAnalysis, QuoteAnalysisFile
+from app.communication.models import FileRecord
+from app.core.config import settings
+from app.core.db import utcnow
+from app.core.errors import DomainError
+from app.crm.models import Counterparty, Request, RequestItem
+from tests.support.crm import login
+
+PATH = '/api/v1/ai/chat'
+QUESTION = [{'role': 'user', 'content': 'Что известно по этой карточке?'}]
+
+
+@pytest.fixture
+def cards(crm):
+    owner, manager = crm['admin'], crm['manager']
+    with crm['sessions'].begin() as db:
+        client = Counterparty(kind='client', name='Покупатель', owner_id=manager.id)
+        db.add(client)
+        db.flush()
+        own = Request(title='Своя заявка', number='AI-CHAT-1', client_id=client.id, owner_id=manager.id)
+        other = Request(title='Чужая закрытая для менеджера', number='AI-CHAT-2',
+                        client_id=client.id, owner_id=owner.id)
+        previous = Request(title='Архивный заказ', number='AI-CHAT-3', client_id=client.id, owner_id=manager.id)
+        db.add_all((own, other, previous))
+        db.flush()
+        db.add(RequestItem(request_id=own.id, description='Короб архивный', quantity=8,
+                           unit='pcs', purchase_price=9876543))
+        db.add(RequestItem(request_id=previous.id, description='Короб архивный', quantity=2, unit='pcs'))
+        job = QuoteAnalysis(request_id=own.id, author_id=owner.id)
+        db.add(job)
+        db.flush()
+        files = []
+        for index, (name, status, supplier) in enumerate((
+            ('Хороший.pdf', 'clean', 'Первый поставщик'),
+            ('Другой.pdf', 'clean', 'Второй поставщик'),
+            ('Заблокирован.pdf', 'infected', 'Третий поставщик'),
+        )):
+            file = FileRecord(name=name, media_type='application/pdf', size=50, sha256=f'{index:064x}',
+                              storage_key=f'test-only/{index}', author_id=owner.id, classification='purchase',
+                              request_id=own.id, status=status)
+            db.add(file)
+            db.flush()
+            db.add(QuoteAnalysisFile(
+                analysis_id=job.id, file_id=file.id, status='completed', available_at=utcnow(),
+                result={'supplier': supplier, 'payment_terms': 'Предоплата 50%', 'items': []},
+            ))
+            files.append(file.id)
+        return client.id, own.id, other.id, job.id, files
+
+
+@pytest.fixture
+def model_calls(monkeypatch):
+    monkeypatch.setattr(settings, 'crm_ai_base_url', 'http://127.0.0.1:8080/v1')
+    monkeypatch.setattr(settings, 'crm_ai_api_key', SecretStr('test-only'))
+    calls = []
+
+    def fake(facts, messages):
+        calls.append(json.dumps([facts.record, facts.tables], default=str, ensure_ascii=False))
+        return 'Ответ по доступным данным'
+
+    monkeypatch.setattr(routes, 'ask_model', fake)
+    return calls
+
+
+def test_chat_enforces_login_csrf_and_current_card_permissions(crm, cards, model_calls):
+    client_id, own_id, other_id, job_id, _ = cards
+    api = crm['client']
+    own = {'scope': 'request', 'context_id': own_id, 'messages': QUESTION}
+    assert api.post(PATH, json=own).status_code == 401
+    login(crm, 'manager@example.com')
+    assert api.post(PATH, json=own, headers={'X-CSRF-Token': 'invalid'}).status_code == 403
+    assert api.post(PATH, json={**own, 'context_id': other_id}).status_code == 404
+    quote = {'scope': 'quote', 'context_id': job_id, 'request_id': own_id, 'messages': QUESTION}
+    assert api.post(PATH, json=quote).status_code == 403
+    assert model_calls == []
+
+    response = api.post(PATH, json=own)
+    assert response.status_code == 200, response.text
+    assert response.json()['answer'] == 'Ответ по доступным данным'
+    assert response.json()['sources'][0]['href'] == f'/requests/{own_id}'
+    assert 'Короб архивный' in model_calls[-1]
+    assert '9876543' not in model_calls[-1]
+
+    response = api.post(PATH, json={'scope': 'client', 'context_id': client_id, 'messages': QUESTION})
+    assert response.status_code == 200, response.text
+    assert 'Своя заявка' in model_calls[-1]
+    assert 'Чужая закрытая' not in model_calls[-1]
+    assert all(other_id not in source['href'] for source in response.json()['sources'])
+    frequent = {
+        'scope': 'client', 'context_id': client_id,
+        'messages': [{'role': 'user', 'content': 'Какой товар клиент запрашивает чаще всего?'}],
+    }
+    assert api.post(PATH, json=frequent).status_code == 200
+    assert 'Короб архивный' in model_calls[-1]
+    assert 'Архивный заказ' not in model_calls[-1]
+
+
+def test_chat_quote_uses_only_clean_files_from_selected_analysis(crm, cards, model_calls):
+    _, own_id, other_id, job_id, (clean, _, infected) = cards
+    login(crm)
+    api = crm['client']
+    quote = {'scope': 'quote', 'context_id': job_id, 'request_id': own_id, 'messages': QUESTION}
+    assert api.post(PATH, json={**quote, 'request_id': other_id}).status_code == 404
+    assert api.post(PATH, json={**quote, 'file_id': infected}).status_code == 409
+    assert model_calls == []
+    answer = api.post(PATH, json={**quote, 'file_id': clean})
+    assert answer.status_code == 200, answer.text
+    assert 'Первый поставщик' in model_calls[-1]
+    assert 'Второй поставщик' not in model_calls[-1] and 'Третий поставщик' not in model_calls[-1]
+    assert any(source['href'] == f'/api/v1/files/{clean}/download' for source in answer.json()['sources'])
+
+
+def test_chat_exposes_only_complete_final_answers(monkeypatch):
+    monkeypatch.setattr(settings, 'crm_ai_base_url', 'http://127.0.0.1:8080/v1')
+    monkeypatch.setattr(settings, 'crm_ai_api_key', SecretStr('test-only'))
+    content = '{"answer":"Запросили 8 коробов."}'
+    finish = 'stop'
+
+    def upstream(request):
+        body = json.loads(request.content)
+        assert body['response_format']['json_schema']['name'] == 'crm_chat_answer'
+        return httpx.Response(200, json={'choices': [{'finish_reason': finish, 'message': {'content': content}}]})
+
+    original = httpx.Client
+    monkeypatch.setattr(chat.httpx, 'Client', lambda **opts: original(**opts, transport=httpx.MockTransport(upstream)))
+    context = chat.ChatContext({'количество': 8}, {}, [])
+    messages = [chat.AssistantChatMessage.model_validate(QUESTION[0])]
+    assert chat.ask_model(context, messages) == 'Запросили 8 коробов.'
+
+    for finish, content in (
+        ('stop', '{"answer":"◁think▷ Внутренний черновик"}'),
+        ('stop', '◁think▷ Внутренний черновик'),
+        ('length', '{"answer":"Оборванный текст"}'),
+    ):
+        with pytest.raises(DomainError, match='Kimi не вернула текст ответа'):
+            chat.ask_model(context, messages)

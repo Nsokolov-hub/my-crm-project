@@ -107,6 +107,11 @@ it('keeps package amounts in a reviewed draft and requires verification for othe
   vi.mocked(api).mockImplementation(async (path) => {
     if (path === '/ai/requests/request/jobs') return { enabled: true, items: [job] };
     if (path === '/ai/requests/request/jobs/analysis') return job;
+    if (path === '/ai/chat')
+      return {
+        answer: 'По этому КП срок поставки — 5 дней.',
+        sources: [{ label: 'Другое предложение.pdf', href: '/api/v1/files/quote-2/download' }],
+      };
     if (path === '/requests/request/quote-sheets') return { id: 'confirmed-quote' };
     if (path.startsWith('/nomenclatures/item/packings'))
       return { items: [{ id: 'pack', display_name: '1 шт.' }] };
@@ -131,6 +136,29 @@ it('keeps package amounts in a reviewed draft and requires verification for othe
     screen.getByRole('button', { name: 'Скачать Другое предложение.pdf, страница 1' }),
   );
   expect(download).toHaveBeenCalledWith('/files/quote-2/download', 'Другое предложение.pdf');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Спросить Кими' }));
+  fireEvent.change(screen.getByLabelText('КП для вопроса'), { target: { value: 'quote-2' } });
+  fireEvent.change(screen.getByLabelText('Вопрос Кими'), {
+    target: { value: 'Какой срок поставки?' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+  expect(await screen.findByText('По этому КП срок поставки — 5 дней.')).toBeVisible();
+  expect(api).toHaveBeenCalledWith(
+    '/ai/chat',
+    expect.objectContaining({
+      method: 'POST',
+      body: {
+        scope: 'quote',
+        context_id: 'analysis',
+        request_id: 'request',
+        file_id: 'quote-2',
+        messages: [{ role: 'user', content: 'Какой срок поставки?' }],
+      },
+    }),
+  );
+  fireEvent.change(screen.getByLabelText('КП для вопроса'), { target: { value: 'quote-1' } });
+  expect(screen.queryByText('По этому КП срок поставки — 5 дней.')).not.toBeInTheDocument();
 
   fireEvent.change(screen.getByLabelText('Предложение'), { target: { value: 'quote-2' } });
   expect(screen.getByText('800 RUB · за единицу массы')).toBeVisible();

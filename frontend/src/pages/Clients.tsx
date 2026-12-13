@@ -1,4 +1,14 @@
-import { Archive, ArchiveRestore, History, Merge, Pencil, Phone, Plus, Upload } from 'lucide-react';
+import {
+  Archive,
+  ArchiveRestore,
+  History,
+  Merge,
+  Pencil,
+  Phone,
+  Plus,
+  Sparkles,
+  Upload,
+} from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../app/Auth';
@@ -25,6 +35,7 @@ import { useApi, useCommand } from '../lib/hooks';
 import type { Entity, Field, Page, User } from '../lib/types';
 import { CounterpartyDocuments } from '../components/CounterpartyDocuments';
 import { SupplierFavoriteButton } from '../components/SupplierFavoriteButton';
+import { AssistantChat } from '../components/assistant/AssistantChat';
 import { ClientSummary } from '../components/assistant/ClientSummary';
 // The API requires a reason to change the owner and keeps it in the counterparty history.
 const reassignmentReasonField: Field = {
@@ -118,6 +129,7 @@ export function Clients() {
   );
   const [selected, setSelected] = useState<Entity>();
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const canSummarize =
     !selected?.merged_into_id &&
     ['client', 'both'].includes(String(selected?.kind)) &&
@@ -131,6 +143,7 @@ export function Clients() {
   function open(row: Entity | undefined) {
     setNotice('');
     setSummaryOpen(false);
+    setChatOpen(false);
     setSelected(row);
   }
   function changed(row: Entity) {
@@ -283,14 +296,25 @@ export function Clients() {
                 </Link>
               )}
               {canSummarize && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  aria-expanded={summaryOpen}
-                  onClick={() => setSummaryOpen((current) => !current)}
-                >
-                  Сводка по клиенту
-                </Button>
+                <>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    aria-expanded={summaryOpen}
+                    onClick={() => setSummaryOpen((current) => !current)}
+                  >
+                    Сводка по клиенту
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    aria-expanded={chatOpen}
+                    onClick={() => setChatOpen((current) => !current)}
+                  >
+                    <Sparkles size={16} />
+                    Спросить Кими
+                  </Button>
+                </>
               )}
               {!selected.archived && canReassign && auth.can('clients.write') && (
                 <Button variant="secondary" onClick={() => setForm('merge')}>
@@ -307,6 +331,14 @@ export function Clients() {
             </div>
             {canSummarize && summaryOpen && (
               <ClientSummary clientId={selected.id} onNavigate={() => open(undefined)} />
+            )}
+            {canSummarize && chatOpen && (
+              <AssistantChat
+                scope="client"
+                contextId={selected.id}
+                title="Кими · клиент"
+                onNavigate={() => open(undefined)}
+              />
             )}
             <div className="client-card-columns">
               <div>

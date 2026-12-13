@@ -4314,6 +4314,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Chat */
+        post: operations["chat_api_v1_ai_chat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/clients/{client_id}/summary": {
         parameters: {
             query?: never;
@@ -4500,6 +4517,46 @@ export interface components {
             version: number;
             /** Reason */
             reason?: string | null;
+        };
+        /** AssistantChatInput */
+        AssistantChatInput: {
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "request" | "client" | "quote";
+            /** Context Id */
+            context_id: string;
+            /** Request Id */
+            request_id?: string | null;
+            /** File Id */
+            file_id?: string | null;
+            /** Messages */
+            messages: components["schemas"]["AssistantChatMessage"][];
+        };
+        /** AssistantChatMessage */
+        AssistantChatMessage: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "assistant";
+            /** Content */
+            content: string;
+        };
+        /** AssistantChatReply */
+        AssistantChatReply: {
+            /** Answer */
+            answer: string;
+            /** Sources */
+            sources: components["schemas"]["AssistantChatSource"][];
+        };
+        /** AssistantChatSource */
+        AssistantChatSource: {
+            /** Label */
+            label: string;
+            /** Href */
+            href: string;
         };
         /** AttachInput */
         AttachInput: {
@@ -23582,6 +23639,58 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    chat_api_v1_ai_chat_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantChatInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantChatReply"];
                 };
             };
             /** @description Сеанс отсутствует или отозван */

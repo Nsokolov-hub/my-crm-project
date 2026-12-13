@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { Download, Upload } from 'lucide-react';
+import { Download, Sparkles, Upload } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { api, download } from '../../lib/api';
 import { date, decimal } from '../../lib/format';
 import { useApi, useCommand } from '../../lib/hooks';
 import { queryClient } from '../../lib/queryClient';
 import { Badge, Button, DataTable, Empty, ErrorBox, Loading, Modal } from '../ui';
+import { AssistantChat } from './AssistantChat';
 import { isActiveAssistantJob } from './quoteTypes';
 import type { AssistantQuoteDocument, AssistantQuoteJob, AssistantQuoteRow } from './quoteTypes';
 import './assistant.scss';
@@ -61,13 +62,21 @@ export function quoteSourcePrice(item: AssistantQuoteRow) {
 }
 
 function QuoteResult({
+  requestId,
+  jobId,
   result,
+  onNavigate,
   onReview,
 }: {
+  requestId: string;
+  jobId: string;
   result: NonNullable<AssistantQuoteJob['result']>;
+  onNavigate: () => void;
   onReview: (document: AssistantQuoteDocument) => void;
 }) {
   const [pickedFile, setPickedFile] = useState('');
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatFileId, setChatFileId] = useState('');
   const [fileError, setFileError] = useState<unknown>();
   const documentsById = new Map(result.documents.map((document) => [document.file_id, document]));
   const document = documentsById.get(pickedFile) || result.documents[0];
@@ -115,6 +124,44 @@ function QuoteResult({
   return (
     <div className="assistant-panel">
       <ErrorBox error={fileError} />
+      {document && (
+        <section>
+          <div className="inline-actions">
+            <Button
+              type="button"
+              variant="secondary"
+              aria-expanded={chatOpen}
+              onClick={() => setChatOpen((current) => !current)}
+            >
+              <Sparkles size={16} />
+              Спросить Кими
+            </Button>
+            {chatOpen && result.documents.length > 1 && (
+              <label className="field">
+                КП для вопроса
+                <select value={chatFileId} onChange={(event) => setChatFileId(event.target.value)}>
+                  <option value="">Все предложения</option>
+                  {result.documents.map((source) => (
+                    <option key={source.file_id} value={source.file_id}>
+                      {source.filename}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+          {chatOpen && (
+            <AssistantChat
+              scope="quote"
+              contextId={jobId}
+              requestId={requestId}
+              fileId={chatFileId || undefined}
+              title="Кими · КП"
+              onNavigate={onNavigate}
+            />
+          )}
+        </section>
+      )}
       {result.documents.length > 1 && (
         <section>
           <h3>Сравнение предложений</h3>
@@ -392,7 +439,16 @@ export function QuoteAssistant({
             </ul>
           </section>
         )}
-        {job?.result && <QuoteResult key={job.id} result={job.result} onReview={onReview} />}
+        {job?.result && (
+          <QuoteResult
+            key={job.id}
+            requestId={requestId}
+            jobId={job.id}
+            result={job.result}
+            onNavigate={onClose}
+            onReview={onReview}
+          />
+        )}
       </div>
     </Modal>
   );

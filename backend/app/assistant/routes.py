@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.assistant.access import check_procurement
+from app.assistant.chat import AssistantChatInput, AssistantChatReply, ask_model, get_chat_context
 from app.assistant.data import client_summary, prepare_quote_comparison
 from app.assistant.inference import configured
 from app.assistant.models import QuoteAnalysis, QuoteAnalysisFile
@@ -53,6 +54,14 @@ def analysis_files(db: Session, analysis_ids: list[str]) -> dict[str, list[tuple
     ).tuples():
         batches[row.analysis_id].append((row, source))
     return batches
+
+
+@router.post('/chat')
+def chat(body: AssistantChatInput, db: DB, user: Actor) -> AssistantChatReply:
+    context = get_chat_context(db, user, body)
+    # Release the read-only transaction before waiting for the model.
+    db.rollback()
+    return AssistantChatReply(answer=ask_model(context, body.messages), sources=context.sources)
 
 
 @router.get('/clients/{client_id}/summary')

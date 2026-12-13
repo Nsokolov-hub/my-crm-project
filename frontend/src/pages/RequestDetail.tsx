@@ -1,4 +1,4 @@
-import { ArrowLeft, Paperclip, Pencil, Plus, Upload } from 'lucide-react';
+import { ArrowLeft, Paperclip, Pencil, Plus, Sparkles, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApi, useCommand } from '../lib/hooks';
@@ -6,6 +6,7 @@ import { useAuth } from '../app/Auth';
 import { RequestCertificatesButton } from '../components/CertificateAttachments';
 import { TableImportDialog } from '../components/TableImportDialog';
 import { StockSnapshot } from '../components/StockSnapshot';
+import { AssistantChat } from '../components/assistant/AssistantChat';
 import type { Entity, Page } from '../lib/types';
 import { requestEditFields, taskFields } from '../lib/fields';
 import { date } from '../lib/format';
@@ -99,6 +100,7 @@ export function RequestDetail() {
     canRead ? `/files?entity_type=request&entity_id=${id}&page_size=100` : null,
   );
   const [filesOpen, setFilesOpen] = useState(false);
+  const [chatRequestId, setChatRequestId] = useState<string>();
   const refresh = () => {
     request.refresh();
     reductions.refresh();
@@ -164,6 +166,10 @@ export function RequestDetail() {
         actions={
           <>
             <Badge value={row.commercial_stage} />
+            <Button type="button" variant="secondary" onClick={() => setChatRequestId(id)}>
+              <Sparkles size={16} />
+              Спросить Кими
+            </Button>
             <RequestCertificatesButton requestId={id} refreshKey={revision} />
             <Button variant="secondary" onClick={() => setFilesOpen(true)}>
               <Paperclip size={16} />
@@ -276,6 +282,17 @@ export function RequestDetail() {
             entityId={id}
             archiveName={`Вложения заявки №${String(request.data?.number || '')}`}
           />
+        </Modal>
+      )}
+      {chatRequestId === id && (
+        <Modal title="Кими · заявка" onClose={() => setChatRequestId(undefined)}>
+          <div className="form-body">
+            <AssistantChat
+              scope="request"
+              contextId={id}
+              onNavigate={() => setChatRequestId(undefined)}
+            />
+          </div>
         </Modal>
       )}
       {tab === 'items' && (

@@ -1,0 +1,83 @@
+.assistant-chat {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.assistant-chat-transcript {
+  display: grid;
+  gap: 10px;
+  max-height: min(45vh, 360px);
+  padding: 2px 6px 2px 2px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.assistant-chat-message {
+  display: grid;
+  gap: 5px;
+  justify-self: start;
+  max-width: 94%;
+  padding: 8px 10px;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--theme-border, #e9eaf0);
+  border-radius: 10px;
+  background: var(--theme-surface-alt, #f8f6fb);
+}
+
+.assistant-chat-message--user {
+  justify-self: end;
+  background: var(--theme-surface, #fff);
+}
+
+.assistant-chat-message strong,
+.assistant-chat-status,
+.assistant-chat-sources {
+  font-size: 0.875rem;
+}
+
+.assistant-chat-message strong,
+.assistant-chat-status {
+  color: var(--theme-muted, #687283);
+}
+
+.assistant-chat-message p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.assistant-chat-status,
+.assistant-chat-sources {
+  margin: 0;
+}
+
+.assistant-chat-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.assistant-chat-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.assistant-chat-form textarea {
+  width: 100%;
+  min-height: 60px;
+  resize: vertical;
+}
+
+@media (width <= 520px) {
+  .assistant-chat-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .assistant-chat-form .button {
+    justify-self: end;
+  }
+}
