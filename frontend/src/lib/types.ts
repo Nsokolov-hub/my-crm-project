@@ -48,6 +48,7 @@ export type Field = {
   help?: string;
   options?: Option[];
   source?: string;
+  formatLabel?: (row: Entity) => string;
   create?: { title: string; endpoint: string; fields: Field[] };
   labelKey?: string;
   value?: unknown;

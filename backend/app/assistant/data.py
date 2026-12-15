@@ -278,6 +278,10 @@ def prepare_quote_comparison(db: Session, user: User, request_id: str, documents
     result = []
     for document in documents:
         suppliers_by_name = suppliers.get(normalize(document.get('supplier')), [])
+        pinned = document.get('supplier_id')
+        supplier_id = pinned if isinstance(pinned, str) and pinned else None
+        if supplier_id is None and len(suppliers_by_name) == 1:
+            supplier_id = suppliers_by_name[0]
         rows = []
         for index, item in enumerate(document.get('items') or []):
             match = _match_catalog(item, products, lookup, packing_by_product)
@@ -309,7 +313,7 @@ def prepare_quote_comparison(db: Session, user: User, request_id: str, documents
                 'source_request_item_id': source_positions[0] if len(source_positions) == 1 else None,
             })
         result.append({
-            **document, 'items': rows, 'supplier_id': suppliers_by_name[0] if len(suppliers_by_name) == 1 else None,
+            **document, 'items': rows, 'supplier_id': supplier_id,
         })
     groups = [{
         'title': f'{products[product_id].name} · {names_by_packing[packing_id]}',

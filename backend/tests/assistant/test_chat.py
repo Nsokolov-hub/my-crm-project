@@ -102,6 +102,18 @@ def test_chat_enforces_login_csrf_and_current_card_permissions(crm, cards, model
     assert 'Архивный заказ' not in model_calls[-1]
 
 
+def test_desk_chat_lists_only_visible_open_requests(crm, cards, model_calls):
+    session = login(crm, 'manager@example.com')
+    api = crm['client']
+    own_user = session['user']['id']
+    foreign = {'scope': 'desk', 'context_id': 'someone-else', 'messages': QUESTION}
+    assert api.post(PATH, json=foreign).status_code == 404
+    response = api.post(PATH, json={'scope': 'desk', 'context_id': own_user, 'messages': QUESTION})
+    assert response.status_code == 200, response.text
+    assert 'Своя заявка' in model_calls[-1]
+    assert 'Чужая закрытая' not in model_calls[-1]
+
+
 def test_chat_quote_uses_only_clean_files_from_selected_analysis(crm, cards, model_calls):
     _, own_id, other_id, job_id, (clean, _, infected) = cards
     login(crm)

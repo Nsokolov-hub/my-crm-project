@@ -45,3 +45,39 @@
   min-width: 185px;
   overflow-wrap: anywhere;
 }
+
+.quote-assistant-modal {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.quote-assistant-modal .form-body {
+  min-width: 0;
+  overflow: auto;
+}
+
+.assistant-panel .table-scroll {
+  max-width: 100%;
+}
+
+.assistant-panel table {
+  width: max-content;
+  min-width: 100%;
+  white-space: normal;
+}
+
+.assistant-panel th,
+.assistant-panel td {
+  vertical-align: top;
+}
+
+.assistant-panel th:first-child,
+.assistant-panel td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 180px;
+  max-width: 280px;
+  background: var(--theme-surface, #fff);
+}

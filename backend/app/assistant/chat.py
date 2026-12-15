@@ -23,7 +23,7 @@ from app.communication.models import FileRecord
 from app.core.config import settings
 from app.core.errors import DomainError
 from app.core.models import User
-from app.core.security import check_request, has_request_permission
+from app.core.security import check_request, has_request_permission, request_predicate, require_permission
 from app.crm.models import (
     Counterparty,
     Currency,
@@ -70,7 +70,7 @@ class AssistantChatMessage(BaseModel):
 class AssistantChatInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
-    scope: Literal['request', 'client', 'quote']
+    scope: Literal['request', 'client', 'quote', 'desk']
     context_id: ContextID
     request_id: ContextID | None = None
     file_id: ContextID | None = None
@@ -270,7 +270,43 @@ def _quote_context(db: Session, user: User, request_id: str, job_id: str, file_i
     return ChatContext(record, {'предложения': descriptions, 'позиции_КП': positions}, sources)
 
 
+DESK_STAGES = {
+    'new': 'новая', 'clarification': 'уточнение', 'collecting_quotes': 'сбор КП',
+    'quotes': 'квоты', 'quote_given': 'КП отправлено', 'sale_confirmed': 'продажа подтверждена',
+    'won': 'выиграна', 'closed_lost': 'закрыта',
+}
+
+
+def _desk_context(db: Session, user: User) -> ChatContext:
+    require_permission(db, user, 'requests.read')
+    rows = db.execute(
+        select(Request.id, Request.number, Request.title, Request.commercial_stage)
+        .where(
+            Request.archived.is_(False),
+            Request.commercial_stage.notin_(('closed_lost', 'won', 'sale_confirmed')),
+            request_predicate(db, user),
+        )
+        .order_by(Request.created_at.desc(), Request.id.desc())
+        .limit(8)
+    ).all()
+    sources = [_request_source(row.id, f'Заявка {row.number}') for row in rows[:3]]
+    if not sources:
+        sources = [AssistantChatSource(label='Заявки', href='/requests')]
+    return ChatContext(
+        {'тип': 'рабочий стол сотрудника'},
+        {'открытые_заявки': [{
+            'номер': row.number, 'заголовок_заявки': _short(row.title),
+            'этап': DESK_STAGES.get(row.commercial_stage, row.commercial_stage),
+        } for row in rows]},
+        sources,
+    )
+
+
 def get_chat_context(db: Session, user: User, body: AssistantChatInput) -> ChatContext:
+    if body.scope == 'desk':
+        if body.context_id != user.id:
+            raise DomainError('NOT_FOUND', 'Объект не найден или недоступен', 404)
+        return _desk_context(db, user)
     if body.scope == 'request':
         return _request_context(db, user, body.context_id)
     if body.scope == 'client':

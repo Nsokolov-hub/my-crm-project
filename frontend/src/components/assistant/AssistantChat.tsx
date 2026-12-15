@@ -27,6 +27,7 @@ const hints = {
   request: 'Например, что запросил клиент?',
   client: 'Например, что клиент запрашивает чаще всего?',
   quote: 'Например, какие условия оплаты указаны в КП?',
+  desk: 'Например, какие заявки сейчас в работе?',
 };
 
 function isDocument(path: string) {
@@ -35,6 +36,7 @@ function isDocument(path: string) {
 
 function safeSource(source: Source) {
   return (
+    source.href === '/requests' ||
     /^\/requests\/[A-Za-z0-9_-]+(?:\?tab=(?:quotes|calculations))?$/.test(source.href) ||
     /^\/requests\?client_id=[A-Za-z0-9_-]+$/.test(source.href) ||
     isDocument(source.href)

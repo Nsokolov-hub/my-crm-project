@@ -41,6 +41,57 @@ def recognize_image(data: bytes) -> str:
     return output.decode('utf-8', errors='replace').strip()
 
 
+def rows_from_tsv(tsv: str) -> str:
+    """Rebuild table rows from word coordinates so a screenshot keeps its columns."""
+    words: list[tuple[int, int, int, int, str]] = []
+    for raw in tsv.splitlines()[1:]:
+        parts = raw.split('\t')
+        if len(parts) < 12:
+            continue
+        try:
+            left, top = int(parts[6]), int(parts[7])
+            width, height = int(parts[8]), int(parts[9])
+            confidence = float(parts[10])
+        except ValueError:
+            continue
+        text = parts[11].strip()
+        if not text or confidence < 0 or width <= 0 or height <= 0:
+            continue
+        words.append((top, left, width, height, text))
+    words.sort()
+    rows: list[list[tuple[int, int, int, int, str]]] = []
+    for word in words:
+        if rows and abs(word[0] - rows[-1][0][0]) <= max(10, int(rows[-1][0][3] * 0.65)):
+            rows[-1].append(word)
+        else:
+            rows.append([word])
+    lines: list[str] = []
+    for row in rows:
+        row.sort(key=lambda item: item[1])
+        pieces = [row[0][4]]
+        for previous, word in zip(row, row[1:], strict=False):
+            gap = word[1] - (previous[1] + previous[2])
+            char_width = max(previous[2] / max(len(previous[4]), 1), 1)
+            pieces.append('\t' if gap > char_width * 1.6 else ' ')
+            pieces.append(word[4])
+        lines.append(''.join(pieces))
+    return '\n'.join(lines)
+
+
+def _score_ocr(text: str) -> tuple[int, int, int]:
+    return (sum(char.isdigit() for char in text), text.count('\t'), len(text))
+
+
+def recognize_table(data: bytes) -> str:
+    """Read a screenshot twice and keep the pass that preserved more numbers and columns."""
+    # Sparse mode finds words in a mail client; their coordinates rebuild the offer table.
+    table = rows_from_tsv(_run(
+        ['tesseract', 'stdin', 'stdout', '-l', 'rus+eng', '--psm', '11', 'tsv'], data=data,
+    ).decode('utf-8', errors='replace'))
+    plain = recognize_image(data)
+    return table if _score_ocr(table) >= _score_ocr(plain) else plain
+
+
 def pdf_page_text(path: Path, page: int) -> str:
     page_range = ['-f', str(page), '-l', str(page)]
     output = _run(['pdftotext', *page_range, '-layout', '-nopgbrk', '-enc', 'UTF-8', str(path), '-'])

@@ -12,6 +12,7 @@ class QuoteAnalysis(Entity):
 
     request_id: Mapped[str] = mapped_column(ForeignKey('requests.id'), index=True)
     author_id: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    supplier_id: Mapped[str | None] = mapped_column(ForeignKey('counterparties.id'))
 
 
 class QuoteAnalysisFile(Entity):

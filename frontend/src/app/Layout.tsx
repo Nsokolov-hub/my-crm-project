@@ -16,6 +16,7 @@ import {
   PackageCheck,
   MessageSquare,
   Phone,
+  ScanText,
   Search,
   Settings2,
   Truck,
@@ -33,6 +34,7 @@ import { api } from '../lib/api';
 import { useApi, usePolling } from '../lib/hooks';
 import { useLiveEvents } from '../lib/liveEvents';
 import type { Page } from '../lib/types';
+import { AssistantDock } from '../components/assistant/AssistantDock';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { useMobileViewport } from '../lib/useMobileViewport';
 import { requestInstall, useInstallMode, usesAppleInstallMenu } from '../pwa/install';
@@ -175,6 +177,18 @@ function WorkspaceLayout() {
     !permission || [permission].flat().some((code) => auth.can(code));
   const availableLinks = links.filter((link) => allowed(link.permission));
   const availableOperations = operations.filter((link) => allowed(link.permission));
+  const canRecognizeQuotes =
+    auth.can('requests.read') &&
+    auth.can('quotes.write') &&
+    auth.can('finance.purchase.read') &&
+    auth.can('catalog.read');
+  if (canRecognizeQuotes) {
+    availableOperations.unshift({
+      label: 'Распознавание КП',
+      path: '/supplier-quotes',
+      icon: ScanText,
+    });
+  }
   const availableTeam = team.filter((link) => allowed(link.permission));
   const dockLinks = mobileShortcuts.filter((link) => allowed(link.permission));
   const dockHasActiveLink = dockLinks.some(
@@ -429,6 +443,7 @@ function WorkspaceLayout() {
           )}
         </Modal>
       )}
+      {auth.can('requests.read') && <AssistantDock />}
     </div>
   );
 }

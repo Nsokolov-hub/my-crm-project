@@ -1,7 +1,7 @@
 from pathlib import Path
 from unittest.mock import patch
 
-from app.assistant.ocr import pdf_page_count, pdf_page_text, recognize_image
+from app.assistant.ocr import pdf_page_count, pdf_page_text, recognize_image, rows_from_tsv
 
 
 def test_pdf_uses_text_layer_with_column_spacing():
@@ -33,3 +33,19 @@ def test_pdf_without_text_rasterizes_and_feeds_ocr():
         assert pdf_page_text(Path('/tmp/scan.pdf'), 1) == expected
         assert recognize_image(b'image bytes') == expected
     assert seen == ['pdftotext', 'pdftoppm', 'tesseract', 'tesseract']
+
+
+def test_screenshot_words_keep_table_columns():
+    header = 'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext'
+    words = [
+        (10, 12, 120, 'Monoethanolamine'), (136, 12, 24, 'RS'), (220, 12, 70, '1445925'),
+        (360, 12, 60, '63,860'),
+        (10, 40, 110, 'Sulfamethazine'), (128, 40, 24, 'RS'), (220, 40, 60, '162900'),
+        (360, 40, 60, '29,150'),
+    ]
+    lines = [header]
+    for left, top, width, text in words:
+        lines.append(f'5\t1\t1\t1\t1\t1\t{left}\t{top}\t{width}\t16\t90\t{text}')
+    table = rows_from_tsv('\n'.join(lines))
+    assert 'Monoethanolamine RS\t1445925\t63,860' in table
+    assert 'Sulfamethazine RS\t162900\t29,150' in table

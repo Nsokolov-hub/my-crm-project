@@ -400,7 +400,7 @@ function AssistantPackingSelect({
   );
 }
 
-function QuoteSheetEditor({
+export function QuoteSheetEditor({
   requestId,
   initialDraft,
   onClose,

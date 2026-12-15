@@ -61,7 +61,12 @@ export function quoteSourcePrice(item: AssistantQuoteRow) {
   return `${offerPrice(item)} · ${unit || 'единица цены неясна'}`;
 }
 
-function QuoteResult({
+export function quoteLead(item: { delivery_days?: number | null; lead_time?: string | null }) {
+  if (item.delivery_days != null) return `${item.delivery_days} дн.`;
+  return item.lead_time?.trim() || '—';
+}
+
+export function QuoteResult({
   requestId,
   jobId,
   result,
@@ -200,8 +205,8 @@ function QuoteResult({
               },
               {
                 key: 'delivery',
-                label: 'Срок, дней',
-                render: (row) => row.item.delivery_days ?? '—',
+                label: 'Срок',
+                render: (row) => quoteLead(row.item),
               },
               {
                 key: 'payment',
@@ -261,7 +266,7 @@ function QuoteResult({
               { key: 'packaging', label: 'Фасовка' },
               { key: 'quantity', label: 'Количество по КП', render: quoteSourceQuantity },
               { key: 'price', label: 'Цена по КП', render: quoteSourcePrice },
-              { key: 'delivery_days', label: 'Срок, дней' },
+              { key: 'delivery', label: 'Срок', render: quoteLead },
               {
                 key: 'match_status',
                 label: 'Каталог',
@@ -359,6 +364,7 @@ export function QuoteAssistant({
     <Modal
       title="Сравнение КП"
       wide
+      className="quote-assistant-modal"
       onClose={() => {
         if (!operation.busy) onClose();
       }}

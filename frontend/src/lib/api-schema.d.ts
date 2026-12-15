@@ -4382,6 +4382,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/quotes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recent Quotes */
+        get: operations["recent_quotes_api_v1_ai_quotes_get"];
+        put?: never;
+        /** Queue Quote Inbox */
+        post: operations["queue_quote_inbox_api_v1_ai_quotes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/requests/{request_id}/quotes": {
         parameters: {
             query?: never;
@@ -4524,7 +4542,7 @@ export interface components {
              * Scope
              * @enum {string}
              */
-            scope: "request" | "client" | "quote";
+            scope: "request" | "client" | "quote" | "desk";
             /** Context Id */
             context_id: string;
             /** Request Id */
@@ -4578,12 +4596,18 @@ export interface components {
         };
         /** Body_conversion_table_api_v1_site_requests__entity_id__conversion_table_post */
         Body_conversion_table_api_v1_site_requests__entity_id__conversion_table_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_preview_api_v1_imports_preview_post */
         Body_preview_api_v1_imports_preview_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Mapping
@@ -4605,7 +4629,10 @@ export interface components {
             kind: string;
             /** Price Reduction Id */
             price_reduction_id?: string | null;
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Mapping
@@ -4613,10 +4640,21 @@ export interface components {
              */
             mapping: string;
         };
+        /** Body_queue_quote_inbox_api_v1_ai_quotes_post */
+        Body_queue_quote_inbox_api_v1_ai_quotes_post: {
+            /** Request Id */
+            request_id: string;
+            /** Supplier Id */
+            supplier_id: string;
+            /** Files */
+            files: string[];
+        };
         /** Body_queue_quotes_api_v1_ai_requests__request_id__quotes_post */
         Body_queue_quotes_api_v1_ai_requests__request_id__quotes_post: {
             /** Files */
             files: string[];
+            /** Supplier Id */
+            supplier_id?: string | null;
         };
         /** Body_upload_certificates_api_v1_certificates_batch_post */
         Body_upload_certificates_api_v1_certificates_batch_post: {
@@ -4625,7 +4663,10 @@ export interface components {
         };
         /** Body_upload_counterparty_document_api_v1_counterparties__entity_id__documents_post */
         Body_upload_counterparty_document_api_v1_counterparties__entity_id__documents_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Category
@@ -4635,7 +4676,10 @@ export interface components {
         };
         /** Body_upload_file_api_v1_files_post */
         Body_upload_file_api_v1_files_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /** Entity Type */
             entity_type: string;
@@ -23841,6 +23885,112 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    recent_quotes_api_v1_ai_quotes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    queue_quote_inbox_api_v1_ai_quotes_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_queue_quote_inbox_api_v1_ai_quotes_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

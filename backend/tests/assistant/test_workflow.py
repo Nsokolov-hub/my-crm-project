@@ -107,3 +107,50 @@ def test_quote_uses_explicit_document_delivery_when_model_leaves_it_empty(monkey
     assert days('Условия оплаты: 30 дней\nСрок поставки: 5 дней.') == [5, 8]
     assert days('Срок поставки: 5 дней.\nСрок поставки: 12 дней.') == [None, 8]
     assert days('Срок поставки: 5–7 дней.') == [None, 8]
+
+
+def test_grouped_prices_and_lead_time_text_stay_readable():
+    line = inference.OfferLine(
+        name='Cloprostenol Sodium RS', article='1140666', cas=None, packaging='400 mg*2',
+        quantity='2', quantity_basis='package', unit_price='4,53,410', price_basis='package',
+        currency='USD', delivery_days=None, lead_time='1 to 2 weeks',
+    )
+    assert line.unit_price == '453410'
+    assert line.lead_time == '1 to 2 weeks'
+    western = line.model_validate({**line.model_dump(), 'unit_price': '1,335,500'})
+    decimal = line.model_validate({**line.model_dump(), 'unit_price': '120,75'})
+    assert western.unit_price == '1335500'
+    assert decimal.unit_price == '120.75'
+
+
+def test_quote_inbox_stores_the_chosen_supplier(crm, monkeypatch):
+    monkeypatch.setattr(settings, 'crm_ai_base_url', 'http://127.0.0.1:8080/v1')
+    monkeypatch.setattr(settings, 'crm_ai_api_key', SecretStr('test-only'))
+    owner = crm['admin']
+    with crm['sessions'].begin() as db:
+        client = Counterparty(kind='client', name='Покупатель', owner_id=owner.id)
+        supplier = Counterparty(kind='supplier', name='Chemicea', owner_id=owner.id)
+        db.add_all((client, supplier))
+        db.flush()
+        request = Request(title='Стандарты', number='AI-INBOX-1', client_id=client.id, owner_id=owner.id)
+        db.add(request)
+        db.flush()
+        request_id, supplier_id = request.id, supplier.id
+
+    login(crm)
+    api = crm['client']
+    files = [('files', ('offer.csv', b'name,price\nA,10', 'text/csv'))]
+    missing = api.post('/api/v1/ai/quotes', data={'request_id': request_id}, files=files)
+    assert missing.status_code == 422, missing.text
+    created = api.post(
+        '/api/v1/ai/quotes',
+        data={'request_id': request_id, 'supplier_id': supplier_id},
+        files=files,
+        headers={'Idempotency-Key': str(uuid4())},
+    )
+    assert created.status_code == 202, created.text
+    inbox = api.get('/api/v1/ai/quotes')
+    assert inbox.status_code == 200, inbox.text
+    item = next(row for row in inbox.json()['items'] if row['id'] == created.json()['id'])
+    assert item['supplier_name'] == 'Chemicea'
+    assert item['request_number'] == 'AI-INBOX-1'

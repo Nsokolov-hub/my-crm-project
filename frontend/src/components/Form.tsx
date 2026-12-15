@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { z } from 'zod';
 import { useAuth } from '../app/Auth';
@@ -162,6 +162,11 @@ export function validateFields(fields: Field[], values: Record<string, unknown>)
   }
   return errors;
 }
+function directoryLabel(field: Field, row: Entity) {
+  if (field.formatLabel) return field.formatLabel(row);
+  return field.labelKey ? String(row[field.labelKey] || label(row)) : label(row);
+}
+
 export function DirectorySelect({
   field,
   value,
@@ -184,6 +189,17 @@ export function DirectorySelect({
     : null;
   const source = useApi<Page>(sourcePath);
   const selectedId = String(value ?? '');
+  const formatLabel = field.formatLabel;
+  const labelKey = field.labelKey;
+  const fieldSource = field.source;
+  const textOf = useCallback(
+    (row: Entity) =>
+      directoryLabel(
+        { name: 'pick', label: 'Выбор', type: 'select', formatLabel, labelKey, source: fieldSource },
+        row,
+      ),
+    [formatLabel, labelKey, fieldSource],
+  );
   const rows = useMemo(
     () => [...created, ...(source.data?.items || [])],
     [created, source.data?.items],
@@ -192,7 +208,7 @@ export function DirectorySelect({
     .filter((row, index) => rows.findIndex((candidate) => candidate.id === row.id) === index)
     .map((row) => ({
       value: row.id,
-      label: field.labelKey ? String(row[field.labelKey] || label(row)) : label(row),
+      label: textOf(row),
     }))
     .filter((option) => option.label.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
 
@@ -202,25 +218,25 @@ export function DirectorySelect({
     if (found) {
       setSelected({
         id: found.id,
-        label: field.labelKey ? String(found[field.labelKey] || label(found)) : label(found),
+        label: textOf(found),
       });
       return;
     }
-    if (source.loading || !field.source) return;
+    if (source.loading || !fieldSource) return;
     const controller = new AbortController();
-    const base = field.source.split('?')[0];
+    const base = fieldSource.split('?')[0];
     void api<Entity>(`${base}/${encodeURIComponent(selectedId)}`, { signal: controller.signal })
       .then((row) => {
         setSelected({
           id: row.id,
-          label: field.labelKey ? String(row[field.labelKey] || label(row)) : label(row),
+          label: textOf(row),
         });
       })
       .catch(() => {
         if (!controller.signal.aborted) setSelected({ id: selectedId, label: 'Выбрано' });
       });
     return () => controller.abort();
-  }, [selectedId, selected?.id, source.loading, field.source, field.labelKey, rows]);
+  }, [selectedId, selected?.id, source.loading, fieldSource, rows, textOf]);
 
   function choose(id: string, optionLabel: string) {
     setSelected({ id, label: optionLabel });
@@ -312,7 +328,7 @@ export function DirectorySelect({
               setCreated((current) => [row, ...current]);
               choose(
                 row.id,
-                field.labelKey ? String(row[field.labelKey] || label(row)) : label(row),
+                textOf(row),
               );
               setCreating(false);
             }}

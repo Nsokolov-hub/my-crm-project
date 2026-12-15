@@ -21,6 +21,7 @@ export type AssistantQuoteRow = {
   draft_unit_price: string | null;
   currency: string | null;
   delivery_days: number | null;
+  lead_time?: string | null;
   page: number | null;
   match_status: 'matched' | 'ambiguous' | 'missing';
   candidates: AssistantCatalogueCandidate[];

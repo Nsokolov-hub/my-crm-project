@@ -53,6 +53,9 @@ const SupplierOrders = lazy(() =>
 const EmployeeAbsences = lazy(() =>
   import('../pages/Business').then((m) => ({ default: m.EmployeeAbsences })),
 );
+const QuoteRecognition = lazy(() =>
+  import('../pages/QuoteRecognition').then((m) => ({ default: m.QuoteRecognition })),
+);
 const Settings = lazy(() => import('../pages/Settings').then((m) => ({ default: m.Settings })));
 const Guide = lazy(() => import('../pages/Settings').then((m) => ({ default: m.Guide })));
 
@@ -91,6 +94,7 @@ function CrmRoutes() {
         <Route path="approvals" element={<Registry kind="approvals" />} />
         <Route path="payment-calendar" element={<PaymentCalendar />} />
         <Route path="supplier-orders" element={<SupplierOrders />} />
+        <Route path="supplier-quotes" element={<QuoteRecognition />} />
         <Route path="employee-absences" element={<EmployeeAbsences />} />
         <Route path="waves" element={<Waves />} />
         <Route path="analytics" element={<Analytics />} />

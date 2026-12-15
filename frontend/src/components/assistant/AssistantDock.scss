@@ -1,0 +1,37 @@
+.assistant-dock {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 40;
+  display: grid;
+  justify-items: end;
+  gap: 10px;
+}
+
+.assistant-dock--mobile {
+  bottom: 86px;
+}
+
+.assistant-dock-panel {
+  width: min(380px, calc(100vw - 32px));
+  max-height: min(560px, calc(100vh - 120px));
+  overflow: auto;
+  padding: 14px 14px 16px;
+  border: 1px solid var(--theme-border, #e9eaf0);
+  border-radius: 16px;
+  background: var(--theme-surface, #fff);
+  box-shadow: var(--theme-elevation);
+}
+
+.assistant-dock-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.assistant-dock-panel .muted {
+  margin: 6px 0 10px;
+  font-size: 12px;
+  line-height: 1.45;
+}
