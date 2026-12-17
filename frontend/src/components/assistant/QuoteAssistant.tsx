@@ -139,7 +139,7 @@ export function QuoteResult({
               onClick={() => setChatOpen((current) => !current)}
             >
               <Sparkles size={16} />
-              Спросить Кими
+              Спросить ИИ-ассистента
             </Button>
             {chatOpen && result.documents.length > 1 && (
               <label className="field">
@@ -161,7 +161,7 @@ export function QuoteResult({
               contextId={jobId}
               requestId={requestId}
               fileId={chatFileId || undefined}
-              title="Кими · КП"
+              title="ИИ-ассистент · КП"
               onNavigate={onNavigate}
             />
           )}
@@ -255,6 +255,13 @@ export function QuoteResult({
             {document.supplier && ` · ${document.supplier}`}
             {document.payment_terms && ` · ${document.payment_terms}`}
           </p>
+          {Boolean(document.warnings?.length) && (
+            <ul className="assistant-quote-warnings" aria-label="Замечания к распознаванию">
+              {document.warnings?.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          )}
           <DataTable
             rows={document.items.map((row, index) => ({ ...row, id: String(index) }))}
             empty={<Empty compact title="Позиции в этом КП не распознаны" />}

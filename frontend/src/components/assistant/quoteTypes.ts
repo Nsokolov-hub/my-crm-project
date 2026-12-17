@@ -38,6 +38,7 @@ export type AssistantQuoteDocument = {
   supplier: string | null;
   supplier_id: string | null;
   payment_terms: string | null;
+  warnings?: string[];
   items: AssistantQuoteRow[];
 };
 

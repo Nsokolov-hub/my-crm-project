@@ -93,13 +93,19 @@ def recognize_table(data: bytes) -> str:
 
 
 def pdf_page_text(path: Path, page: int) -> str:
+    text, image = pdf_page_source(path, page)
+    return recognize_image(image) if image is not None else text
+
+
+def pdf_page_source(path: Path, page: int) -> tuple[str, bytes | None]:
+    """Use a reliable text layer, otherwise return the original page raster for OCR and vision."""
     page_range = ['-f', str(page), '-l', str(page)]
     output = _run(['pdftotext', *page_range, '-layout', '-nopgbrk', '-enc', 'UTF-8', str(path), '-'])
     text = output.decode('utf-8', errors='replace').strip()
     visible = ''.join(text.split())
     letters_and_digits = sum(char.isalnum() for char in visible)
     if letters_and_digits >= max(20, len(visible) / 2) and '\ufffd' not in text and '\0' not in text:
-        return text
+        return text, None
 
     with TemporaryDirectory(prefix='crm-ai-ocr-') as directory:
         target = Path(directory) / 'page'
@@ -108,4 +114,4 @@ def pdf_page_text(path: Path, page: int) -> str:
             data = target.with_suffix('.pgm').read_bytes()
         except OSError:
             raise DomainError('AI_UNREADABLE_PDF', 'Не удалось получить изображение страницы PDF', 422) from None
-        return recognize_image(data)
+        return '', data

@@ -4596,18 +4596,12 @@ export interface components {
         };
         /** Body_conversion_table_api_v1_site_requests__entity_id__conversion_table_post */
         Body_conversion_table_api_v1_site_requests__entity_id__conversion_table_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** Body_preview_api_v1_imports_preview_post */
         Body_preview_api_v1_imports_preview_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
             /**
              * Mapping
@@ -4629,10 +4623,7 @@ export interface components {
             kind: string;
             /** Price Reduction Id */
             price_reduction_id?: string | null;
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
             /**
              * Mapping
@@ -4663,10 +4654,7 @@ export interface components {
         };
         /** Body_upload_counterparty_document_api_v1_counterparties__entity_id__documents_post */
         Body_upload_counterparty_document_api_v1_counterparties__entity_id__documents_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
             /**
              * Category
@@ -4676,10 +4664,7 @@ export interface components {
         };
         /** Body_upload_file_api_v1_files_post */
         Body_upload_file_api_v1_files_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
             /** Entity Type */
             entity_type: string;

@@ -443,7 +443,7 @@ function WorkspaceLayout() {
           )}
         </Modal>
       )}
-      {auth.can('requests.read') && <AssistantDock />}
+      {auth.can('requests.read') && <AssistantDock canRecognizeQuotes={canRecognizeQuotes} />}
     </div>
   );
 }

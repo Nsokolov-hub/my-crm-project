@@ -66,6 +66,7 @@ it('keeps package amounts in a reviewed draft and requires verification for othe
     supplier: 'Второй поставщик',
     supplier_id: 'other-supplier',
     payment_terms: 'Отсрочка 10 дней',
+    warnings: ['Строки считаны из таблицы. Проверьте условия оплаты по исходнику.'],
     items: [
       { ...document.items[0], unit_price: '160', draft_unit_price: '160', unit_price_rub: '160' },
       {
@@ -137,9 +138,9 @@ it('keeps package amounts in a reviewed draft and requires verification for othe
   );
   expect(download).toHaveBeenCalledWith('/files/quote-2/download', 'Другое предложение.pdf');
 
-  fireEvent.click(screen.getByRole('button', { name: 'Спросить Кими' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Спросить ИИ-ассистента' }));
   fireEvent.change(screen.getByLabelText('КП для вопроса'), { target: { value: 'quote-2' } });
-  fireEvent.change(screen.getByLabelText('Вопрос Кими'), {
+  fireEvent.change(screen.getByLabelText('Вопрос ИИ-ассистенту'), {
     target: { value: 'Какой срок поставки?' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
@@ -160,7 +161,11 @@ it('keeps package amounts in a reviewed draft and requires verification for othe
   fireEvent.change(screen.getByLabelText('КП для вопроса'), { target: { value: 'quote-1' } });
   expect(screen.queryByText('По этому КП срок поставки — 5 дней.')).not.toBeInTheDocument();
 
+  expect(screen.queryByRole('list', { name: 'Замечания к распознаванию' })).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Предложение'), { target: { value: 'quote-2' } });
+  expect(
+    screen.getByText('Строки считаны из таблицы. Проверьте условия оплаты по исходнику.'),
+  ).toBeVisible();
   expect(screen.getByText('800 RUB · за единицу массы')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Проверить черновик квоты' }));
   expect(await screen.findByLabelText('Цена, строка 2')).toHaveValue('');

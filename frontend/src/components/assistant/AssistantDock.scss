@@ -3,35 +3,210 @@
   right: 22px;
   bottom: 22px;
   z-index: 40;
-  display: grid;
-  justify-items: end;
-  gap: 10px;
 }
 
-.assistant-dock--mobile {
-  bottom: 86px;
+.assistant-dock [hidden] {
+  display: none;
 }
 
 .assistant-dock-panel {
-  width: min(380px, calc(100vw - 32px));
-  max-height: min(560px, calc(100vh - 120px));
-  overflow: auto;
-  padding: 14px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  width: min(540px, calc(100vw - 44px));
+  height: min(680px, calc(100dvh - 44px));
+  overflow: hidden;
   border: 1px solid var(--theme-border, #e9eaf0);
-  border-radius: 16px;
+  border-radius: 20px;
   background: var(--theme-surface, #fff);
+  color: var(--theme-text);
   box-shadow: var(--theme-elevation);
+}
+
+.assistant-dock-panel:focus {
+  outline: none;
+}
+
+.assistant-dock--wide .assistant-dock-panel {
+  width: min(900px, calc(100vw - 44px));
+  height: min(920px, calc(100dvh - 44px));
 }
 
 .assistant-dock-heading {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
+  padding: 14px 14px 14px 18px;
+  border-bottom: 1px solid var(--theme-border, #e9eaf0);
 }
 
-.assistant-dock-panel .muted {
-  margin: 6px 0 10px;
-  font-size: 12px;
-  line-height: 1.45;
+.assistant-dock-mark {
+  display: grid;
+  flex: 0 0 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 13px;
+  background: var(--theme-tint);
+  color: var(--theme-accent);
+}
+
+.assistant-dock-heading-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.assistant-dock-heading-title h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.35;
+}
+
+.assistant-dock-heading-title p {
+  margin: 2px 0 0;
+  color: var(--theme-muted, #687283);
+  font-size: 0.8rem;
+}
+
+.assistant-dock-quote-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--theme-border, #e9eaf0);
+  border-radius: 8px;
+  background: var(--theme-surface-alt, #f8f6fb);
+  color: var(--theme-accent);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
+}
+
+.assistant-dock-quote-link:hover {
+  background: var(--theme-tint);
+}
+
+.assistant-dock-quote-link svg {
+  flex-shrink: 0;
+}
+
+.assistant-dock-scopes {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 4px;
+  margin: 12px 18px 0;
+  border: 1px solid var(--theme-border, #e9eaf0);
+  border-radius: 11px;
+  background: var(--theme-surface-alt, #f8f6fb);
+}
+
+.assistant-dock-scopes button {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--theme-muted, #687283);
+  font-weight: 600;
+}
+
+.assistant-dock-scopes button[aria-pressed='true'] {
+  border-color: var(--theme-border, #e9eaf0);
+  background: var(--theme-surface, #fff);
+  color: var(--theme-accent);
+  box-shadow: var(--theme-shadow);
+}
+
+.assistant-dock-conversation {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 12px 18px 18px;
+}
+
+.assistant-dock-conversation .assistant-chat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.assistant-dock-conversation .assistant-chat-transcript {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+
+.assistant-dock-launcher.button {
+  min-height: 48px;
+  padding: 12px 17px;
+  border-radius: 24px;
+  font-size: 0.875rem;
+  box-shadow: var(--theme-elevation);
+}
+
+.assistant-dock--mobile {
+  right: max(12px, env(safe-area-inset-right));
+  bottom: calc(var(--mobile-nav-height, 56px) + 18px + env(safe-area-inset-bottom));
+}
+
+.assistant-dock--mobile[data-open='true'] {
+  inset: 0;
+}
+
+.assistant-dock--mobile .assistant-dock-panel {
+  position: absolute;
+  top: var(--assistant-offset, 0);
+  right: 0;
+  left: 0;
+  width: 100%;
+  height: var(--assistant-height, 100dvh);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  border: 0;
+  border-radius: 0;
+}
+
+.assistant-dock--mobile .assistant-dock-conversation {
+  padding: 10px max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left));
+}
+
+.assistant-dock--mobile .assistant-dock-heading {
+  padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+}
+
+.assistant-dock--mobile .assistant-dock-scopes {
+  margin: 8px max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+}
+
+.assistant-dock--mobile .assistant-dock-quote-link {
+  min-height: 40px;
+}
+
+.assistant-dock--mobile .assistant-dock-scopes button {
+  min-height: 40px;
+}
+
+/* Keep the question and send action visible when a mobile keyboard reduces the viewport. */
+.assistant-dock-panel[data-compact] .assistant-dock-conversation {
+  padding-block: 4px 8px;
+}
+
+.assistant-dock-panel[data-compact] .assistant-chat {
+  gap: 5px;
+}
+
+.assistant-dock-panel[data-compact] .assistant-chat-form {
+  gap: 4px;
+  padding-top: 4px;
+}
+
+.assistant-dock-panel[data-compact] .assistant-chat-form textarea {
+  height: 48px;
+  min-height: 48px;
+  padding-block: 6px;
 }

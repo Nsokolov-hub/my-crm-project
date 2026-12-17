@@ -1,6 +1,11 @@
+import base64
+import io
 from pathlib import Path
 from unittest.mock import patch
 
+from PIL import Image
+
+from app.assistant.inference import scanned_parts
 from app.assistant.ocr import pdf_page_count, pdf_page_text, recognize_image, rows_from_tsv
 
 
@@ -49,3 +54,15 @@ def test_screenshot_words_keep_table_columns():
     table = rows_from_tsv('\n'.join(lines))
     assert 'Monoethanolamine RS\t1445925\t63,860' in table
     assert 'Sulfamethazine RS\t162900\t29,150' in table
+
+
+def test_scanned_offer_keeps_visual_even_if_ocr_failed():
+    source = io.BytesIO()
+    Image.new('RGB', (3000, 1800), color='white').save(source, 'PNG')
+    with patch('app.assistant.inference.recognize_table', return_value=''):
+        part = list(scanned_parts(source.getvalue(), 2))[0]
+    assert part.page == 2
+    data = base64.b64decode(part.content[1]['image_url']['url'].split(',', 1)[1])
+    with Image.open(io.BytesIO(data)) as picture:
+        assert picture.width <= 2200
+        assert picture.width * picture.height <= 3_000_000

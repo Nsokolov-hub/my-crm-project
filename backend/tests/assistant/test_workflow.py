@@ -123,6 +123,22 @@ def test_grouped_prices_and_lead_time_text_stay_readable():
     assert decimal.unit_price == '120.75'
 
 
+def test_native_table_keeps_exact_values_if_metadata_service_is_unavailable(monkeypatch):
+    monkeypatch.setattr(settings, 'crm_ai_base_url', 'http://127.0.0.1:8080/v1')
+    monkeypatch.setattr(settings, 'crm_ai_api_key', SecretStr('test-only'))
+
+    def unavailable(*_args):
+        raise inference.DomainError('AI_SERVER_ERROR', 'Сервис недоступен', 503)
+
+    monkeypatch.setattr(inference, '_read_metadata', unavailable)
+    text = 'Name\tCat No\tPacking\tQty (pcs)\tUnit Price (INR/pcs)\nBuffer\t00042\t50 mg\t2\t120.75'
+    result = inference.extract_offer(text.encode(), 'offer.txt')
+    assert result['warnings'] and result['supplier'] is None
+    assert result['items'][0]['article'] == '00042'
+    assert result['items'][0]['unit_price'] == '120.75'
+    assert result['items'][0]['currency'] == 'INR'
+
+
 def test_quote_inbox_stores_the_chosen_supplier(crm, monkeypatch):
     monkeypatch.setattr(settings, 'crm_ai_base_url', 'http://127.0.0.1:8080/v1')
     monkeypatch.setattr(settings, 'crm_ai_api_key', SecretStr('test-only'))

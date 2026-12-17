@@ -312,7 +312,7 @@ export function Clients() {
                     onClick={() => setChatOpen((current) => !current)}
                   >
                     <Sparkles size={16} />
-                    Спросить Кими
+                    Спросить ИИ-ассистента
                   </Button>
                 </>
               )}
@@ -336,7 +336,7 @@ export function Clients() {
               <AssistantChat
                 scope="client"
                 contextId={selected.id}
-                title="Кими · клиент"
+                title="ИИ-ассистент · клиент"
                 onNavigate={() => open(undefined)}
               />
             )}

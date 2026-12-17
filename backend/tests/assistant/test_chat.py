@@ -114,6 +114,30 @@ def test_desk_chat_lists_only_visible_open_requests(crm, cards, model_calls):
     assert 'Чужая закрытая' not in model_calls[-1]
 
 
+def test_desk_can_find_older_request_by_number_without_exposing_other_requests(crm, cards, model_calls):
+    client_id, own_id, other_id, _, _ = cards
+    manager = crm['manager']
+    with crm['sessions'].begin() as db:
+        db.add_all(Request(title=f'Новая заявка {index}', number=f'NEW-{index}', client_id=client_id,
+                           owner_id=manager.id) for index in range(20))
+    session = login(crm, 'manager@example.com')
+    api = crm['client']
+
+    def ask(question):
+        return api.post(PATH, json={'scope': 'desk', 'context_id': session['user']['id'],
+                                    'messages': [{'role': 'user', 'content': question}]})
+
+    answer = ask('Какие позиции в AI-CHAT-1?')
+    assert answer.status_code == 200, answer.text
+    assert 'Короб архивный' in model_calls[-1]
+    assert '9876543' not in model_calls[-1]
+    assert any(source['href'] == f'/requests/{own_id}' for source in answer.json()['sources'])
+    answer = ask('Покажи AI-CHAT-2')
+    assert answer.status_code == 200, answer.text
+    assert 'Чужая закрытая' not in model_calls[-1]
+    assert all(other_id not in source['href'] for source in answer.json()['sources'])
+
+
 def test_chat_quote_uses_only_clean_files_from_selected_analysis(crm, cards, model_calls):
     _, own_id, other_id, job_id, (clean, _, infected) = cards
     login(crm)
@@ -151,5 +175,5 @@ def test_chat_exposes_only_complete_final_answers(monkeypatch):
         ('stop', '◁think▷ Внутренний черновик'),
         ('length', '{"answer":"Оборванный текст"}'),
     ):
-        with pytest.raises(DomainError, match='Kimi не вернула текст ответа'):
+        with pytest.raises(DomainError, match='ИИ-ассистент не вернул текст ответа'):
             chat.ask_model(context, messages)

@@ -168,7 +168,7 @@ export function RequestDetail() {
             <Badge value={row.commercial_stage} />
             <Button type="button" variant="secondary" onClick={() => setChatRequestId(id)}>
               <Sparkles size={16} />
-              Спросить Кими
+              Спросить ИИ-ассистента
             </Button>
             <RequestCertificatesButton requestId={id} refreshKey={revision} />
             <Button variant="secondary" onClick={() => setFilesOpen(true)}>
@@ -285,7 +285,7 @@ export function RequestDetail() {
         </Modal>
       )}
       {chatRequestId === id && (
-        <Modal title="Кими · заявка" onClose={() => setChatRequestId(undefined)}>
+        <Modal title="ИИ-ассистент · заявка" onClose={() => setChatRequestId(undefined)}>
           <div className="form-body">
             <AssistantChat
               scope="request"

@@ -3,10 +3,9 @@ set -eu
 
 cd "$(dirname "$0")"
 umask 077
-mkdir -p models
-cd models
-
-source_url='https://huggingface.co/ggml-org/Kimi-VL-A3B-Thinking-2506-GGUF/resolve/e7dcd093335f922a057772febc7ab27eda985b40'
+model_dir=${QWEN_MODEL_DIR:-models}
+mkdir -p "$model_dir"
+cd "$model_dir"
 
 download_model() {
     filename=$1
@@ -27,5 +26,19 @@ download_model() {
     mv -n "$partial_file" "$filename"
 }
 
-download_model Kimi-VL-A3B-Thinking-2506-Q4_K_M.gguf 72253d82d21c546587139dfd12597d491c25a13c6540d2ce18ca1581967338c5
-download_model mmproj-Kimi-VL-A3B-Thinking-2506-Q8_0.gguf 5af5e5fc0ad5e2348f5227ddfa97e9241d453020c149dbe0e920ed603189ca15
+case "${1:-qwen36}" in
+    qwen36)
+        source_url='https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/a483e9e6cbd595906af30beda3187c2663a1118c'
+        download_model Qwen3.6-35B-A3B-UD-Q4_K_M.gguf ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61
+        download_model mmproj-F16.gguf 8971ee4f331ff0a4c609374f32984b3d4e6dc086c0aa35f1d637fad1829e887f
+        ;;
+    qwen4b)
+        source_url='https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/1cd86afb9a95c410a6038ab3b40d8b578c892266'
+        download_model Qwen3VL-4B-Instruct-Q4_K_M.gguf 66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a
+        download_model mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf 30ba2c7dd3127a4561b6cba9d13d0f711c91bdb38742e2f56d73c8cb596bd06d
+        ;;
+    *)
+        echo 'Usage: download-models.sh [qwen36|qwen4b]' >&2
+        exit 2
+        ;;
+esac

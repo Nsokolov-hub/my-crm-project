@@ -157,6 +157,7 @@ pathspec==1.1.1
 pillow==13.0.0
     # via
     #   -c requirements.lock
+    #   reaktiv-crm-backend (pyproject.toml)
     #   reportlab
 pip==26.2.1
     # via pip-api

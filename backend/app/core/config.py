@@ -50,7 +50,8 @@ class Settings(BaseSettings):
     # Private OpenAI-compatible inference service for the procurement assistant.
     crm_ai_base_url: str = ''
     crm_ai_api_key: SecretStr = SecretStr('')
-    crm_ai_model: str = 'kimi-vl'
+    crm_ai_model: str = 'qwen-vl'
+    crm_ai_chat_timeout: int = 120
 
     def verify(self) -> None:
         if self.environment == 'production':

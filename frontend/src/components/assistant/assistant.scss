@@ -81,3 +81,16 @@
   max-width: 280px;
   background: var(--theme-surface, #fff);
 }
+
+.assistant-quote-warnings {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 10px 14px 10px 30px;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--theme-warning-border, #ead39f);
+  border-radius: 8px;
+  background: var(--theme-warning-surface, #fff5df);
+  color: var(--theme-warning, #83550c);
+  line-height: 1.5;
+}

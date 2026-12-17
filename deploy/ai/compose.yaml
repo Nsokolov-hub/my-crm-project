@@ -1,14 +1,14 @@
-name: crm-inference
+name: crm-inference-qwen36
 
 services:
-  kimi-vl:
+  qwen-vl:
     image: ghcr.io/ggml-org/llama.cpp:server-b12949@sha256:df64ba4823d816624f4e14e6e79da6d1f876925905a7a4fb72a1ec868d5b5959
-    user: "${KIMI_USER:?Set KIMI_USER to the UID:GID that created secrets/api-key}"
+    user: "${QWEN_USER:?Set QWEN_USER to the UID:GID that created secrets/api-key}"
     ports:
-      - "${KIMI_BIND_ADDR:-127.0.0.1}:${KIMI_PORT:-18080}:8080"
+      - "${QWEN_BIND_ADDR:-127.0.0.1}:${QWEN_PORT:-18080}:8080"
     volumes:
       - type: bind
-        source: ./models
+        source: ${QWEN_MODEL_DIR:-./models}
         target: /models
         read_only: true
         bind:
@@ -19,17 +19,17 @@ services:
     read_only: true
     security_opt:
       - no-new-privileges:true
-    mem_limit: 24g
+    mem_limit: ${QWEN_MEM_LIMIT:-28g}
     restart: unless-stopped
     command:
       - --model
-      - /models/Kimi-VL-A3B-Thinking-2506-Q4_K_M.gguf
+      - /models/${QWEN_MODEL_FILE:-Qwen3.6-35B-A3B-UD-Q4_K_M.gguf}
       - --mmproj
-      - /models/mmproj-Kimi-VL-A3B-Thinking-2506-Q8_0.gguf
+      - /models/${QWEN_MMPROJ_FILE:-mmproj-F16.gguf}
       - --alias
-      - kimi-vl
+      - ${QWEN_ALIAS:-qwen-vl}
       - --ctx-size
-      - "8192"
+      - "16384"
       - --parallel
       - "1"
       - --n-gpu-layers
@@ -38,9 +38,12 @@ services:
       - "8"
       - --threads-batch
       - "8"
+      - "${QWEN_REPACK:---no-repack}"
+      - --no-reasoning-preserve
+      - --jinja
       - --reasoning
       - "off"
-      - --reasoning-budget
+      - --cache-ram
       - "0"
       - --api-key-file
       - /run/secrets/llama-api-key

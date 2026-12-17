@@ -17,6 +17,8 @@ dependencies = [
     # Signed events for the site (flow F2) are sent by the worker over HTTP.
     "httpx>=0.28.1",
     "openpyxl>=3.1.5",
+    # Encode bounded images for the private vision model.
+    "pillow>=13.0.0",
     "prometheus-client>=0.26",
     "psycopg[binary]>=3.3.5",
     "py-vapid>=1.9.4",
