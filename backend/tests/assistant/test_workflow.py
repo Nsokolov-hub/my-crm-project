@@ -1,3 +1,4 @@
+import json
 from uuid import uuid4
 
 import httpx
@@ -80,6 +81,8 @@ def test_model_requires_complete_structured_output(monkeypatch):
     def model(request):
         assert request.url.path == '/v1/chat/completions'
         assert b'json_schema' in request.content
+        schema = json.loads(request.content)['response_format']['json_schema']['schema']
+        assert {'manufacturer', 'lead_time'} <= set(schema['$defs']['OfferLine']['required'])
         return httpx.Response(200, json={'choices': [{'finish_reason': 'length', 'message': {'content': '{}'}}]})
 
     with httpx.Client(base_url='http://127.0.0.1:8080/v1/', transport=httpx.MockTransport(model)) as client:

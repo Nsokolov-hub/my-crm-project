@@ -41,7 +41,9 @@ PROMPT = (
     'Отказ, N/A, not available, no quote, cancelled не означают цену или количество. '
     'article — артикул с ведущими нулями. cas — только регистрационный номер вида 123-45-6. '
     'В колонке CAS No. буквенно-цифровой каталоговый код, не соответствующий формату CAS, сохрани в article, '
-    'cas оставь null. Не переноси произвольные числа. manufacturer — явно указанный производитель/Make/Brand. '
+    'cas оставь null. Не переноси произвольные числа. manufacturer — производитель из столбца Make, Brand '
+    'или Manufacturer; перепиши напечатанное значение и сокращения без изменений для каждой строки, '
+    'если производитель не указан, верни null. Не подставляй название поставщика в manufacturer. '
     'packaging — содержимое одной упаковки, например 10 шт или 500 г. '
     'quantity — заказанное количество, например 3 для «3 уп». '
     'unit_price — явно указанная цена за единицу; итоговую сумму не используй. '
@@ -74,7 +76,7 @@ DOCUMENT_DELIVERY = re.compile(
 
 
 class OfferLine(BaseModel):
-    model_config = ConfigDict(extra='forbid')
+    model_config = ConfigDict(extra='forbid', json_schema_serialization_defaults_required=True)
 
     name: FieldText | None
     article: ShortText | None
@@ -308,7 +310,7 @@ def _post_offer(client: httpx.Client, content: list[dict[str, Any]], *, metadata
         'messages': [{'role': 'system', 'content': prompt}, {'role': 'user', 'content': content}],
         'response_format': {'type': 'json_schema', 'json_schema': {
             'name': 'supplier_offer_metadata' if metadata_only else 'supplier_offer', 'strict': True,
-            'schema': schema.model_json_schema(),
+            'schema': schema.model_json_schema(mode='serialization'),
         }},
     }
     try:
