@@ -40,6 +40,8 @@ PROMPT = (
     'десятичных знаках и расположении столбцов. Не объединяй данные соседних строк. '
     'Отказ, N/A, not available, no quote, cancelled не означают цену или количество. '
     'article — артикул с ведущими нулями. cas — только регистрационный номер вида 123-45-6. '
+    'В колонке CAS No. буквенно-цифровой каталоговый код, не соответствующий формату CAS, сохрани в article, '
+    'cas оставь null. Не переноси произвольные числа. manufacturer — явно указанный производитель/Make/Brand. '
     'packaging — содержимое одной упаковки, например 10 шт или 500 г. '
     'quantity — заказанное количество, например 3 для «3 уп». '
     'unit_price — явно указанная цена за единицу; итоговую сумму не используй. '
@@ -77,6 +79,7 @@ class OfferLine(BaseModel):
     name: FieldText | None
     article: ShortText | None
     cas: ShortText | None
+    manufacturer: ShortText | None = None
     packaging: ShortText | None
     quantity: NumberText | None
     quantity_basis: UnitBasis | None
@@ -104,7 +107,11 @@ class OfferLine(BaseModel):
     @classmethod
     def valid_cas(cls, value: str | None) -> str | None:
         normalized = ''.join(value.translate(CAS_DASHES).split()) if value else ''
-        return normalized if CAS_NUMBER.fullmatch(normalized) else None
+        if not CAS_NUMBER.fullmatch(normalized):
+            return None
+        digits = normalized.replace('-', '')
+        check_digit = sum(index * int(digit) for index, digit in enumerate(reversed(digits[:-1]), start=1)) % 10
+        return normalized if check_digit == int(digits[-1]) else None
 
 
 class OfferMetadata(BaseModel):

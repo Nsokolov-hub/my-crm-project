@@ -12,11 +12,11 @@ def test_explicit_tabular_fields_keep_real_quantities_and_currency():
             'Total\t\t\t\t\t\t₹15,750\t')
     items = explicit_table_items(text, page=2)
     assert items is not None and len(items) == 2
-    assert all(set(item) == {'name', 'article', 'cas', 'packaging', 'quantity', 'quantity_basis',
+    assert all(set(item) == {'name', 'article', 'cas', 'manufacturer', 'packaging', 'quantity', 'quantity_basis',
                              'unit_price', 'price_basis', 'currency', 'delivery_days', 'lead_time', 'page'}
                for item in items)
     first, second = items
-    assert first['article'] == '00042' and first['cas'] == '50-00-0'
+    assert first['article'] == '00042' and first['cas'] == '50-00-0' and first['manufacturer'] is None
     assert first['quantity'] == '3' and first['unit_price'] == '1250'
     assert first['quantity_basis'] == first['price_basis'] == 'package'
     assert first['currency'] == 'INR' and first['page'] == 2
@@ -26,14 +26,15 @@ def test_explicit_tabular_fields_keep_real_quantities_and_currency():
 
 
 def test_mixed_supplier_code_columns_preserve_explicit_identifiers():
-    text = ('PRODUCT NAME\tArt / CAS\tPKNG.\tQTY\tUNIT PRICE(INR)\n'
-            'Reagent A\tCAS 52-90-4\t100Gm\t1\t7500\n'
-            'Reagent B\t00F-4311-B0\t25 mg\t2\t8000')
+    text = ('PRODUCT NAME\tArt / CAS\tMAKE\tPKNG.\tQTY\tUNIT PRICE(INR)\n'
+            'Reagent A\tCAS 52-90-4\tSRD\t100Gm\t1\t7500\n'
+            'Reagent B\t00F-4311-B0\tTRC\t25 mg\t2\t8000')
     items = explicit_table_items(text)
     assert items is not None
     assert items[0]['cas'] == '52-90-4' and items[0]['article'] is None
-    assert items[0]['packaging'] == '100Gm'
+    assert items[0]['packaging'] == '100Gm' and items[0]['manufacturer'] == 'SRD'
     assert items[1]['article'] == '00F-4311-B0' and items[1]['cas'] is None
+    assert items[1]['manufacturer'] == 'TRC'
 
 
 def test_absent_currency_basis_and_quantity_are_not_guessed():
@@ -75,6 +76,7 @@ def test_actual_supplier_workbook_layout_with_leading_zero_and_refusal():
     items = explicit_workbook_items(stream.getvalue())
     assert items is not None and len(items) == 2
     assert items[0]['article'] == '00042' and items[0]['quantity'] is None
+    assert items[0]['manufacturer'] == 'Manufacturer A'
     assert items[0]['unit_price'] == '660' and items[0]['currency'] == 'INR'
     assert items[0]['price_basis'] is None
     assert items[1]['unit_price'] is None and items[1]['name'] == 'B'

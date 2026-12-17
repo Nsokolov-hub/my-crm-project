@@ -268,6 +268,7 @@ export function QuoteResult({
             cardsOnMobile
             columns={[
               { key: 'name', label: 'Наименование' },
+              { key: 'manufacturer', label: 'Производитель' },
               { key: 'article', label: 'Артикул' },
               { key: 'cas', label: 'CAS' },
               { key: 'packaging', label: 'Фасовка' },

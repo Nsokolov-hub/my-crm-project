@@ -72,6 +72,7 @@ it('keeps package amounts in a reviewed draft and requires verification for othe
       {
         ...document.items[0],
         name: 'Реактив',
+        manufacturer: 'Acme Chemicals',
         page: 2,
         quantity: '5',
         unit_price: '800',
@@ -167,9 +168,11 @@ it('keeps package amounts in a reviewed draft and requires verification for othe
     screen.getByText('Строки считаны из таблицы. Проверьте условия оплаты по исходнику.'),
   ).toBeVisible();
   expect(screen.getByText('800 RUB · за единицу массы')).toBeVisible();
+  expect(screen.getByText('Acme Chemicals')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Проверить черновик квоты' }));
   expect(await screen.findByLabelText('Цена, строка 2')).toHaveValue('');
   expect(screen.getByLabelText('Количество, строка 2')).toHaveValue(null);
+  expect(screen.getByText('Производитель по КП: Acme Chemicals')).toBeVisible();
   expect(screen.getByText('Количество по КП 5 · единиц объёма')).toBeVisible();
   expect(screen.getByText('Цена по КП 800 RUB · за единицу массы')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить квоту' }));

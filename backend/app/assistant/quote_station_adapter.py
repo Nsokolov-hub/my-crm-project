@@ -26,6 +26,7 @@ _HEADER_FIELDS = {
     'article': ('article', 'cat no', 'cat num', 'cat number', 'cat code', 'catalog no', 'catalogue no',
                 'catalog number', 'catalogue number', 'item code', 'sku', 'артикул'),
     'cas': ('cas', 'cas no', 'cas number', 'cas номер'),
+    'manufacturer': ('make', 'manufacturer', 'brand', 'produce', 'mfg', 'производитель', 'бренд'),
     'article_or_cas': ('cas cat', 'cat cas', 'cas no cat no', 'cat no cas no', 'art cas', 'cas art',
                        'cat code cas no', 'cas no cat code'),
     'packaging': ('pack', 'packing', 'pack size', 'packaging', 'pkng', 'pkng size', 'packaging mg', 'фасовка'),
@@ -244,7 +245,8 @@ def _make_item(cells: Sequence[str], header: Sequence[str], columns: dict[str, i
     if not any((packaging, quantity, price, lead)) and not _NO_OFFER.fullmatch(price_raw.strip()):
         return None
     item = {
-        'name': name, 'article': article, 'cas': cas, 'packaging': packaging,
+        'name': name, 'article': article, 'cas': cas, 'manufacturer': _text(cell('manufacturer')),
+        'packaging': packaging,
         'quantity': quantity, 'quantity_basis': quantity_basis or value_quantity_basis,
         'unit_price': price, 'price_basis': price_basis or value_price_basis,
         'currency': next(iter(currencies), None), 'delivery_days': _days(lead, heading('lead_time')) if lead else None,

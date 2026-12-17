@@ -316,7 +316,7 @@ def _quote_context(db: Session, user: User, request_id: str, job_id: str, file_i
     # Keep one position per offer near the start of the context, before the next row of each offer.
     positions = [
         {'КП': number, **{label: _short(item.get(key)) for key, label in (
-            ('name', 'товар'), ('article', 'артикул'), ('cas', 'CAS'), ('packaging', 'фасовка'),
+            ('name', 'товар'), ('article', 'артикул'), ('cas', 'CAS'), ('manufacturer', 'производитель'), ('packaging', 'фасовка'),
             ('quantity', 'количество'), ('unit_price', 'цена'), ('currency', 'валюта'),
             ('unit_price_rub', 'цена_упаковки_в_рублях'),
             ('delivery_days', 'срок_дней'), ('page', 'страница'), ('match_status', 'статус_сопоставления'),

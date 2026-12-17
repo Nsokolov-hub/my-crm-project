@@ -723,6 +723,9 @@ export function QuoteSheetEditor({
                           {row.original && (
                             <span className="stacked">
                               <strong>{row.original.name || 'Позиция из КП'}</strong>
+                              {row.original.manufacturer && (
+                                <small>Производитель по КП: {row.original.manufacturer}</small>
+                              )}
                               <small>
                                 {[row.original.article, row.original.cas, row.original.packaging]
                                   .filter(Boolean)

@@ -10,6 +10,7 @@ export type AssistantQuoteBasis = 'package' | 'mass' | 'volume' | 'other';
 
 export type AssistantQuoteRow = {
   name: string | null;
+  manufacturer?: string | null;
   article: string | null;
   cas: string | null;
   packaging: string | null;
