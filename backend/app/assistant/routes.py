@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.assistant.access import check_procurement
 from app.assistant.chat import AssistantChatInput, AssistantChatReply, ask_model, get_chat_context
 from app.assistant.data import client_summary, prepare_quote_comparison
+from app.assistant.fast_facts import fast_answer
 from app.assistant.inference import configured
 from app.assistant.models import QuoteAnalysis, QuoteAnalysisFile
 from app.communication.attachments import protect_upload_source, register_file, upload_maximum
@@ -60,6 +61,10 @@ def analysis_files(db: Session, analysis_ids: list[str]) -> dict[str, list[tuple
 
 @router.post('/chat')
 def chat(body: AssistantChatInput, db: DB, user: Actor) -> AssistantChatReply:
+    direct = fast_answer(db, user, body)
+    if direct is not None:
+        db.rollback()
+        return direct
     context = get_chat_context(db, user, body)
     # Release the read-only transaction before waiting for the model.
     db.rollback()

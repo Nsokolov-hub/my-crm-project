@@ -434,7 +434,7 @@ def extract_offer(data: bytes, filename: str) -> dict[str, Any]:
         document_delivery_days = None
     if document_delivery_days is not None:
         for item in items:
-            if item['delivery_days'] is None:
+            if item['delivery_days'] is None and not item.get('lead_time'):
                 item['delivery_days'] = document_delivery_days
     output: dict[str, Any] = {'supplier': supplier, 'payment_terms': payment_terms, 'items': items}
     if warnings:

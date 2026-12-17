@@ -101,15 +101,18 @@ def test_quote_uses_explicit_document_delivery_when_model_leaves_it_empty(monkey
                                 quantity='3', quantity_basis='package', unit_price='120.75', price_basis='package',
                                 currency='RUB', delivery_days=None)
     second = first.model_copy(update={'delivery_days': 8})
-    result = inference.OfferPart(supplier=None, payment_terms=None, document_delivery_days=None, items=[first, second])
+    third = first.model_copy(update={'lead_time': '3–5 weeks'})
+    fourth = first.model_copy(update={'lead_time': 'Ready stock'})
+    result = inference.OfferPart(supplier=None, payment_terms=None, document_delivery_days=None,
+                                 items=[first, second, third, fourth])
     monkeypatch.setattr(inference, 'read_offer_part', lambda client, part: result)
 
     def days(source: str) -> list:
         return [row['delivery_days'] for row in inference.extract_offer(source.encode(), 'quote.txt')['items']]
 
-    assert days('Условия оплаты: 30 дней\nСрок поставки: 5 дней.') == [5, 8]
-    assert days('Срок поставки: 5 дней.\nСрок поставки: 12 дней.') == [None, 8]
-    assert days('Срок поставки: 5–7 дней.') == [None, 8]
+    assert days('Условия оплаты: 30 дней\nСрок поставки: 5 дней.') == [5, 8, None, None]
+    assert days('Срок поставки: 5 дней.\nСрок поставки: 12 дней.') == [None, 8, None, None]
+    assert days('Срок поставки: 5–7 дней.') == [None, 8, None, None]
 
 
 def test_grouped_prices_and_lead_time_text_stay_readable():

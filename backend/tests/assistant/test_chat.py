@@ -49,7 +49,9 @@ def cards(crm):
             db.flush()
             db.add(QuoteAnalysisFile(
                 analysis_id=job.id, file_id=file.id, status='completed', available_at=utcnow(),
-                result={'supplier': supplier, 'payment_terms': 'Предоплата 50%', 'items': []},
+                result={'supplier': supplier, 'payment_terms': 'Предоплата 50%', 'items': [
+                    {'name': 'Контрольный образец', 'delivery_days': None, 'lead_time': '3–5 weeks'},
+                ]},
             ))
             files.append(file.id)
         return client.id, own.id, other.id, job.id, files
@@ -114,6 +116,42 @@ def test_desk_chat_lists_only_visible_open_requests(crm, cards, model_calls):
     assert 'Чужая закрытая' not in model_calls[-1]
 
 
+def test_simple_facts_return_current_values_without_inference(crm, cards, model_calls):
+    _, own_id, other_id, _, _ = cards
+    session = login(crm, 'manager@example.com')
+    api = crm['client']
+
+    def ask(scope, context, question):
+        return api.post(PATH, json={'scope': scope, 'context_id': context,
+                                    'messages': [{'role': 'user', 'content': question}]})
+
+    answer = ask('request', own_id, 'Назови точный номер и текущий этап этой заявки. Дай короткий ответ.')
+    assert answer.status_code == 200 and 'AI-CHAT-1' in answer.json()['answer']
+    assert 'новая' in answer.json()['answer']
+    assert answer.json()['sources'][0]['href'] == f'/requests/{own_id}'
+    assert ask('request', own_id, 'Кто клиент этой заявки?').json()['answer'] == 'Клиент по заявке AI-CHAT-1 — Покупатель.'
+    assert 'не установлен' in ask('request', own_id, 'Какой срок заявки?').json()['answer']
+    assert ask('request', other_id, 'Какой этап этой заявки?').status_code == 404
+
+    desk = session['user']['id']
+    answer = ask('desk', desk, 'Какой этап у заявки AI-CHAT-1?')
+    assert answer.status_code == 200 and 'AI-CHAT-1' in answer.json()['answer']
+    answer = ask('desk', desk, 'Сколько открытых заявок доступно и сколько просрочено?')
+    assert answer.status_code == 200 and answer.json()['answer'] == 'Доступных открытых заявок — 2, из них просрочено — 0.'
+    answer = ask('desk', desk, 'Какие заявки сейчас в работе?')
+    assert answer.status_code == 200 and 'AI-CHAT-1' in answer.json()['answer']
+    assert 'AI-CHAT-2' not in answer.json()['answer']
+    answer = ask('desk', desk, 'Какие задачи требуют внимания сегодня?')
+    assert answer.status_code == 200 and 'Открытых задач со сроком сегодня или раньше нет' in answer.json()['answer']
+    assert ask('desk', 'someone-else', 'Сколько заявок в работе?').status_code == 404
+    assert not model_calls
+
+    hidden = ask('desk', desk, 'Какой этап у заявки AI-CHAT-2?')
+    assert hidden.status_code == 200 and 'Чужая закрытая' not in model_calls[-1]
+    assert all(other_id not in source['href'] for source in hidden.json()['sources'])
+    assert ask('request', own_id, 'Как изменить этап заявки?').json()['answer'] == 'Ответ по доступным данным'
+
+
 def test_desk_can_find_older_request_by_number_without_exposing_other_requests(crm, cards, model_calls):
     client_id, own_id, other_id, _, _ = cards
     manager = crm['manager']
@@ -138,6 +176,40 @@ def test_desk_can_find_older_request_by_number_without_exposing_other_requests(c
     assert all(other_id not in source['href'] for source in answer.json()['sources'])
 
 
+def test_desk_preserves_nested_context_limits(crm, cards, model_calls):
+    client_id, own_id, _, _, _ = cards
+    manager = crm['manager']
+    with crm['sessions'].begin() as db:
+        db.add_all(RequestItem(request_id=own_id, description=f'Дополнительная позиция {index}')
+                   for index in range(30))
+        db.add_all(Request(title=f'Заявка клиента {index}', number=f'CLIENT-{index}', client_id=client_id,
+                           owner_id=manager.id) for index in range(7))
+    session = login(crm, 'manager@example.com')
+    api = crm['client']
+
+    def facts(question):
+        answer = api.post(PATH, json={'scope': 'desk', 'context_id': session['user']['id'],
+                                     'messages': [{'role': 'user', 'content': question}]})
+        assert answer.status_code == 200, answer.text
+        return json.loads(model_calls[-1])
+
+    record, tables = facts('Какие позиции в AI-CHAT-1?')
+    assert record['номер'] == 'AI-CHAT-1'
+    assert 'найденные_заявки' not in tables
+    assert len(tables['позиции']) == 30
+    assert record['контекст_ограничен'] is True
+
+    record, tables = facts('Сравни позиции в AI-CHAT-1 с историей')
+    assert len(tables['найденные_заявки']) == 1
+    assert len(tables['позиции']) == 30
+    assert record['контекст_ограничен'] is True
+
+    record, tables = facts('Расскажи о клиенте Покупатель')
+    assert len(tables['найденные_заявки']) == 9
+    assert len(tables['недавние_заявки']) == 8
+    assert record['контекст_ограничен'] is True
+
+
 def test_chat_quote_uses_only_clean_files_from_selected_analysis(crm, cards, model_calls):
     _, own_id, other_id, job_id, (clean, _, infected) = cards
     login(crm)
@@ -150,6 +222,7 @@ def test_chat_quote_uses_only_clean_files_from_selected_analysis(crm, cards, mod
     assert answer.status_code == 200, answer.text
     assert 'Первый поставщик' in model_calls[-1]
     assert 'Второй поставщик' not in model_calls[-1] and 'Третий поставщик' not in model_calls[-1]
+    assert '3–5 weeks' in model_calls[-1] and 'срок_из_КП' in model_calls[-1]
     assert any(source['href'] == f'/api/v1/files/{clean}/download' for source in answer.json()['sources'])
 
 

@@ -44,7 +44,7 @@ services:
       - --reasoning
       - "off"
       - --cache-ram
-      - "0"
+      - "512"
       - --api-key-file
       - /run/secrets/llama-api-key
       - --host
