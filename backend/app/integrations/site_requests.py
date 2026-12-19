@@ -609,7 +609,14 @@ def blacklist_site_request(
         result['rejected_other_count'] = other_rejected
         return result
 
-    return idem(db, user, idempotency_key, f'site-request.blacklist:{entity_id}', body.model_dump(), operation)
+    return idem(
+        db,
+        user,
+        idempotency_key or body.idempotency_key,
+        f'site-request.blacklist:{entity_id}',
+        body.model_dump(exclude={'idempotency_key'}),
+        operation,
+    )
 
 
 @router.post('/site-requests/{entity_id}/unblacklist')
@@ -675,4 +682,11 @@ def unblacklist_site_request(
         db.flush()
         return detail_view(db, user, row)
 
-    return idem(db, user, idempotency_key, f'site-request.unblacklist:{entity_id}', body.model_dump(), operation)
+    return idem(
+        db,
+        user,
+        idempotency_key or body.idempotency_key,
+        f'site-request.unblacklist:{entity_id}',
+        body.model_dump(exclude={'idempotency_key'}),
+        operation,
+    )

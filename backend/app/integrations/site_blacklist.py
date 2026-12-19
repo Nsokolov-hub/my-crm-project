@@ -382,11 +382,13 @@ class BlacklistCreateInput(Input):
     value: str = Field(min_length=1, max_length=254)
     reason: str = Field(min_length=3, max_length=2000)
     reject_open_requests: bool = True
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=128)
 
 
 class BlacklistRemoveInput(Input):
     version: int = Field(ge=1)
     reason: str | None = Field(default=None, max_length=2000)
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=128)
 
 
 class SiteRequestBlacklistInput(Input):
@@ -399,12 +401,14 @@ class SiteRequestBlacklistInput(Input):
     phrase: str | None = Field(default=None, max_length=254)
     reason: str = Field(min_length=3, max_length=2000)
     reject_matching_open: bool = True
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=128)
 
 
 class SiteRequestUnblacklistInput(Input):
     version: int = Field(ge=1)
     reopen: bool = False
     reason: str | None = Field(default=None, max_length=2000)
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=128)
 
 
 @router.get('/site-requests/blacklist')
@@ -477,7 +481,14 @@ def create_blacklist_entry(
             'rejected_open_requests': rejected_open,
         }
 
-    return idem(db, user, idempotency_key, 'blacklist.create', body.model_dump(), operation)
+    return idem(
+        db,
+        user,
+        idempotency_key or body.idempotency_key,
+        'blacklist.create',
+        body.model_dump(exclude={'idempotency_key'}),
+        operation,
+    )
 
 
 @router.post('/site-requests/blacklist/{entry_id}/remove')
@@ -517,4 +528,11 @@ def remove_blacklist_entry(
         authors = prefetch(db, User, [uid for uid in (entry.author_id, entry.removed_by_id) if uid])
         return entry_view(entry, authors, {}, {})
 
-    return idem(db, user, idempotency_key, f'blacklist.remove:{entry_id}', body.model_dump(), operation)
+    return idem(
+        db,
+        user,
+        idempotency_key or body.idempotency_key,
+        f'blacklist.remove:{entry_id}',
+        body.model_dump(exclude={'idempotency_key'}),
+        operation,
+    )

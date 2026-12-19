@@ -4702,6 +4702,8 @@ export interface components {
              * @default true
              */
             reject_open_requests: boolean;
+            /** Idempotency Key */
+            idempotency_key?: string | null;
         };
         /** BlacklistRemoveInput */
         BlacklistRemoveInput: {
@@ -4709,6 +4711,8 @@ export interface components {
             version: number;
             /** Reason */
             reason?: string | null;
+            /** Idempotency Key */
+            idempotency_key?: string | null;
         };
         /** Body_conversion_table_api_v1_site_requests__entity_id__conversion_table_post */
         Body_conversion_table_api_v1_site_requests__entity_id__conversion_table_post: {
@@ -7296,6 +7300,8 @@ export interface components {
              * @default true
              */
             reject_matching_open: boolean;
+            /** Idempotency Key */
+            idempotency_key?: string | null;
         };
         /**
          * SiteRequestIn
@@ -7375,6 +7381,8 @@ export interface components {
             reopen: boolean;
             /** Reason */
             reason?: string | null;
+            /** Idempotency Key */
+            idempotency_key?: string | null;
         };
         /** SiteService */
         SiteService: {

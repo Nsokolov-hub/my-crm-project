@@ -143,7 +143,6 @@ export function SiteRequestBlacklistDialog({
           reject_matching_open: rejectOther,
         },
         'POST',
-        true,
       );
       if (result) onDone(result.rejected_other_count);
     } catch {
@@ -342,7 +341,6 @@ export function SiteRequestUnblacklistDialog({
         `/site-requests/${siteRequestId}/unblacklist`,
         { version, reopen, reason: reason.trim() || null },
         'POST',
-        true,
       );
       if (result) onDone();
     } catch {
@@ -426,7 +424,6 @@ export function SiteBlacklistPanel({ onChanged }: { onChanged?: () => void }) {
           reject_open_requests: rejectOpen,
         },
         'POST',
-        true,
       );
       if (result) {
         setCreating(false);
@@ -452,7 +449,6 @@ export function SiteBlacklistPanel({ onChanged }: { onChanged?: () => void }) {
         `/site-requests/blacklist/${removing.id}/remove`,
         { version: removing.version, reason: 'Убрано сотрудником из реестра ЧС' },
         'POST',
-        true,
       );
       if (result) {
         setRemoving(undefined);
