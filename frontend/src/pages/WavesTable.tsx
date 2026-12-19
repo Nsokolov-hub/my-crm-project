@@ -2,7 +2,7 @@ import { Search } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { SearchSelect } from '../components/SearchSelect';
-import { Badge, Button, DataTable, ErrorBox, Loading, Section } from '../components/ui';
+import { Badge, Button, DataTable, ErrorBox, Loading, Pagination, Section } from '../components/ui';
 import { api } from '../lib/api';
 import { useApi, useCommand } from '../lib/hooks';
 import type { Column, Entity } from '../lib/types';
@@ -99,6 +99,9 @@ export function WavesTable({
   );
   const [filters, setFilters] = useState<Filters>(EMPTY);
   const [saved, setSaved] = useState<Filters | null>(null);
+  const [groupBySupplier, setGroupBySupplier] = useState(false);
+  const [page, setPage] = useState(1);
+  const pageSize = 20;
   const [notice, setNotice] = useState('');
   const command = useCommand();
   useEffect(() => {
@@ -149,15 +152,23 @@ export function WavesTable({
     });
     const sign = filters.direction === 'desc' ? -1 : 1;
     return [...filtered].sort((a, b) => {
+      if (groupBySupplier) {
+        const supCmp = String(a.supplier_name || 'Я').localeCompare(
+          String(b.supplier_name || 'Я'),
+          'ru',
+        );
+        if (supCmp !== 0) return supCmp;
+      }
       const left = sortValue(a, filters.sort);
       const right = sortValue(b, filters.sort);
       if (left < right) return -sign;
       if (left > right) return sign;
       return String(a.number || '').localeCompare(String(b.number || ''), 'ru');
     });
-  }, [rows, filters]);
+  }, [rows, filters, groupBySupplier]);
   function change(patch: Partial<Filters>) {
     setFilters((current) => ({ ...current, ...patch }));
+    setPage(1);
     setNotice('');
   }
   const changed = JSON.stringify(filters) !== JSON.stringify(saved || EMPTY);
@@ -277,6 +288,17 @@ export function WavesTable({
             />
           </label>
         </div>
+        <button
+          type="button"
+          className={`chip-button ${groupBySupplier ? 'active' : ''}`}
+          aria-pressed={groupBySupplier}
+          onClick={() => {
+            setGroupBySupplier((current) => !current);
+            setPage(1);
+          }}
+        >
+          По поставщикам
+        </button>
         {filtered && (
           <button
             type="button"
@@ -320,9 +342,17 @@ export function WavesTable({
           </p>
           <DataTable
             cardsOnMobile
-            rows={shown}
+            rows={shown.slice((page - 1) * pageSize, page * pageSize)}
             columns={columns}
             onRow={onOpen}
+            group={
+              groupBySupplier
+                ? (row) => {
+                    const name = String(row.supplier_name || 'Поставщик не указан');
+                    return { key: name, label: name };
+                  }
+                : undefined
+            }
             sort={filters.sort}
             direction={filters.direction}
             onSort={(key) =>
@@ -334,6 +364,9 @@ export function WavesTable({
             }
             empty={<p className="muted form-body">Под эти фильтры волн нет.</p>}
           />
+          {shown.length > pageSize && (
+            <Pagination page={page} pageSize={pageSize} total={shown.length} onChange={setPage} />
+          )}
         </>
       )}
     </Section>

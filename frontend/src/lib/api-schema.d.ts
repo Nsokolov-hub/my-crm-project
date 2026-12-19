@@ -703,6 +703,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/counterparties/{entity_id}/blacklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Blacklist Counterparty */
+        post: operations["blacklist_counterparty_api_v1_counterparties__entity_id__blacklist_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/counterparties/{entity_id}/merge": {
         parameters: {
             query?: never;
@@ -3989,6 +4006,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/site-requests/blacklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Blacklist */
+        get: operations["list_blacklist_api_v1_site_requests_blacklist_get"];
+        put?: never;
+        /** Create Blacklist Entry */
+        post: operations["create_blacklist_entry_api_v1_site_requests_blacklist_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/site-requests/blacklist/{entry_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove Blacklist Entry */
+        post: operations["remove_blacklist_entry_api_v1_site_requests_blacklist__entry_id__remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/integrations/site/requests": {
         parameters: {
             query?: never;
@@ -4080,6 +4132,46 @@ export interface paths {
          * @description Отклонить заявку (спам, дубль, не наш профиль) с причиной; учитывается в отчёте по каналам.
          */
         post: operations["reject_site_request_api_v1_site_requests__entity_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/site-requests/{entity_id}/blacklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Blacklist Site Request
+         * @description Добавить отправителя заявки с сайта в чёрный список и отклонить заявку (плюс открытые дубли).
+         */
+        post: operations["blacklist_site_request_api_v1_site_requests__entity_id__blacklist_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/site-requests/{entity_id}/unblacklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unblacklist Site Request
+         * @description Убрать отправителя заявки из чёрного списка и при необходимости вернуть заявку в новые.
+         */
+        post: operations["unblacklist_site_request_api_v1_site_requests__entity_id__unblacklist_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4593,6 +4685,30 @@ export interface components {
             published: number;
             /** Failed */
             failed: number;
+        };
+        /** BlacklistCreateInput */
+        BlacklistCreateInput: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "email" | "phone" | "contact_name" | "company" | "inn" | "phrase";
+            /** Value */
+            value: string;
+            /** Reason */
+            reason: string;
+            /**
+             * Reject Open Requests
+             * @default true
+             */
+            reject_open_requests: boolean;
+        };
+        /** BlacklistRemoveInput */
+        BlacklistRemoveInput: {
+            /** Version */
+            version: number;
+            /** Reason */
+            reason?: string | null;
         };
         /** Body_conversion_table_api_v1_site_requests__entity_id__conversion_table_post */
         Body_conversion_table_api_v1_site_requests__entity_id__conversion_table_post: {
@@ -5269,6 +5385,17 @@ export interface components {
             version: number;
             /** Archived */
             archived: boolean;
+            /** Reason */
+            reason: string;
+            /** Idempotency Key */
+            idempotency_key: string;
+        };
+        /** CounterpartyBlacklistInput */
+        CounterpartyBlacklistInput: {
+            /** Version */
+            version: number;
+            /** Blacklisted */
+            blacklisted: boolean;
             /** Reason */
             reason: string;
             /** Idempotency Key */
@@ -7131,6 +7258,45 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** SiteRequestBlacklistInput */
+        SiteRequestBlacklistInput: {
+            /** Version */
+            version: number;
+            /**
+             * Block Email
+             * @default true
+             */
+            block_email: boolean;
+            /**
+             * Block Phone
+             * @default true
+             */
+            block_phone: boolean;
+            /**
+             * Block Name
+             * @default false
+             */
+            block_name: boolean;
+            /**
+             * Block Company
+             * @default false
+             */
+            block_company: boolean;
+            /**
+             * Block Inn
+             * @default false
+             */
+            block_inn: boolean;
+            /** Phrase */
+            phrase?: string | null;
+            /** Reason */
+            reason: string;
+            /**
+             * Reject Matching Open
+             * @default true
+             */
+            reject_matching_open: boolean;
+        };
         /**
          * SiteRequestIn
          * @description Body of POST /api/v1/integrations/site/requests (the `payload` part of the multipart form).
@@ -7197,6 +7363,18 @@ export interface components {
              * Format: date-time
              */
             received_at: string;
+        };
+        /** SiteRequestUnblacklistInput */
+        SiteRequestUnblacklistInput: {
+            /** Version */
+            version: number;
+            /**
+             * Reopen
+             * @default false
+             */
+            reopen: boolean;
+            /** Reason */
+            reason?: string | null;
         };
         /** SiteService */
         SiteService: {
@@ -10371,6 +10549,7 @@ export interface operations {
                 client_base?: string | null;
                 contact_eligible?: boolean;
                 favorite?: boolean;
+                blacklisted?: boolean | null;
                 page?: number;
                 page_size?: number;
                 sort?: string;
@@ -10768,6 +10947,62 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CounterpartyArchiveInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    blacklist_counterparty_api_v1_counterparties__entity_id__blacklist_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CounterpartyBlacklistInput"];
             };
         };
         responses: {
@@ -22733,6 +22968,176 @@ export interface operations {
             };
         };
     };
+    list_blacklist_api_v1_site_requests_blacklist_get: {
+        parameters: {
+            query?: {
+                active?: boolean;
+                kind?: string;
+                q?: string;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    create_blacklist_entry_api_v1_site_requests_blacklist_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlacklistCreateInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    remove_blacklist_entry_api_v1_site_requests_blacklist__entry_id__remove_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlacklistRemoveInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     receive_api_v1_integrations_site_requests_post: {
         parameters: {
             query?: never;
@@ -22803,6 +23208,7 @@ export interface operations {
         parameters: {
             query?: {
                 status?: ("new" | "in_work" | "converted" | "rejected") | null;
+                blacklisted?: boolean | null;
                 q?: string;
                 page?: number;
                 page_size?: number;
@@ -22978,6 +23384,122 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RejectInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    blacklist_site_request_api_v1_site_requests__entity_id__blacklist_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteRequestBlacklistInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    unblacklist_site_request_api_v1_site_requests__entity_id__unblacklist_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteRequestUnblacklistInput"];
             };
         };
         responses: {

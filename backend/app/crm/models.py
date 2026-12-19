@@ -49,6 +49,8 @@ class Counterparty(Entity):
     owner_id: Mapped[str] = mapped_column(ForeignKey('users.id'), index=True)
     details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    blacklisted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), index=True)
+    blacklist_reason: Mapped[str | None] = mapped_column(Text)
     # A duplicate merged into another card: issued documents, payments and quotes keep pointing here.
     merged_into_id: Mapped[str | None] = mapped_column(ForeignKey('counterparties.id'))
     external_id: Mapped[str | None] = mapped_column(String(250), unique=True)

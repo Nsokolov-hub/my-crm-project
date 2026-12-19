@@ -205,6 +205,13 @@ class CounterpartyArchiveInput(Input):
     idempotency_key: str = Field(min_length=8, max_length=128)
 
 
+class CounterpartyBlacklistInput(Input):
+    version: int = Field(ge=1)
+    blacklisted: bool
+    reason: str = Field(min_length=3, max_length=2000)
+    idempotency_key: str = Field(min_length=8, max_length=128)
+
+
 class CounterpartyMergeInput(Input):
     version: int = Field(ge=1)
     target_id: str

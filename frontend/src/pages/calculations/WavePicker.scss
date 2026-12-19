@@ -36,15 +36,25 @@
 
 .wave-picker-supplier-list,
 .wave-picker-kind,
-.wave-picker-waves {
+.wave-picker-waves,
+.wave-picker-waves-scroll {
   display: grid;
   gap: 10px;
 }
 
-.wave-picker-supplier-list {
+.wave-picker-supplier-list,
+.wave-picker-waves-scroll {
   max-height: 62vh;
   overflow: auto;
   padding-right: 3px;
+}
+
+.wave-picker-search {
+  margin-bottom: 6px;
+}
+
+.wave-picker-supplier-list button .badge {
+  margin-left: auto;
 }
 
 .wave-picker-supplier-list button {

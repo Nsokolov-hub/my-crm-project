@@ -1,4 +1,5 @@
 import {
+  Ban,
   ChartNoAxesCombined,
   ClipboardPlus,
   Download,
@@ -6,6 +7,7 @@ import {
   Inbox,
   Link2,
   Search,
+  ShieldCheck,
   UserRoundCheck,
   UsersRound,
   XCircle,
@@ -33,6 +35,12 @@ import { date } from '../lib/format';
 import { useApi, useDebounced } from '../lib/hooks';
 import type { Column, Entity, Page } from '../lib/types';
 import { SiteRequestConvert } from './SiteRequestConvert';
+import {
+  SiteBlacklistPanel,
+  SiteRequestBlacklistDialog,
+  SiteRequestUnblacklistDialog,
+  type MatchedBlacklistEntry,
+} from './SiteRequestsBlacklist';
 import { AttachToRequest, ChannelReport, SiteSubscribers } from './SiteRequestsExtra';
 import '../styles/site-requests.scss';
 
@@ -59,11 +67,13 @@ type SiteRequestRow = Entity & {
   assignee_name?: string | null;
   request_id?: string | null;
   request_number?: string | null;
+  blacklisted?: boolean;
   version: number;
 };
 
 type SiteRequestPage = Page<SiteRequestRow> & {
   counts: Record<string, number>;
+  blacklist_active_count?: number;
   statuses: Record<string, string>;
 };
 
@@ -78,6 +88,7 @@ type SiteRequestDetail = SiteRequestRow & {
   service?: { slug: string; name: string; fields: Record<string, string> } | null;
   assigned_at?: string | null;
   reject_reason?: string | null;
+  matched_blacklist?: MatchedBlacklistEntry[];
   items: Entity[];
   attribution?: Record<string, string | null> | null;
   files: Entity[];
@@ -117,7 +128,12 @@ const SITE_REQUEST_COLUMNS: Column<SiteRequestRow>[] = [
   {
     key: 'status',
     label: 'Статус',
-    render: (row) => <Badge value={row.status_label} tone={STATUS_TONES[row.status]} />,
+    render: (row) => (
+      <span className="inline-actions compact">
+        <Badge value={row.status_label} tone={STATUS_TONES[row.status]} />
+        {row.blacklisted && <Badge value="Чёрный список" tone="red" />}
+      </span>
+    ),
   },
   { key: 'kind_label', label: 'Тип' },
   {
@@ -173,6 +189,10 @@ const ACTIONS: Record<string, string> = {
   reassigned: 'Ответственный изменён',
   rejected: 'Отклонена',
   converted: 'Создана заявка CRM',
+  blacklisted: 'Отправитель добавлен в чёрный список',
+  unblacklisted: 'Отправитель убран из чёрного списка',
+  rejected_blacklist: 'Отклонена по чёрному списку',
+  auto_rejected_blacklist: 'Отклонена автоматически (чёрный список)',
 };
 
 function quantity(value: unknown) {
@@ -190,8 +210,11 @@ export function SiteRequestCard({
   onChanged: () => void;
 }) {
   const detail = useApi<SiteRequestDetail>(`/site-requests/${id}`);
-  const [action, setAction] = useState<'assign' | 'reject' | 'convert' | 'attach' | null>(null);
+  const [action, setAction] = useState<
+    'assign' | 'reject' | 'convert' | 'attach' | 'blacklist' | 'unblacklist' | null
+  >(null);
   const [fileError, setFileError] = useState<unknown>();
+  const [blacklistNotice, setBlacklistNotice] = useState('');
   const row = detail.data;
   const open = row && !['converted', 'rejected'].includes(row.status);
   function done() {
@@ -249,6 +272,43 @@ export function SiteRequestCard({
         onDone={done}
       />
     );
+  if (row && action === 'blacklist')
+    return (
+      <SiteRequestBlacklistDialog
+        siteRequestId={id}
+        version={row.version}
+        email={row.email}
+        phone={row.phone}
+        customerName={row.customer_name}
+        company={row.company}
+        inn={row.inn}
+        comment={row.comment}
+        onClose={() => setAction(null)}
+        onDone={(rejectedOtherCount) => {
+          if (rejectedOtherCount && rejectedOtherCount > 0) {
+            setBlacklistNotice(
+              `Отправитель добавлен в чёрный список. Также отклонено других открытых заявок: ${rejectedOtherCount}.`,
+            );
+          }
+          done();
+        }}
+      />
+    );
+  if (row && action === 'unblacklist')
+    return (
+      <SiteRequestUnblacklistDialog
+        siteRequestId={id}
+        version={row.version}
+        number={row.number}
+        status={row.status}
+        matched={row.matched_blacklist || []}
+        onClose={() => setAction(null)}
+        onDone={() => {
+          setBlacklistNotice('Отправитель убран из чёрного списка.');
+          done();
+        }}
+      />
+    );
   if (row && action === 'reject')
     return (
       <RecordForm
@@ -275,6 +335,7 @@ export function SiteRequestCard({
               <>
                 <div className="heading-actions">
                   <Badge value={row.status_label} tone={STATUS_TONES[row.status]} />
+                  {row.blacklisted && <Badge value="Чёрный список" tone="red" />}
                   {open && row.can_process && (
                     <Button onClick={() => setAction('convert')}>
                       <ClipboardPlus size={15} /> Создать заявку
@@ -306,7 +367,36 @@ export function SiteRequestCard({
                       <XCircle size={15} /> Отклонить
                     </Button>
                   )}
+                  {row.can_process && row.status !== 'converted' && (
+                    <Button variant="secondary" onClick={() => setAction('blacklist')}>
+                      <Ban size={15} /> В чёрный список
+                    </Button>
+                  )}
+                  {row.can_process && row.blacklisted && (
+                    <Button variant="ghost" onClick={() => setAction('unblacklist')}>
+                      <ShieldCheck size={15} /> Убрать из ЧС
+                    </Button>
+                  )}
                 </div>
+                {blacklistNotice && (
+                  <p className="info-note" role="status">
+                    {blacklistNotice}
+                  </p>
+                )}
+                {row.blacklisted && (
+                  <div className="blacklist-banner" role="status">
+                    <strong>Отправитель находится в чёрном списке</strong>
+                    {row.matched_blacklist && row.matched_blacklist.length > 0 && (
+                      <ul>
+                        {row.matched_blacklist.map((entry) => (
+                          <li key={entry.id}>
+                            {entry.kind_label}: <b>{entry.value}</b> — {entry.reason}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
                 <DetailPairs
                   values={{
                     'Номер на сайте': row.site_number,
@@ -448,7 +538,7 @@ export function SiteRequestCard({
 
 export function SiteRequests() {
   const [params, setParams] = useSearchParams();
-  const [view, setView] = useState<'requests' | 'report' | 'subscribers'>('requests');
+  const [view, setView] = useState<'requests' | 'blacklist' | 'report' | 'subscribers'>('requests');
   const [exportError, setExportError] = useState<unknown>();
   const [status, setStatus] = useState(params.get('status') || '');
   const [q, setQ] = useState('');
@@ -471,6 +561,7 @@ export function SiteRequests() {
         {(
           [
             ['requests', 'Заявки', Inbox],
+            ['blacklist', 'Чёрный список', Ban],
             ['report', 'Отчёт по каналам', ChartNoAxesCombined],
             ['subscribers', 'Подписчики сайта', UsersRound],
           ] as const
@@ -478,9 +569,13 @@ export function SiteRequests() {
           <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>
             <Icon size={17} aria-hidden="true" />
             {title}
+            {key === 'blacklist' && Boolean(list.data?.blacklist_active_count) && (
+              <span className="site-view-count">{list.data?.blacklist_active_count}</span>
+            )}
           </button>
         ))}
       </div>
+      {view === 'blacklist' && <SiteBlacklistPanel onChanged={list.refresh} />}
       {view === 'report' && <ChannelReport />}
       {view === 'subscribers' && <SiteSubscribers />}
       {view === 'requests' && (

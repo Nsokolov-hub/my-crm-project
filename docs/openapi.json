@@ -2472,6 +2472,22 @@
             }
           },
           {
+            "name": "blacklisted",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blacklisted"
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,
@@ -2967,6 +2983,62 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Archive Counterparty Api V1 Counterparties  Entity Id  Archive Post"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
+    "/api/v1/counterparties/{entity_id}/blacklist": {
+      "post": {
+        "tags": [
+          "CRM"
+        ],
+        "summary": "Blacklist Counterparty",
+        "operationId": "blacklist_counterparty_api_v1_counterparties__entity_id__blacklist_post",
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CounterpartyBlacklistInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Blacklist Counterparty Api V1 Counterparties  Entity Id  Blacklist Post"
                 }
               }
             }
@@ -16234,6 +16306,231 @@
         }
       }
     },
+    "/api/v1/site-requests/blacklist": {
+      "get": {
+        "tags": [
+          "Заявки с сайта"
+        ],
+        "summary": "List Blacklist",
+        "operationId": "list_blacklist_api_v1_site_requests_blacklist_get",
+        "parameters": [
+          {
+            "name": "active",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Active"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 20,
+              "default": "",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Blacklist Api V1 Site Requests Blacklist Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Заявки с сайта"
+        ],
+        "summary": "Create Blacklist Entry",
+        "operationId": "create_blacklist_entry_api_v1_site_requests_blacklist_post",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlacklistCreateInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Create Blacklist Entry Api V1 Site Requests Blacklist Post"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
+    "/api/v1/site-requests/blacklist/{entry_id}/remove": {
+      "post": {
+        "tags": [
+          "Заявки с сайта"
+        ],
+        "summary": "Remove Blacklist Entry",
+        "operationId": "remove_blacklist_entry_api_v1_site_requests_blacklist__entry_id__remove_post",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entry Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlacklistRemoveInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Remove Blacklist Entry Api V1 Site Requests Blacklist  Entry Id  Remove Post"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
     "/api/v1/integrations/site/requests": {
       "post": {
         "tags": [
@@ -16343,6 +16640,22 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "name": "blacklisted",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blacklisted"
             }
           },
           {
@@ -16581,6 +16894,152 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Reject Site Request Api V1 Site Requests  Entity Id  Reject Post"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
+    "/api/v1/site-requests/{entity_id}/blacklist": {
+      "post": {
+        "tags": [
+          "Заявки с сайта"
+        ],
+        "summary": "Blacklist Site Request",
+        "description": "Добавить отправителя заявки с сайта в чёрный список и отклонить заявку (плюс открытые дубли).",
+        "operationId": "blacklist_site_request_api_v1_site_requests__entity_id__blacklist_post",
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteRequestBlacklistInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Blacklist Site Request Api V1 Site Requests  Entity Id  Blacklist Post"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
+    "/api/v1/site-requests/{entity_id}/unblacklist": {
+      "post": {
+        "tags": [
+          "Заявки с сайта"
+        ],
+        "summary": "Unblacklist Site Request",
+        "description": "Убрать отправителя заявки из чёрного списка и при необходимости вернуть заявку в новые.",
+        "operationId": "unblacklist_site_request_api_v1_site_requests__entity_id__unblacklist_post",
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteRequestUnblacklistInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Unblacklist Site Request Api V1 Site Requests  Entity Id  Unblacklist Post"
                 }
               }
             }
@@ -18097,6 +18556,74 @@
           "failed"
         ],
         "title": "BatchStatus"
+      },
+      "BlacklistCreateInput": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "email",
+              "phone",
+              "contact_name",
+              "company",
+              "inn",
+              "phrase"
+            ],
+            "title": "Kind"
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 254,
+            "minLength": 1,
+            "title": "Value"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 3,
+            "title": "Reason"
+          },
+          "reject_open_requests": {
+            "type": "boolean",
+            "title": "Reject Open Requests",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "value",
+          "reason"
+        ],
+        "title": "BlacklistCreateInput"
+      },
+      "BlacklistRemoveInput": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "title": "BlacklistRemoveInput"
       },
       "Body_conversion_table_api_v1_site_requests__entity_id__conversion_table_post": {
         "properties": {
@@ -20240,6 +20767,40 @@
           "idempotency_key"
         ],
         "title": "CounterpartyArchiveInput"
+      },
+      "CounterpartyBlacklistInput": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "blacklisted": {
+            "type": "boolean",
+            "title": "Blacklisted"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 3,
+            "title": "Reason"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Idempotency Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "blacklisted",
+          "reason",
+          "idempotency_key"
+        ],
+        "title": "CounterpartyBlacklistInput"
       },
       "CounterpartyDocumentPatch": {
         "properties": {
@@ -25880,6 +26441,70 @@
         ],
         "title": "SiteManufacturers"
       },
+      "SiteRequestBlacklistInput": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "block_email": {
+            "type": "boolean",
+            "title": "Block Email",
+            "default": true
+          },
+          "block_phone": {
+            "type": "boolean",
+            "title": "Block Phone",
+            "default": true
+          },
+          "block_name": {
+            "type": "boolean",
+            "title": "Block Name",
+            "default": false
+          },
+          "block_company": {
+            "type": "boolean",
+            "title": "Block Company",
+            "default": false
+          },
+          "block_inn": {
+            "type": "boolean",
+            "title": "Block Inn",
+            "default": false
+          },
+          "phrase": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 254
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phrase"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 3,
+            "title": "Reason"
+          },
+          "reject_matching_open": {
+            "type": "boolean",
+            "title": "Reject Matching Open",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "reason"
+        ],
+        "title": "SiteRequestBlacklistInput"
+      },
       "SiteRequestIn": {
         "description": "Body of POST /api/v1/integrations/site/requests (the `payload` part of the multipart form).",
         "properties": {
@@ -26038,6 +26663,38 @@
         ],
         "title": "SiteRequestReceipt",
         "type": "object"
+      },
+      "SiteRequestUnblacklistInput": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "reopen": {
+            "type": "boolean",
+            "title": "Reopen",
+            "default": false
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "title": "SiteRequestUnblacklistInput"
       },
       "SiteService": {
         "properties": {

@@ -1,12 +1,15 @@
 import {
   Archive,
   ArchiveRestore,
+  Ban,
   History,
   Merge,
   Pencil,
   Phone,
   Plus,
+  ShieldCheck,
   Sparkles,
+  Star,
   Upload,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
@@ -134,9 +137,12 @@ export function Clients() {
     !selected?.merged_into_id &&
     ['client', 'both'].includes(String(selected?.kind)) &&
     auth.can('requests.read');
-  const [form, setForm] = useState<'edit' | 'call' | 'archive' | 'merge'>();
+  const [form, setForm] = useState<'edit' | 'call' | 'archive' | 'merge' | 'blacklist'>();
   const [notice, setNotice] = useState('');
   const [archive, setArchive] = useState(false);
+  const [kindFilter, setKindFilter] = useState<
+    'all' | 'supplier' | 'favorite' | 'client' | 'blacklisted'
+  >('all');
   const [importing, setImporting] = useState(false);
   const [revision, setRevision] = useState(0);
   const refreshClients = useCallback(() => setRevision((value) => value + 1), []);
@@ -151,6 +157,18 @@ export function Clients() {
     setForm(undefined);
     setRevision((value) => value + 1);
   }
+  const supplierView = !archive && (kindFilter === 'supplier' || kindFilter === 'favorite');
+  const collectionQuery = archive
+    ? '&archived=true'
+    : kindFilter === 'supplier'
+      ? '&client_base=working&kind=supplier'
+      : kindFilter === 'favorite'
+        ? '&client_base=working&kind=supplier&favorite=true'
+        : kindFilter === 'client'
+          ? '&client_base=working&kind=client'
+          : kindFilter === 'blacklisted'
+            ? '&blacklisted=true'
+            : '&client_base=working';
   return (
     <>
       <PageHeading
@@ -171,9 +189,46 @@ export function Clients() {
           Архив
         </button>
       </div>
+      {!archive && (
+        <div
+          className="inline-actions client-kind-filters"
+          role="group"
+          aria-label="Фильтр контрагентов"
+        >
+          {(
+            [
+              ['all', 'Все контрагенты'],
+              ['supplier', 'Поставщики'],
+              ['favorite', 'Избранные поставщики'],
+              ['client', 'Клиенты'],
+              ['blacklisted', 'Чёрный список'],
+            ] as const
+          ).map(([key, title]) => (
+            <button
+              key={key}
+              type="button"
+              className={`chip-button ${kindFilter === key ? 'active' : ''}`}
+              aria-pressed={kindFilter === key}
+              onClick={() => setKindFilter(key)}
+            >
+              {key === 'favorite' && <Star size={13} />}
+              {key === 'blacklisted' && <Ban size={13} />}
+              {title}
+            </button>
+          ))}
+        </div>
+      )}
       <Collection
-        key={archive ? 'archive' : 'working'}
-        title={archive ? 'Архив контрагентов' : 'База контрагентов'}
+        key={archive ? 'archive' : `working:${kindFilter}`}
+        title={
+          archive
+            ? 'Архив контрагентов'
+            : supplierView
+              ? 'Поставщики'
+              : kindFilter === 'blacklisted'
+                ? 'Контрагенты в чёрном списке'
+                : 'База контрагентов'
+        }
         description={
           archive
             ? 'Контрагенты из архива не предлагаются в заявках, квотах и волнах. Их можно вернуть, кроме объединённых дублей.'
@@ -189,10 +244,16 @@ export function Clients() {
           { key: 'phone', label: 'Телефон', render: (row) => <PhoneLinks value={row.phone} /> },
           { key: 'email', label: 'Почта', render: (row) => <EmailLink value={row.email} /> },
         ]}
-        query={archive ? '&archived=true' : '&client_base=working'}
-        fields={editableClientFields}
-        createLabel="Добавить контрагента"
-        canCreate={!archive && auth.can('clients.write')}
+        query={collectionQuery}
+        fields={
+          supplierView
+            ? editableClientFields.map((field) =>
+                field.name === 'kind' ? { ...field, value: 'supplier' } : field,
+              )
+            : editableClientFields
+        }
+        createLabel={supplierView ? 'Добавить поставщика' : 'Добавить контрагента'}
+        canCreate={!archive && kindFilter !== 'blacklisted' && auth.can('clients.write')}
         refreshKey={revision}
         columns={[
           { key: 'internal_code', label: 'Код' },
@@ -204,12 +265,47 @@ export function Clients() {
                 <span className="company-icon">{String(row.name).slice(0, 1)}</span>
                 <span>
                   <strong>{String(row.name)}</strong>
-                  <small>{String(row.tax_id || 'Реквизиты не указаны')}</small>
+                  <small>
+                    {String(row.tax_id || 'Реквизиты не указаны')}
+                    {Boolean(row.blacklisted) && ' · В чёрном списке'}
+                  </small>
                 </span>
               </span>
             ),
           },
-          { key: 'kind', label: 'Тип', render: (row) => <Badge value={row.kind} /> },
+          {
+            key: 'kind',
+            label: 'Тип',
+            render: (row) => (
+              <span className="inline-actions compact">
+                <Badge value={row.kind} />
+                {Boolean(row.blacklisted) && <Badge value="Чёрный список" tone="red" />}
+              </span>
+            ),
+          },
+          ...(supplierView
+            ? [
+                {
+                  key: 'is_favorite',
+                  label: 'Избранный',
+                  sortable: false,
+                  render: (row: Entity) => (
+                    <SupplierFavoriteButton supplier={row} onChange={refreshClients} />
+                  ),
+                },
+                {
+                  key: 'default_logistics',
+                  label: 'Логистика',
+                  sortable: false,
+                  render: (row: Entity) => {
+                    const details = (row.details || {}) as Entity;
+                    const amount = details['Логистика по умолчанию'];
+                    const curr = details['Валюта логистики'] || 'RUB';
+                    return amount ? `${String(amount)} ${String(curr)}` : '—';
+                  },
+                },
+              ]
+            : []),
           {
             key: 'owner_name',
             label: 'Ответственный',
@@ -249,6 +345,12 @@ export function Clients() {
                 {selected.merged_into_id
                   ? `Дубль объединён с «${String(selected.merged_into_name || '')}»: заявки, контакты, звонки и документы перенесены туда. Выпущенные КП, счета и оплаты остаются за этой карточкой и засчитываются основной.`
                   : 'Контрагент в архиве: его не предлагают в заявках, квотах и волнах. Верните его из архива, если он снова нужен.'}
+              </p>
+            )}
+            {Boolean(selected.blacklisted) && (
+              <p className="info-note" role="status">
+                <strong>Контрагент в чёрном списке:</strong>{' '}
+                {String(selected.blacklist_reason || 'Спам / не отвечает')}
               </p>
             )}
             <div className="inline-actions">
@@ -328,6 +430,17 @@ export function Clients() {
                   {selected.archived ? 'Вернуть из архива' : 'В архив'}
                 </Button>
               )}
+              {!selected.merged_into_id &&
+                selected.kind !== 'supplier' &&
+                auth.can('clients.write') && (
+                  <Button
+                    variant={selected.blacklisted ? 'ghost' : 'danger'}
+                    onClick={() => setForm('blacklist')}
+                  >
+                    {selected.blacklisted ? <ShieldCheck size={15} /> : <Ban size={15} />}
+                    {selected.blacklisted ? 'Убрать из ЧС' : 'В чёрный список'}
+                  </Button>
+                )}
             </div>
             {canSummarize && summaryOpen && (
               <ClientSummary clientId={selected.id} onNavigate={() => open(undefined)} />
@@ -422,6 +535,31 @@ export function Clients() {
           onSuccess={changed}
         />
       )}
+      {selected && form === 'blacklist' && (
+        <RecordForm
+          title={
+            selected.blacklisted
+              ? 'Убрать контрагента из чёрного списка'
+              : 'Добавить контрагента в чёрный список'
+          }
+          endpoint={`/counterparties/${selected.id}/blacklist`}
+          command
+          extra={{ version: selected.version, blacklisted: !selected.blacklisted }}
+          initial={{
+            reason: selected.blacklisted
+              ? 'Снято сотрудником'
+              : 'Не отвечает, предлагает рекламу и пиар',
+          }}
+          fields={[archiveReasonField]}
+          note={
+            selected.blacklisted
+              ? 'Контрагент и его контакты будут убраны из чёрного списка.'
+              : 'Название, почта, телефон, ИНН и контакты контрагента попадут в чёрный список: повторные заявки с сайта от него будут отклоняться автоматически.'
+          }
+          onClose={() => setForm(undefined)}
+          onSuccess={changed}
+        />
+      )}
       {selected && form === 'merge' && (
         <RecordForm
           title="Объединить дубль с основной карточкой"
@@ -484,6 +622,7 @@ export function Calls() {
       setHistoryClientId(searchParams.get('client_id') || undefined);
   }, [searchParams]);
   const [recording, setRecording] = useState(false);
+  const [blacklistingProspect, setBlacklistingProspect] = useState(false);
   const [importing, setImporting] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -701,9 +840,15 @@ export function Calls() {
           { key: 'next_at', label: 'Следующий контакт', render: (r) => date(r.next_at, true) },
         ]}
       />
-      {prospect && !recording && (
+      {prospect && !recording && !blacklistingProspect && (
         <Modal title={String(prospect.name)} onClose={() => setProspect(undefined)}>
           <div className="form-body">
+            {Boolean(prospect.blacklisted) && (
+              <p className="info-note" role="status">
+                <strong>В чёрном списке:</strong>{' '}
+                {String(prospect.blacklist_reason || 'Спам / не отвечает')}
+              </p>
+            )}
             <DetailPairs
               values={{
                 Код: prospect.internal_code,
@@ -736,8 +881,37 @@ export function Calls() {
                 <Phone size={15} /> Записать звонок
               </Button>
             )}
+            {auth.can('clients.write') && (
+              <Button
+                variant={prospect.blacklisted ? 'ghost' : 'danger'}
+                onClick={() => setBlacklistingProspect(true)}
+              >
+                {prospect.blacklisted ? <ShieldCheck size={15} /> : <Ban size={15} />}
+                {prospect.blacklisted ? 'Убрать из ЧС' : 'В чёрный список'}
+              </Button>
+            )}
           </div>
         </Modal>
+      )}
+      {prospect && blacklistingProspect && (
+        <RecordForm
+          title={prospect.blacklisted ? 'Убрать из чёрного списка' : 'Добавить в чёрный список'}
+          endpoint={`/counterparties/${prospect.id}/blacklist`}
+          command
+          extra={{ version: prospect.version, blacklisted: !prospect.blacklisted }}
+          initial={{
+            reason: prospect.blacklisted
+              ? 'Снято сотрудником'
+              : 'Не отвечает, предлагает рекламу и пиар',
+          }}
+          fields={[archiveReasonField]}
+          onClose={() => setBlacklistingProspect(false)}
+          onSuccess={(updated) => {
+            setBlacklistingProspect(false);
+            setProspect(updated);
+            setRevision((value) => value + 1);
+          }}
+        />
       )}
       {prospect && recording && (
         <RecordForm

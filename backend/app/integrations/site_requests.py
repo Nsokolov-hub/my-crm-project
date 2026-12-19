@@ -33,6 +33,16 @@ from app.crm.models import NumberCounter, Task
 from app.crm.models import Request as CRMRequest
 from app.integrations.models import SiteRequest, SiteRequestAttribution, SiteRequestItem
 from app.integrations.site_auth import authenticate, site_user
+from app.integrations.site_blacklist import (
+    BLACKLIST_KIND_LABELS,
+    BlacklistEntry,
+    SiteRequestBlacklistInput,
+    SiteRequestUnblacklistInput,
+    format_blacklist_reject_reason,
+    match_customer_entries,
+    reject_matching_open_site_requests,
+    upsert_blacklist_entry,
+)
 from app.integrations.site_contract import (
     ATTACHMENT_EXTENSIONS,
     MAX_ATTACHMENT_BYTES,
@@ -115,9 +125,25 @@ def touch_columns(prefix: str, touch: SiteTouch | None) -> dict[str, Any]:
 def store_request(db: Session, author: User, data: SiteRequestIn, payload_hash: str,
                   files: list[tuple[str, str, bytes]]) -> SiteRequest:
     customer = data.customer
+    matched_blacklist = match_customer_entries(
+        db,
+        email=customer.email,
+        phone=customer.phone,
+        customer_name=customer.name,
+        company=customer.company,
+        inn=customer.inn,
+        comment=customer.comment,
+    )
+    now = utcnow()
+    matched_entry = matched_blacklist[0] if matched_blacklist else None
+    auto_reason = format_blacklist_reject_reason(matched_entry) if matched_entry else None
     row = SiteRequest(
         number=next_number(db), site_request_id=data.site_request_id, site_number=data.site_number,
         payload_hash=payload_hash, kind=data.kind, lang=data.lang, form_type=data.form_type,
+        status='rejected' if matched_entry else 'new',
+        blacklisted=matched_entry is not None,
+        reject_reason=auto_reason,
+        rejected_at=now if matched_entry else None,
         submitted_at=data.created_at, page_url=data.page_url, customer_name=customer.name,
         company=customer.company, inn=customer.inn, phone=customer.phone, email=customer.email,
         city=customer.city, comment=customer.comment, desired_date=data.desired_date,
@@ -125,6 +151,10 @@ def store_request(db: Session, author: User, data: SiteRequestIn, payload_hash: 
         service=data.service.model_dump() if data.service else None,
     )
     db.add(row)
+    if matched_entry is not None:
+        for entry in matched_blacklist:
+            entry.hits_count += 1
+            entry.last_hit_at = now
     db.flush()
     for position, item in enumerate(data.items, start=1):
         values = item.model_dump()
@@ -155,9 +185,21 @@ def store_request(db: Session, author: User, data: SiteRequestIn, payload_hash: 
     audit(db, author, 'site_request', row.id, 'received', after={
         'number': row.number, 'site_number': row.site_number, 'kind': row.kind, 'items': len(data.items),
         'attachments': len(files)})
-    for target in users_with_permission(db, 'site_requests.assign'):
-        notify(db, target.id, f'site-request-new:{row.id}', f'Новая заявка с сайта {row.number}: {row.company}',
-               'site_request', row.id)
+    if matched_entry is not None:
+        audit(
+            db,
+            author,
+            'site_request',
+            row.id,
+            'auto_rejected_blacklist',
+            {'status': 'new'},
+            {'status': 'rejected', 'blacklisted': True},
+            auto_reason,
+        )
+    else:
+        for target in users_with_permission(db, 'site_requests.assign'):
+            notify(db, target.id, f'site-request-new:{row.id}', f'Новая заявка с сайта {row.number}: {row.company}',
+                   'site_request', row.id)
     return row
 
 
@@ -264,7 +306,7 @@ def check_site_request(db: Session, user: User, entity_id: str, *, for_update: b
 
 
 def summary_view(row: SiteRequest, items: int, assignee: User | None, channel: str | None,
-                 request_number: str | None) -> dict[str, Any]:
+                 request_number: str | None, *, blacklisted: bool = False) -> dict[str, Any]:
     return {
         'id': row.id, 'number': row.number, 'site_number': row.site_number, 'kind': row.kind,
         'kind_label': KIND_LABELS.get(row.kind, row.kind), 'lang': row.lang, 'status': row.status,
@@ -272,7 +314,9 @@ def summary_view(row: SiteRequest, items: int, assignee: User | None, channel: s
         'company': row.company, 'inn': row.inn, 'customer_name': row.customer_name, 'phone': row.phone,
         'email': row.email, 'city': row.city, 'items_count': items, 'channel': channel,
         'assignee_id': row.assignee_id, 'assignee_name': assignee.name if assignee else None,
-        'request_id': row.request_id, 'request_number': request_number, 'version': row.version,
+        'request_id': row.request_id, 'request_number': request_number,
+        'blacklisted': bool(row.blacklisted or blacklisted),
+        'version': row.version,
     }
 
 
@@ -280,12 +324,15 @@ def summary_view(row: SiteRequest, items: int, assignee: User | None, channel: s
 def list_site_requests(
     user: Actor, db: DB,
     status: Literal['new', 'in_work', 'converted', 'rejected'] | None = None,
+    blacklisted: bool | None = None,
     q: str = Query(default='', max_length=100),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=100),
 ) -> dict[str, Any]:
     require_permission(db, user, 'site_requests.read')
     base = select(SiteRequest).where(visible(db, user))
+    if blacklisted is not None:
+        base = base.where(SiteRequest.blacklisted.is_(blacklisted))
     if q:
         pattern = f'%{q.strip()}%'
         base = base.where(or_(SiteRequest.company.ilike(pattern), SiteRequest.number.ilike(pattern),
@@ -307,11 +354,39 @@ def list_site_requests(
                                .where(SiteRequestAttribution.site_request_id.in_(ids))).tuples().all())
     users = prefetch(db, User, (row.assignee_id for row in rows))
     requests = prefetch(db, CRMRequest, (row.request_id for row in rows))
+    active_entries = list(
+        db.scalars(
+            select(BlacklistEntry)
+            .where(BlacklistEntry.active.is_(True))
+            .order_by(BlacklistEntry.created_at, BlacklistEntry.id)
+        )
+    )
     return {
-        'items': [summary_view(row, items.get(row.id, 0), users.get(row.assignee_id or ''), channels.get(row.id),
-                               requests[row.request_id].number if row.request_id in requests else None)
-                  for row in rows],
+        'items': [
+            summary_view(
+                row,
+                items.get(row.id, 0),
+                users.get(row.assignee_id or ''),
+                channels.get(row.id),
+                requests[row.request_id].number if row.request_id in requests else None,
+                blacklisted=bool(
+                    active_entries
+                    and match_customer_entries(
+                        db,
+                        email=row.email,
+                        phone=row.phone,
+                        customer_name=row.customer_name,
+                        company=row.company,
+                        inn=row.inn,
+                        comment=row.comment,
+                        active_entries=active_entries,
+                    )
+                ),
+            )
+            for row in rows
+        ],
         'total': total, 'page': page, 'page_size': page_size, 'counts': counts,
+        'blacklist_active_count': len(active_entries),
         'statuses': STATUS_LABELS,
     }
 
@@ -328,14 +403,34 @@ def detail_view(db: Session, user: User, row: SiteRequest) -> dict[str, Any]:
                                                   AuditEvent.entity_id == row.id)
                          .order_by(AuditEvent.created_at, AuditEvent.id).limit(100)).all()
     actors = prefetch(db, User, (event.actor_id for event in history))
+    matches = match_customer_entries(
+        db,
+        email=row.email,
+        phone=row.phone,
+        customer_name=row.customer_name,
+        company=row.company,
+        inn=row.inn,
+        comment=row.comment,
+    )
     value = summary_view(row, len(items), assignee, attribution.channel if attribution else None,
-                         request.number if request else None)
+                         request.number if request else None, blacklisted=bool(matches))
     value.update({
         'form_type': row.form_type, 'submitted_at': plain(row.submitted_at), 'page_url': row.page_url,
         'comment': row.comment, 'desired_date': plain(row.desired_date),
         'marketing_consent': row.marketing_consent, 'service': row.service,
         'assigned_at': plain(row.assigned_at), 'converted_at': plain(row.converted_at),
         'reject_reason': row.reject_reason, 'rejected_at': plain(row.rejected_at),
+        'matched_blacklist': [
+            {
+                'id': entry.id,
+                'kind': entry.kind,
+                'kind_label': BLACKLIST_KIND_LABELS.get(entry.kind, entry.kind),
+                'value': entry.value,
+                'reason': entry.reason,
+                'version': entry.version,
+            }
+            for entry in matches
+        ],
         'items': [{key: value for key, value in serialize(item).items()
                    if key not in ('site_request_id', 'version', 'created_at')} for item in items],
         'attribution': ({key: value for key, value in serialize(attribution).items()
@@ -425,3 +520,159 @@ def reject_site_request(entity_id: str, body: RejectInput, user: Actor, db: DB,
         return detail_view(db, user, row)
 
     return idem(db, user, idempotency_key, f'site-request.reject:{entity_id}', body.model_dump(), operation)
+
+
+@router.post('/site-requests/{entity_id}/blacklist')
+def blacklist_site_request(
+    entity_id: str,
+    body: SiteRequestBlacklistInput,
+    user: Actor,
+    db: DB,
+    idempotency_key: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Добавить отправителя заявки с сайта в чёрный список и отклонить заявку (плюс открытые дубли)."""
+    require_permission(db, user, 'site_requests.write')
+
+    def operation() -> dict[str, Any]:
+        row = check_site_request(db, user, entity_id, for_update=True)
+        check_version(row, body.version)
+        if row.status == 'converted':
+            raise DomainError(
+                'SITE_REQUEST_CONVERTED',
+                'Заявка уже преобразована в заявку CRM; заблокируйте контрагента в карточке клиента',
+                409,
+            )
+        candidates: list[tuple[str, str]] = []
+        if body.block_email and row.email.strip():
+            candidates.append(('email', row.email))
+        if body.block_phone and row.phone.strip():
+            candidates.append(('phone', row.phone))
+        if body.block_name and row.customer_name.strip():
+            candidates.append(('contact_name', row.customer_name))
+        if body.block_company and row.company.strip():
+            candidates.append(('company', row.company))
+        if body.block_inn and row.inn and row.inn.strip():
+            candidates.append(('inn', row.inn))
+        if body.phrase and body.phrase.strip():
+            candidates.append(('phrase', body.phrase))
+        if not candidates:
+            raise DomainError(
+                'BLACKLIST_TARGETS_REQUIRED',
+                'Выберите хотя бы один признак для добавления в чёрный список',
+                422,
+            )
+
+        entries: list[BlacklistEntry] = []
+        for kind, raw_value in candidates:
+            entries.append(
+                upsert_blacklist_entry(
+                    db,
+                    user,
+                    kind=kind,
+                    value=raw_value,
+                    reason=body.reason,
+                    source_site_request_id=row.id,
+                )
+            )
+
+        now = utcnow()
+        before = {'status': row.status, 'blacklisted': row.blacklisted}
+        row.blacklisted = True
+        if row.status != 'rejected':
+            row.status = 'rejected'
+            row.reject_reason = f'Чёрный список: {body.reason.strip()}'
+            row.rejected_at = now
+            close_contact_tasks(db, row, f'Заявка с сайта отклонена (чёрный список): {body.reason.strip()}')
+        elif not row.reject_reason:
+            row.reject_reason = f'Чёрный список: {body.reason.strip()}'
+        row.version += 1
+        for entry in entries:
+            entry.hits_count += 1
+            entry.last_hit_at = now
+        audit(
+            db,
+            user,
+            'site_request',
+            row.id,
+            'blacklisted',
+            before,
+            {'status': row.status, 'blacklisted': True},
+            body.reason,
+        )
+        other_rejected = (
+            reject_matching_open_site_requests(db, user, entries, exclude_id=row.id)
+            if body.reject_matching_open
+            else 0
+        )
+        db.flush()
+        result = detail_view(db, user, row)
+        result['rejected_other_count'] = other_rejected
+        return result
+
+    return idem(db, user, idempotency_key, f'site-request.blacklist:{entity_id}', body.model_dump(), operation)
+
+
+@router.post('/site-requests/{entity_id}/unblacklist')
+def unblacklist_site_request(
+    entity_id: str,
+    body: SiteRequestUnblacklistInput,
+    user: Actor,
+    db: DB,
+    idempotency_key: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Убрать отправителя заявки из чёрного списка и при необходимости вернуть заявку в новые."""
+    require_permission(db, user, 'site_requests.write')
+
+    def operation() -> dict[str, Any]:
+        row = check_site_request(db, user, entity_id, for_update=True)
+        check_version(row, body.version)
+        matches = match_customer_entries(
+            db,
+            email=row.email,
+            phone=row.phone,
+            customer_name=row.customer_name,
+            company=row.company,
+            inn=row.inn,
+            comment=row.comment,
+        )
+        now = utcnow()
+        remove_note = (body.reason or '').strip() or f'Снято в заявке {row.number}'
+        for entry in matches:
+            locked_entry = lock(db, BlacklistEntry, entry.id)
+            if locked_entry.active:
+                locked_entry.active = False
+                locked_entry.removed_at = now
+                locked_entry.removed_by_id = user.id
+                locked_entry.remove_reason = remove_note
+                locked_entry.version += 1
+                audit(
+                    db,
+                    user,
+                    'blacklist_entry',
+                    locked_entry.id,
+                    'removed',
+                    {'active': True},
+                    {'active': False},
+                    remove_note,
+                )
+        before = {'status': row.status, 'blacklisted': row.blacklisted}
+        row.blacklisted = False
+        if body.reopen and row.status == 'rejected':
+            row.status = 'new'
+            row.reject_reason = None
+            row.rejected_at = None
+        row.version += 1
+        audit(
+            db,
+            user,
+            'site_request',
+            row.id,
+            'unblacklisted',
+            before,
+            {'status': row.status, 'blacklisted': False},
+            remove_note,
+        )
+        db.flush()
+        return detail_view(db, user, row)
+
+    return idem(db, user, idempotency_key, f'site-request.unblacklist:{entity_id}', body.model_dump(), operation)

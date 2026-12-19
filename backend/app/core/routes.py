@@ -712,7 +712,7 @@ def setup_wizard(
     _add_setting(
         "loss_reasons", {"reasons": [
             "price_too_high", "went_to_competitor", "no_budget", "timing", "other",
-            "Нет квот", "Долгий ответ", "Не соответствует запросу",
+            "Нет квот", "Долгий ответ", "Не соответствует запросу", "Не отвечают",
         ]}
     )
     _add_setting("task_reminders", {"default_reminder_minutes": 15})

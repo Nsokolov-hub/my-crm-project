@@ -21,6 +21,7 @@ import type { Entity, Field, Page } from '../lib/types';
 import { useMobileViewport } from '../lib/useMobileViewport';
 import { waveKindLabel, waveKindOptions, waveWeekInitial, waveWeekLabel } from '../lib/waves';
 import { WaveBoard } from './WaveBoard';
+import { WaveExpensesTab, type WaveExpensesTabData } from './WaveExpensesTab';
 import { WaveHistory, WaveHistoryTab } from './WaveHistory';
 import { WavePositions } from './WavePositions';
 import { WavesTable } from './WavesTable';
@@ -251,8 +252,22 @@ function WaveAssignment({
   onSuccess: () => void;
 }) {
   const [wave, setWave] = useState('');
+  const [waveQuery, setWaveQuery] = useState('');
   const [next, setNext] = useState(false);
   const waves = useApi<Page>('/waves?open=true');
+  const allOpenWaves = waves.data?.items || [];
+  const needle = waveQuery.trim().toLocaleLowerCase('ru');
+  const filteredWaves = needle
+    ? allOpenWaves.filter(
+        (w) =>
+          w.id === wave ||
+          [w.number, w.supplier_name, w.route].some((val) =>
+            String(val || '')
+              .toLocaleLowerCase('ru')
+              .includes(needle),
+          ),
+      )
+    : allOpenWaves;
   return !next ? (
     <Modal title="Выбрать волну" onClose={onClose}>
       <form
@@ -262,14 +277,24 @@ function WaveAssignment({
         }}
       >
         <div className="form-body">
+          {allOpenWaves.length > 6 && (
+            <label className="field">
+              Быстрый поиск волны
+              <input
+                placeholder="Поставщик, номер волны или маршрут…"
+                value={waveQuery}
+                onChange={(e) => setWaveQuery(e.target.value)}
+              />
+            </label>
+          )}
           <label className="field">
             Открытая волна
             <select required value={wave} onChange={(e) => setWave(e.target.value)}>
               <option value="">Выберите волну</option>
-              {waves.data?.items.map((w) => (
+              {filteredWaves.map((w) => (
                 <option key={w.id} value={w.id}>
-                  {waveKindLabel(w)} · {String(w.number)} · {String(w.route)} ·{' '}
-                  {waveWeekLabel(w, 'departure')}
+                  {waveKindLabel(w)} · {String(w.supplier_name ? `${w.supplier_name} · ` : '')}
+                  {String(w.number)} · {String(w.route)} · {waveWeekLabel(w, 'departure')}
                 </option>
               ))}
             </select>
@@ -968,6 +993,7 @@ export function Waves() {
   const [removingForecast, setRemovingForecast] = useState<Entity>();
   const [showRemoved, setShowRemoved] = useState(false);
   const [selected, setSelected] = useState<Entity>();
+  const [waveTab, setWaveTab] = useState<'overview' | 'expenses'>('overview');
   const [history, setHistory] = useState(false);
   const [editing, setEditing] = useState(false);
   const [archiving, setArchiving] = useState(false);
@@ -978,6 +1004,7 @@ export function Waves() {
   const [revision, setRevision] = useState(0);
   function done() {
     setSelected(undefined);
+    setWaveTab('overview');
     setForecast(undefined);
     setAddingForecast(false);
     setEditing(false);
@@ -987,8 +1014,9 @@ export function Waves() {
     setAllocationAction(undefined);
     setRevision((v) => v + 1);
   }
-  function openWave(id: string) {
+  function openWave(id: string, initialTab: 'overview' | 'expenses' = 'overview') {
     setOpenError(undefined);
+    setWaveTab(initialTab);
     api<Entity>(`/waves/${id}`).then(setSelected, setOpenError);
   }
   function chooseView(next: WaveView) {
@@ -1089,7 +1117,10 @@ export function Waves() {
         <WavesTable
           archive={archive}
           refreshKey={revision}
-          onOpen={setSelected}
+          onOpen={(row) => {
+            setWaveTab('overview');
+            setSelected(row);
+          }}
           action={
             !archive && canCreate ? (
               <Button onClick={() => setCreating(true)}>
@@ -1125,6 +1156,7 @@ export function Waves() {
             className="wave-modal"
             onClose={() => {
               setHistory(false);
+              setWaveTab('overview');
               setSelected(undefined);
             }}
           >
@@ -1143,284 +1175,328 @@ export function Waves() {
                   её из архива, если она снова нужна.
                 </p>
               )}
-              <DetailPairs
-                values={{
-                  Вид: waveKindLabel(selected),
-                  ...(selected.plan_number ? { 'Плановая волна': selected.plan_number } : {}),
-                  Поставщик: selected.supplier_name,
-                  Маршрут: selected.route,
-                  Статус: selected.status,
-                  'Приём до': waveWeekLabel(selected, 'close'),
-                  Отправка: waveWeekLabel(selected, 'departure'),
-                  Прибытие: waveWeekLabel(selected, 'arrival'),
-                  'Заказы поставщику': Object.keys(orderLines).length
-                    ? orderLineLabels
-                        .filter(([key]) => orderLines[key])
-                        .map(([key, label]) => `${label}: ${orderLines[key]}`)
-                        .join(' · ')
-                    : 'Пока нет',
-                }}
-              />
-              <div className="inline-actions">
-                {writable && (
-                  <Button variant="secondary" onClick={() => setEditing(true)}>
-                    {plan || !leader
-                      ? 'Изменить название и сроки'
-                      : 'Изменить название, сроки и состояние'}
-                  </Button>
-                )}
-                {writable && leader && selected.status !== 'cancelled' && (
-                  <Button onClick={() => setCompleting(true)}>Поставка выполнена</Button>
-                )}
-                {writable &&
-                  plan &&
-                  auth.can('finance.purchase.read') &&
-                  ['planned', 'assembling'].includes(String(selected.status)) && (
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        setForecast(undefined);
-                        setAddingForecast(true);
-                      }}
-                    >
-                      Добавить плановый объём
-                    </Button>
-                  )}
-                {auth.can('waves.write') && (
-                  <Button variant="secondary" onClick={() => setArchiving(true)}>
-                    {selected.archived ? 'Вернуть из архива' : 'В архив'}
-                  </Button>
-                )}
-              </div>
-              {plan && (
-                <>
-                  <h3>Рабочие волны</h3>
-                  <p className="muted">
-                    Подтверждённые заказы по заявкам с этой плановой волной попадают в её открытую
-                    рабочую волну. Если открытой нет, при подтверждении заказа создаётся новая —
-                    копия плановой со сроками, маршрутом и бюджетом, но без планового объёма.
-                  </p>
-                  {working.length ? (
-                    <DataTable<Entity>
-                      rows={working}
-                      onRow={(row) => openWave(row.id)}
-                      columns={[
-                        { key: 'number', label: 'Волна' },
-                        {
-                          key: 'status',
-                          label: 'Состояние',
-                          render: (r) => <Badge value={r.status} />,
-                        },
-                        {
-                          key: 'archived',
-                          label: 'Архив',
-                          render: (r) => (r.archived ? 'В архиве' : '—'),
-                        },
-                      ]}
-                    />
-                  ) : (
-                    <p className="muted">Пока нет: появится при первом подтверждённом заказе.</p>
-                  )}
-                </>
+              {((auth.can('finance.purchase.read') && auth.can('finance.calculations.read')) ||
+                Boolean(selected.expenses_tab)) && (
+                <div className="tabs wave-modal-tabs" role="tablist" aria-label="Вкладки волны">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={waveTab === 'overview'}
+                    className={waveTab === 'overview' ? 'active' : ''}
+                    onClick={() => setWaveTab('overview')}
+                  >
+                    Обзор волны
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={waveTab === 'expenses'}
+                    className={waveTab === 'expenses' ? 'active' : ''}
+                    onClick={() => setWaveTab('expenses')}
+                  >
+                    Расходы
+                  </button>
+                </div>
               )}
-              {(plan || allForecasts.length > 0) && (
-                <>
-                  <h3>Плановые позиции</h3>
-                  <p className="muted">
-                    {plan
-                      ? 'Ожидаемый объём поставки по группам. Расчёты по плановой волне делят на него общие расходы. «План» — остаток после заказов, уже собранных в открытой рабочей волне.'
-                      : 'Прогноз остался со времени, когда плановый объём вели в самой волне. Рабочая волна учитывает только реальные заказы: отключите прогноз.'}
-                  </p>
-                  <DataTable<Entity>
-                    rows={forecasts}
-                    onRow={
-                      writable && auth.can('finance.purchase.read')
-                        ? (row) => {
-                            setForecast(row);
-                            setAddingForecast(true);
-                          }
-                        : undefined
-                    }
-                    columns={[
-                      { key: 'product_group_name', label: 'Товарная группа' },
-                      {
-                        key: 'remaining_quantity',
-                        label: 'План, шт.',
-                        render: (row) =>
-                          decimal(
-                            row.remaining_quantity === undefined
-                              ? row.target_quantity
-                              : row.remaining_quantity,
-                          ),
-                      },
-                      {
-                        key: 'target_quantity',
-                        label: 'Первоначальный план, шт.',
-                        render: (row) => decimal(row.target_quantity),
-                      },
-                      {
-                        key: 'filled_quantity',
-                        label: plan ? 'В рабочей волне, шт.' : 'В закупках, шт.',
-                        render: (row) =>
-                          decimal(row.filled_quantity === undefined ? 0 : row.filled_quantity),
-                      },
-                      {
-                        key: 'unit_price_rub',
-                        label: 'Ожидаемая цена за шт., ₽',
-                        render: (row) => metric(row.unit_price_rub),
-                      },
-                      {
-                        key: 'weight_per_unit',
-                        label: 'Вес за шт., кг',
-                        render: (row) => decimal(row.weight_per_unit),
-                      },
-                      {
-                        key: 'active',
-                        label: 'Прогноз',
-                        render: (row) => (row.active ? 'Включён' : 'Убран'),
-                      },
-                      ...(writable && auth.can('finance.purchase.read')
-                        ? [
-                            {
-                              key: 'remove',
-                              label: 'Действия',
-                              sortable: false,
-                              render: (row: Entity) =>
-                                row.active ? (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    onClick={(event) => {
-                                      event.stopPropagation();
-                                      setRemovingForecast(row);
-                                    }}
-                                  >
-                                    Убрать
-                                  </Button>
-                                ) : null,
-                            },
-                          ]
-                        : []),
-                    ]}
-                  />
-                  {removedForecasts > 0 && (
-                    <label className="calculation-internal-toggle">
-                      <input
-                        type="checkbox"
-                        checked={showRemoved}
-                        onChange={(event) => setShowRemoved(event.target.checked)}
-                      />{' '}
-                      Показать убранные ({removedForecasts})
-                    </label>
-                  )}
-                </>
-              )}
-              {!plan && Boolean(selected.plan_id) && writable && (
-                <PlanRequests
-                  wave={selected}
-                  onMoved={(wave) => {
-                    setSelected(wave);
-                    setRevision((value) => value + 1);
-                  }}
+              {waveTab === 'expenses' ? (
+                <WaveExpensesTab
+                  data={selected.expenses_tab as WaveExpensesTabData | undefined}
+                  onOpenWave={(id) => openWave(id, 'expenses')}
                 />
-              )}
-              {Boolean(selected.financial_summary) && (
-                <WaveFinancialSummary summary={selected.financial_summary as Entity} />
-              )}
-              {!plan && (
+              ) : (
                 <>
-                  <h3>Распределённые позиции</h3>
-                  <DataTable
-                    className="wave-allocations"
-                    rows={(selected.allocations || []) as Entity[]}
-                    onRow={(row) => {
-                      setAllocation(row);
-                      setAllocationAction('event');
+                  <DetailPairs
+                    values={{
+                      Вид: waveKindLabel(selected),
+                      ...(selected.plan_number ? { 'Плановая волна': selected.plan_number } : {}),
+                      Поставщик: selected.supplier_name,
+                      Маршрут: selected.route,
+                      Статус: selected.status,
+                      'Приём до': waveWeekLabel(selected, 'close'),
+                      Отправка: waveWeekLabel(selected, 'departure'),
+                      Прибытие: waveWeekLabel(selected, 'arrival'),
+                      'Заказы поставщику': Object.keys(orderLines).length
+                        ? orderLineLabels
+                            .filter(([key]) => orderLines[key])
+                            .map(([key, label]) => `${label}: ${orderLines[key]}`)
+                            .join(' · ')
+                        : 'Пока нет',
                     }}
-                    columns={[
-                      {
-                        // Business remark of 31 October 2026: the position, not its id.
-                        key: 'position',
-                        label: 'Позиция',
-                        render: (r) => (
-                          <span className="stacked">
-                            <strong>{String(r.position || 'Позиция без названия')}</strong>
-                            <small>
-                              {[
-                                r.article ? `Арт. ${String(r.article)}` : '',
-                                r.packaging ? `Фасовка: ${String(r.packaging)}` : '',
-                                r.manufacturer ? String(r.manufacturer) : '',
-                              ]
-                                .filter(Boolean)
-                                .join(' · ') || '—'}
-                            </small>
-                          </span>
-                        ),
-                      },
-                      {
-                        key: 'client_name',
-                        label: 'Клиент',
-                        render: (r) => String(r.client_name || '—'),
-                      },
-                      {
-                        key: 'request_number',
-                        label: 'Заявка',
-                        render: (r) =>
-                          r.request_id ? (
-                            <TextLink to={`/requests/${String(r.request_id)}`}>
-                              №{String(r.request_number || '')}
-                            </TextLink>
-                          ) : (
-                            '—'
-                          ),
-                      },
-                      { key: 'quantity', label: 'Количество', render: (r) => decimal(r.quantity) },
-                      ...(auth.can('finance.purchase.read') && auth.can('finance.calculations.read')
-                        ? [
-                            {
-                              key: 'purchase_unit_price',
-                              label: 'Закупочная цена, ₽/шт.',
-                              render: (r: Entity) => decimal(r.purchase_unit_price),
-                            },
-                            {
-                              key: 'sale_unit_price',
-                              label: 'Цена реализации, ₽/шт.',
-                              render: (r: Entity) => decimal(r.sale_unit_price),
-                            },
-                            ...(auth.can('finance.profit.read')
-                              ? [
-                                  {
-                                    key: 'profitability_percent',
-                                    label: 'Рентабельность, %',
-                                    render: (r: Entity) => metric(r.profitability_percent),
-                                  },
-                                ]
-                              : []),
-                          ]
-                        : []),
-                      { key: 'shipped', label: 'Отправлено', render: (r) => decimal(r.shipped) },
-                      {
-                        key: 'delivered',
-                        label: 'Доставлено',
-                        render: (r) => decimal(r.delivered),
-                      },
-                      {
-                        key: 'actions',
-                        label: 'Действие',
-                        render: (r) => (
-                          <Button
-                            variant="ghost"
-                            onClick={() => {
-                              setAllocation(r);
-                              setAllocationAction('transfer');
-                            }}
-                          >
-                            Перенести
-                          </Button>
-                        ),
-                      },
-                    ]}
                   />
+                  <div className="inline-actions">
+                    {writable && (
+                      <Button variant="secondary" onClick={() => setEditing(true)}>
+                        {plan || !leader
+                          ? 'Изменить название и сроки'
+                          : 'Изменить название, сроки и состояние'}
+                      </Button>
+                    )}
+                    {writable && leader && selected.status !== 'cancelled' && (
+                      <Button onClick={() => setCompleting(true)}>Поставка выполнена</Button>
+                    )}
+                    {writable &&
+                      plan &&
+                      auth.can('finance.purchase.read') &&
+                      ['planned', 'assembling'].includes(String(selected.status)) && (
+                        <Button
+                          variant="secondary"
+                          onClick={() => {
+                            setForecast(undefined);
+                            setAddingForecast(true);
+                          }}
+                        >
+                          Добавить плановый объём
+                        </Button>
+                      )}
+                    {auth.can('waves.write') && (
+                      <Button variant="secondary" onClick={() => setArchiving(true)}>
+                        {selected.archived ? 'Вернуть из архива' : 'В архив'}
+                      </Button>
+                    )}
+                  </div>
+                  {plan && (
+                    <>
+                      <h3>Рабочие волны</h3>
+                      <p className="muted">
+                        Подтверждённые заказы по заявкам с этой плановой волной попадают в её
+                        открытую рабочую волну. Если открытой нет, при подтверждении заказа
+                        создаётся новая — копия плановой со сроками, маршрутом и бюджетом, но без
+                        планового объёма.
+                      </p>
+                      {working.length ? (
+                        <DataTable<Entity>
+                          rows={working}
+                          onRow={(row) => openWave(row.id)}
+                          columns={[
+                            { key: 'number', label: 'Волна' },
+                            {
+                              key: 'status',
+                              label: 'Состояние',
+                              render: (r) => <Badge value={r.status} />,
+                            },
+                            {
+                              key: 'archived',
+                              label: 'Архив',
+                              render: (r) => (r.archived ? 'В архиве' : '—'),
+                            },
+                          ]}
+                        />
+                      ) : (
+                        <p className="muted">
+                          Пока нет: появится при первом подтверждённом заказе.
+                        </p>
+                      )}
+                    </>
+                  )}
+                  {(plan || allForecasts.length > 0) && (
+                    <>
+                      <h3>Плановые позиции</h3>
+                      <p className="muted">
+                        {plan
+                          ? 'Ожидаемый объём поставки по группам. Расчёты по плановой волне делят на него общие расходы. «План» — остаток после заказов, уже собранных в открытой рабочей волне.'
+                          : 'Прогноз остался со времени, когда плановый объём вели в самой волне. Рабочая волна учитывает только реальные заказы: отключите прогноз.'}
+                      </p>
+                      <DataTable<Entity>
+                        rows={forecasts}
+                        onRow={
+                          writable && auth.can('finance.purchase.read')
+                            ? (row) => {
+                                setForecast(row);
+                                setAddingForecast(true);
+                              }
+                            : undefined
+                        }
+                        columns={[
+                          { key: 'product_group_name', label: 'Товарная группа' },
+                          {
+                            key: 'remaining_quantity',
+                            label: 'План, шт.',
+                            render: (row) =>
+                              decimal(
+                                row.remaining_quantity === undefined
+                                  ? row.target_quantity
+                                  : row.remaining_quantity,
+                              ),
+                          },
+                          {
+                            key: 'target_quantity',
+                            label: 'Первоначальный план, шт.',
+                            render: (row) => decimal(row.target_quantity),
+                          },
+                          {
+                            key: 'filled_quantity',
+                            label: plan ? 'В рабочей волне, шт.' : 'В закупках, шт.',
+                            render: (row) =>
+                              decimal(row.filled_quantity === undefined ? 0 : row.filled_quantity),
+                          },
+                          {
+                            key: 'unit_price_rub',
+                            label: 'Ожидаемая цена за шт., ₽',
+                            render: (row) => metric(row.unit_price_rub),
+                          },
+                          {
+                            key: 'weight_per_unit',
+                            label: 'Вес за шт., кг',
+                            render: (row) => decimal(row.weight_per_unit),
+                          },
+                          {
+                            key: 'active',
+                            label: 'Прогноз',
+                            render: (row) => (row.active ? 'Включён' : 'Убран'),
+                          },
+                          ...(writable && auth.can('finance.purchase.read')
+                            ? [
+                                {
+                                  key: 'remove',
+                                  label: 'Действия',
+                                  sortable: false,
+                                  render: (row: Entity) =>
+                                    row.active ? (
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        onClick={(event) => {
+                                          event.stopPropagation();
+                                          setRemovingForecast(row);
+                                        }}
+                                      >
+                                        Убрать
+                                      </Button>
+                                    ) : null,
+                                },
+                              ]
+                            : []),
+                        ]}
+                      />
+                      {removedForecasts > 0 && (
+                        <label className="calculation-internal-toggle">
+                          <input
+                            type="checkbox"
+                            checked={showRemoved}
+                            onChange={(event) => setShowRemoved(event.target.checked)}
+                          />{' '}
+                          Показать убранные ({removedForecasts})
+                        </label>
+                      )}
+                    </>
+                  )}
+                  {!plan && Boolean(selected.plan_id) && writable && (
+                    <PlanRequests
+                      wave={selected}
+                      onMoved={(wave) => {
+                        setSelected(wave);
+                        setRevision((value) => value + 1);
+                      }}
+                    />
+                  )}
+                  {Boolean(selected.financial_summary) && (
+                    <WaveFinancialSummary summary={selected.financial_summary as Entity} />
+                  )}
+                  {!plan && (
+                    <>
+                      <h3>Распределённые позиции</h3>
+                      <DataTable
+                        className="wave-allocations"
+                        rows={(selected.allocations || []) as Entity[]}
+                        onRow={(row) => {
+                          setAllocation(row);
+                          setAllocationAction('event');
+                        }}
+                        columns={[
+                          {
+                            // Business remark of 31 October 2026: the position, not its id.
+                            key: 'position',
+                            label: 'Позиция',
+                            render: (r) => (
+                              <span className="stacked">
+                                <strong>{String(r.position || 'Позиция без названия')}</strong>
+                                <small>
+                                  {[
+                                    r.article ? `Арт. ${String(r.article)}` : '',
+                                    r.packaging ? `Фасовка: ${String(r.packaging)}` : '',
+                                    r.manufacturer ? String(r.manufacturer) : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ') || '—'}
+                                </small>
+                              </span>
+                            ),
+                          },
+                          {
+                            key: 'client_name',
+                            label: 'Клиент',
+                            render: (r) => String(r.client_name || '—'),
+                          },
+                          {
+                            key: 'request_number',
+                            label: 'Заявка',
+                            render: (r) =>
+                              r.request_id ? (
+                                <TextLink to={`/requests/${String(r.request_id)}`}>
+                                  №{String(r.request_number || '')}
+                                </TextLink>
+                              ) : (
+                                '—'
+                              ),
+                          },
+                          {
+                            key: 'quantity',
+                            label: 'Количество',
+                            render: (r) => decimal(r.quantity),
+                          },
+                          ...(auth.can('finance.purchase.read') &&
+                          auth.can('finance.calculations.read')
+                            ? [
+                                {
+                                  key: 'purchase_unit_price',
+                                  label: 'Закупочная цена, ₽/шт.',
+                                  render: (r: Entity) => decimal(r.purchase_unit_price),
+                                },
+                                {
+                                  key: 'sale_unit_price',
+                                  label: 'Цена реализации, ₽/шт.',
+                                  render: (r: Entity) => decimal(r.sale_unit_price),
+                                },
+                                ...(auth.can('finance.profit.read')
+                                  ? [
+                                      {
+                                        key: 'profitability_percent',
+                                        label: 'Рентабельность, %',
+                                        render: (r: Entity) => metric(r.profitability_percent),
+                                      },
+                                    ]
+                                  : []),
+                              ]
+                            : []),
+                          {
+                            key: 'shipped',
+                            label: 'Отправлено',
+                            render: (r) => decimal(r.shipped),
+                          },
+                          {
+                            key: 'delivered',
+                            label: 'Доставлено',
+                            render: (r) => decimal(r.delivered),
+                          },
+                          {
+                            key: 'actions',
+                            label: 'Действие',
+                            render: (r) => (
+                              <Button
+                                variant="ghost"
+                                onClick={() => {
+                                  setAllocation(r);
+                                  setAllocationAction('transfer');
+                                }}
+                              >
+                                Перенести
+                              </Button>
+                            ),
+                          },
+                        ]}
+                      />
+                    </>
+                  )}
                 </>
               )}
             </div>
