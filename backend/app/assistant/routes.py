@@ -19,6 +19,7 @@ from app.assistant.chat import (
     ConversationRef,
     ask_model,
     get_chat_context,
+    is_crm_question,
 )
 from app.assistant.data import client_summary, prepare_quote_comparison
 from app.assistant.fast_facts import fast_answer
@@ -27,7 +28,7 @@ from app.assistant.inference import configured
 from app.assistant.insights import sales_answer
 from app.assistant.models import QuoteAnalysis, QuoteAnalysisFile
 from app.assistant.review import router as review_router
-from app.assistant.web_search import web_context
+from app.assistant.web_search import URL_PATTERN, WEB, web_context
 from app.communication.attachments import protect_upload_source, register_file, upload_maximum
 from app.communication.files import safe_path, upload_name, validate_upload
 from app.communication.models import FileRecord
@@ -83,9 +84,20 @@ def chat(body: AssistantChatInput, db: DB, user: Actor) -> AssistantChatReply:
     key = history_key(db, user, body)
     owner = user.id
     reply: AssistantChatReply | None
-    if body.web_search:
+    latest_q = body.messages[-1].content
+    explicit_web = bool(WEB.search(latest_q) or URL_PATTERN.search(latest_q))
+    general_crm = body.scope == 'general' and not explicit_web and is_crm_question(body.messages)
+    if general_crm:
+        crm_body = body.model_copy(update={'scope': 'desk', 'web_search': None})
+        direct = sales_answer(db, user, crm_body.messages)
+        reply = direct or fast_answer(db, user, crm_body)
+        if reply is None:
+            context = get_chat_context(db, user, crm_body)
+            db.rollback()
+            reply = AssistantChatReply(answer=ask_model(context, crm_body.messages), sources=context.sources)
+    elif body.web_search:
         db.rollback()
-        context = web_context(body.messages[-1].content)
+        context = web_context(latest_q)
         # In free personal chat ('general'), preserve multi-turn context; in CRM scopes, keep web search isolated from CRM turns.
         chat_messages = body.messages if body.scope == 'general' else body.messages[-1:]
         reply = AssistantChatReply(answer=ask_model(context, chat_messages), sources=context.sources)

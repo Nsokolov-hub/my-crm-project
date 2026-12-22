@@ -441,3 +441,44 @@ def test_gemma_thought_markers_are_cleaned_in_free_mode():
     assert cleaned == 'Итоговый ответ'
 
 
+def test_general_workspace_routes_crm_analytics_questions_to_real_crm_sales_data(crm, monkeypatch):
+    from tests.support.business import cmd, release, structured
+
+    req, data, _, _ = structured(crm)
+    saved = cmd(crm, f"/requests/{req['id']}/calculations", data)
+    release(crm, req, saved, '1')
+    with crm['sessions'].begin() as db:
+        row = db.get(Request, req['id'])
+        row.is_test = False
+        row.sale_confirmed_at = utcnow()
+
+    monkeypatch.setattr(settings, 'crm_ai_base_url', 'http://127.0.0.1:8080/v1')
+    monkeypatch.setattr(settings, 'crm_ai_api_key', SecretStr('test-only'))
+    seen = []
+
+    def upstream(request):
+        body = json.loads(request.content)
+        seen.append(body)
+        return httpx.Response(200, json={
+            'choices': [{'finish_reason': 'stop', 'message': {'content': '{"answer":"Лидер по выручке определён."}'}}]
+        })
+
+    original = httpx.Client
+    monkeypatch.setattr(chat.httpx, 'Client', lambda **opts: original(**opts, transport=httpx.MockTransport(upstream)))
+
+    # Even in scope='general' with sticky web_search=True, an internal CRM analytics question receives real CRM data!
+    response = crm['client'].post(PATH, json={
+        'scope': 'general',
+        'context_id': crm['admin'].id,
+        'web_search': True,
+        'messages': [{'role': 'user', 'content': 'в crm системе посмотри раздел аналитика и посмотри кто больше всех заработал'}],
+    })
+    assert response.status_code == 200, response.text
+    payload_text = seen[-1]['messages'][-1]['content']
+    assert 'выручка_и_прибыль_по_менеджерам' in payload_text
+    assert '1500' in payload_text
+    assert crm['admin'].name in payload_text
+    assert any(src['href'] == '/analytics/sales-managers' for src in response.json()['sources'])
+
+
+

@@ -10,7 +10,13 @@ from sqlalchemy import func, or_, select
 
 from app.analytics.summary import report_data
 from app.business.cashflow import visible_query
-from app.business.models import CalendarEntry, EmployeeAbsence, SupplierOrder, SupplierOrderLine
+from app.business.models import (
+    CalendarEntry,
+    EmployeeAbsence,
+    PriceReductionRequest,
+    SupplierOrder,
+    SupplierOrderLine,
+)
 from app.business.reports import sales_by_manager
 from app.commerce.models import Approval, CommercialDocument, Execution, Payment, Wave
 from app.communication.models import Chat, ChatMember, FileRecord
@@ -20,11 +26,25 @@ from app.core.db import utcnow
 from app.core.errors import DomainError
 from app.core.models import AppSetting, Notification, User
 from app.core.security import can, client_predicate, request_predicate, scope_for
-from app.crm.models import Call, Contact, Counterparty, Request, RequestItem, RestrictedSubstance
+from app.crm.models import (
+    Call,
+    Contact,
+    Counterparty,
+    Nomenclature,
+    Request,
+    RequestItem,
+    RestrictedSubstance,
+)
 from app.crm.restrictions import canonical
 
 MONTHS = 'январ феврал март апрел ма[йяе] июн июл август сентябр октябр ноябр декабр'.split()
 SALES = re.compile(r'продаж|выручк|продал|оборот|валов\w* прибыл', re.I)
+EXPLICIT_PERIOD = re.compile(
+    r'\b\d{2}\.\d{2}\.20\d\d\b|\b20\d\d-\d\d-\d\d\b|\b20\d\d\b|'
+    r'вчера|сегодня|недел|квартал|прошл|предыдущ|год|месяц|за вс[её] время|\b\d{1,3}\s+(?:дн|сут)|'
+    + '|'.join(r'\b' + m for m in MONTHS),
+    re.I,
+)
 CAS_IN_TEXT = re.compile(r'\b\d{2,7}[-‐‑–—]\d{2}[-‐‑–—]\d\b')
 
 
@@ -258,8 +278,41 @@ def enrich(db, user, question, context, *, page_path: str | None = None):
     if ('настройк' in q or on_route('/settings')) and can(db, user, 'admin.settings'):
         add('настройки', '/settings', select(AppSetting.key, AppSetting.version, AppSetting.effective_from)
             .where(AppSetting.status == 'published').order_by(AppSetting.key))
-    if (re.search('аналитик|конверси|статистик|выручк|дебитор|активност', q) or on_route('/analytics')) and can(db, user, 'analytics.read'):
+    if re.search('снижени|скидк', q) and can(db, user, 'requests.read'):
+        pr = PriceReductionRequest
+        add('запросы_на_снижение_цены', '/requests', select(
+            Request.number.label('заявка'), pr.status, pr.created_at,
+        ).select_from(pr).join(Request, Request.id == pr.request_id).where(
+            pr.request_id.in_(visible),
+        ).order_by(pr.created_at.desc()))
+    if re.search(r'клиент|поставщик|контрагент', q) and can(db, user, 'clients.read') and 'найденные_контрагенты' not in context.tables:
+        cp_counts = db.execute(
+            select(Counterparty.kind, func.count()).where(
+                Counterparty.archived.is_(False), client_predicate(db, user),
+            ).group_by(Counterparty.kind)
+        ).all()
+        context.record['контрагенты_по_типам'] = {kind: count for kind, count in cp_counts}
+        cp_stmt = select(Counterparty.name.label('название'), Counterparty.kind.label('тип'),
+                         Counterparty.country.label('страна'), Counterparty.internal_code.label('код')).where(
+            Counterparty.archived.is_(False), client_predicate(db, user),
+        )
+        if 'поставщик' in q and 'клиент' not in q:
+            cp_stmt = cp_stmt.where(Counterparty.kind.in_(('supplier', 'both')))
+        elif 'клиент' in q and 'поставщик' not in q:
+            cp_stmt = cp_stmt.where(Counterparty.kind.in_(('client', 'both')))
+        add('контрагенты', '/clients', cp_stmt.order_by(Counterparty.created_at.desc()))
+    if re.search(r'каталог|номенклатур', q) and can(db, user, 'catalog.read') and 'номенклатура' not in context.tables:
+        context.record['активных_позиций_в_каталоге'] = db.scalar(
+            select(func.count()).select_from(Nomenclature).where(Nomenclature.active.is_(True))
+        ) or 0
+        context.sources.append(AssistantChatSource(label='Номенклатура', href='/catalog'))
+    if (
+        re.search(r'аналитик|конверси|статистик|выручк|дебитор|активност|заработ|прин[её]с|прибыл|доход|продаж|рейтинг|лидир|кто больше|топ\s*менеджер', q)
+        or on_route('/analytics')
+    ) and can(db, user, 'analytics.read'):
         start, end = period(q)
+        zone = ZoneInfo(settings.company_timezone)
+        today = utcnow().astimezone(zone).date()
         data = report_data(db, user, start, end, None, False)
         context.tables['аналитика'] = [{k: data[k] for k in (
             'period', 'new_requests', 'sales', 'closed_requests', 'conversion', 'active_requests', 'overdue_tasks')}]
@@ -267,4 +320,67 @@ def enrich(db, user, question, context, *, page_path: str | None = None):
         context.tables['дебиторская_задолженность'] = data['receivables']
         if len(data['manager_activity']) > 15:
             context.record['контекст_ограничен'] = True
+
+        def manager_counts(p_start: date, p_end: date) -> list[dict]:
+            rows = db.execute(
+                select(User.name, func.count(Request.id))
+                .select_from(Request)
+                .join(User, User.id == Request.owner_id)
+                .where(
+                    request_predicate(db, user),
+                    Request.is_test.is_(False),
+                    Request.sale_confirmed_at >= datetime.combine(p_start, time.min, zone),
+                    Request.sale_confirmed_at < datetime.combine(p_end + timedelta(days=1), time.min, zone),
+                )
+                .group_by(User.id, User.name)
+                .order_by(func.count(Request.id).desc(), User.name)
+            ).all()
+            return [{'менеджер': name, 'подтверждённых_заявок': count} for name, count in rows]
+
+        counts_period = manager_counts(start, end)
+        context.tables['продажи_по_менеджерам_заявки'] = counts_period
+        has_explicit = bool(EXPLICIT_PERIOD.search(q))
+        href = '/analytics'
+        if can(db, user, 'finance.profit.read'):
+            href = '/analytics/sales-managers'
+            try:
+                mgr_report = sales_by_manager(db, user, start, end)
+                context.tables['выручка_и_прибыль_по_менеджерам'] = [
+                    {
+                        'менеджер': r['manager'],
+                        'валюта': r['currency'],
+                        'выручка_с_НДС': r['sales'],
+                        'выручка_без_НДС': r['sale_net'],
+                        'себестоимость': r['cost'],
+                        'валовая_прибыль': r['gross_profit'],
+                        'рентабельность_процентов': r.get('profitability_percent'),
+                    }
+                    for r in sorted(mgr_report['items'], key=lambda x: (x['currency'], -Decimal(x['sale_net'])))
+                ]
+            except DomainError as exc:
+                context.record['ошибка_отчёта_продаж'] = exc.message
+            # If no explicit period was given, also provide YTD/all-time breakdown so the assistant sees full picture.
+            if not has_explicit:
+                try:
+                    all_time = sales_by_manager(db, user, date(2000, 1, 1), today)
+                    if all_time['items']:
+                        context.tables['выручка_и_прибыль_за_всё_время'] = [
+                            {
+                                'менеджер': r['manager'],
+                                'валюта': r['currency'],
+                                'выручка_с_НДС': r['sales'],
+                                'выручка_без_НДС': r['sale_net'],
+                                'валовая_прибыль': r['gross_profit'],
+                                'рентабельность_процентов': r.get('profitability_percent'),
+                            }
+                            for r in sorted(all_time['items'], key=lambda x: (x['currency'], -Decimal(x['sale_net'])))
+                        ]
+                except DomainError:
+                    pass
+        if not has_explicit and not counts_period:
+            all_counts = manager_counts(date(2000, 1, 1), today)
+            if all_counts:
+                context.tables['продажи_по_менеджерам_за_всё_время'] = all_counts
         context.sources.append(AssistantChatSource(label='Аналитика', href='/analytics'))
+        if href != '/analytics':
+            context.sources.append(AssistantChatSource(label='Аналитика продаж по менеджерам', href=href))
