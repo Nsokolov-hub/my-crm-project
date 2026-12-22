@@ -21,6 +21,7 @@ QUESTION = [{'role': 'user', 'content': 'Что известно по этой �
 def cards(crm):
     owner, manager = crm['admin'], crm['manager']
     with crm['sessions'].begin() as db:
+        db.merge(manager).ai_enabled = True
         client = Counterparty(kind='client', name='Покупатель', owner_id=manager.id)
         db.add(client)
         db.flush()
@@ -250,3 +251,138 @@ def test_chat_exposes_only_complete_final_answers(monkeypatch):
     ):
         with pytest.raises(DomainError, match='ИИ-ассистент не вернул текст ответа'):
             chat.ask_model(context, messages)
+
+
+def test_sales_and_private_history(crm, cards, model_calls):
+    from app.assistant.models import AssistantTurn
+
+    client = crm['client']
+    login(crm)
+    ref = {'scope': 'desk', 'context_id': crm['admin'].id}
+    question = 'Дай статистику по продажам среди менеджеров за ноябрь 2026'
+    answer = client.post(PATH, json={**ref, 'messages': [{'role': 'user', 'content': question}]}).json()
+    assert '01.11.2026' in answer['answer'] and not model_calls
+    with crm['sessions']() as db:
+        assert question not in db.query(AssistantTurn).one().encrypted
+    history = '/api/v1/ai/history'
+    assert client.post(history, json=ref).json()['items'][0]['messages'][1]['content'] == answer['answer']
+    login(crm, 'manager@example.com')
+    assert client.post(history, json=ref).status_code == 404
+    manager = {'scope': 'desk', 'context_id': crm['manager'].id}
+    assert not client.post(history, json=manager).json()['items']
+    denied = client.post(PATH, json={**manager, 'messages': [{'role': 'user', 'content': question}]}).json()
+    assert 'требуется право' in denied['answer']
+    login(crm)
+    assert client.post(history+'/delete', json={**ref, 'thread_id': answer['thread_id']}).status_code == 200
+    assert not client.post(history, json=ref).json()['items']
+
+
+def test_web_search_isolated_from_crm_and_history(crm, cards, model_calls, monkeypatch):
+    from app.assistant import web_search
+
+    seen = []
+    def sample(q):
+        seen.append(q)
+        return [('https://example.org/info', (1, 'Факт', 'Фрагмент', 'example.org'))]
+
+    monkeypatch.setattr(web_search, 'results', sample)
+    login(crm)
+    reply = crm['client'].post(PATH, json={'scope': 'desk', 'context_id': crm['admin'].id, 'web_search': True,
+        'messages': [{'role': 'user', 'content': 'Частные данные'}, {'role': 'assistant', 'content': 'Секрет'},
+                     {'role': 'user', 'content': 'Найди реестр в интернете'}]})
+    assert seen == ['реестр']
+    assert reply.json()['sources'][0]['external']
+    assert 'Частные данные' not in str(model_calls) and 'Покупатель' not in str(model_calls)
+
+
+def test_sections_read_their_registries(crm, cards, model_calls):
+    login(crm)
+    q = ('Статистика конверсии, контакты, уведомления, звонки, настройки, сертификаты, запреты, '
+         'чаты, отсутствия, согласования, документы, заказы поставщикам, волны, оплаты, платёжный календарь')
+    response = crm['client'].post(PATH, json={'scope': 'desk', 'context_id': crm['admin'].id,
+                                            'messages': [{'role': 'user', 'content': q}]})
+    assert response.status_code == 200
+    links = {r['href'] for r in response.json()['sources']}
+    assert {'/analytics', '/restrictions', '/documents', '/contacts', '/payments', '/waves', '/chats'} <= links
+
+
+def test_sales_answer_matches_confirmed_positions(crm):
+    from tests.support.business import cmd, release, structured
+
+    req, data, _, _ = structured(crm)
+    saved = cmd(crm, f"/requests/{req['id']}/calculations", data)
+    release(crm, req, saved, '1')
+    with crm['sessions'].begin() as db:
+        row = db.get(Request, req['id'])
+        row.is_test = False
+        row.sale_confirmed_at = utcnow()
+    answer = crm['client'].post(PATH, json={'scope': 'desk', 'context_id': crm['admin'].id,
+        'messages': [{'role': 'user', 'content': 'Дай статистику продаж среди менеджеров за сегодня'}]}).json()
+    assert '1,500.00 / 500.00 RUB' in answer['answer']
+    assert crm['admin'].name in answer['answer']
+
+
+def test_general_chatgpt_scope_saves_history_and_free_web_search_answers_without_crm_framing(crm, cards, monkeypatch):
+    from app.assistant import web_search
+
+    monkeypatch.setattr(settings, 'crm_ai_base_url', 'http://127.0.0.1:8080/v1')
+    monkeypatch.setattr(settings, 'crm_ai_api_key', SecretStr('test-only'))
+    seen_payloads = []
+
+    def upstream(request):
+        body = json.loads(request.content)
+        seen_payloads.append(body)
+        return httpx.Response(200, json={
+            'choices': [{'finish_reason': 'stop', 'message': {'content': '<think>internal</think>Свободный ответ с [1].'}}]
+        })
+
+    original = httpx.Client
+    monkeypatch.setattr(chat.httpx, 'Client', lambda **opts: original(**opts, transport=httpx.MockTransport(upstream)))
+    monkeypatch.setattr(
+        web_search,
+        'results',
+        lambda _q: [('https://cbr.ru/currency_base/daily/', (5, 'Курсы ЦБ РФ', 'USD = 90 RUB', 'cbr.ru'))],
+    )
+    monkeypatch.setattr(web_search, 'fetch_public_page', lambda _url: ('Курсы ЦБ РФ', 'USD 90.00 RUB'))
+
+    login(crm)
+    api = crm['client']
+    user_id = crm['admin'].id
+
+    # Turn 1: general scope without web search -> free ChatGPT prompt, no json_schema, no CRM JSON wrapper.
+    first = api.post(PATH, json={
+        'scope': 'general',
+        'context_id': user_id,
+        'messages': [{'role': 'user', 'content': 'Напиши письмо поставщику'}],
+    })
+    assert first.status_code == 200, first.text
+    first_data = first.json()
+    assert first_data['answer'] == 'Свободный ответ с [1].'
+    assert first_data['thread_id']
+    assert 'response_format' not in seen_payloads[-1]
+    assert 'Данные CRM (JSON)' not in seen_payloads[-1]['messages'][-1]['content']
+
+    # Turn 2: follow-up in general scope WITH web_search -> preserves full multi-turn history + fetches web results.
+    second = api.post(PATH, json={
+        'scope': 'general',
+        'context_id': user_id,
+        'thread_id': first_data['thread_id'],
+        'web_search': True,
+        'messages': [
+            {'role': 'user', 'content': 'Напиши письмо поставщику'},
+            {'role': 'assistant', 'content': first_data['answer']},
+            {'role': 'user', 'content': 'А какой сегодня курс доллара ЦБ?'},
+        ],
+    })
+    assert second.status_code == 200, second.text
+    second_data = second.json()
+    assert second_data['sources'][0]['href'] == 'https://cbr.ru/currency_base/daily/'
+    assert len(seen_payloads[-1]['messages']) == 4
+    assert 'Результаты поиска в интернете:' in seen_payloads[-1]['messages'][-1]['content']
+    assert 'USD 90.00 RUB' in seen_payloads[-1]['messages'][-1]['content']
+
+    # History returns the saved multi-turn thread under scope='general'.
+    saved = api.post('/api/v1/ai/history', json={'scope': 'general', 'context_id': user_id}).json()
+    assert len(saved['items']) == 1
+    assert len(saved['items'][0]['messages']) == 4
+

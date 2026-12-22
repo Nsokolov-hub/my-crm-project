@@ -9,6 +9,7 @@ from sqlalchemy import distinct, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.assistant.access import check_procurement
+from app.assistant.lead_time import lead_days
 from app.commerce.calculator import UNITS as CONVERSION_UNITS
 from app.commerce.calculator import convert
 from app.commerce.models import CommercialDocument, Payment, PaymentReversal
@@ -17,7 +18,7 @@ from app.commerce.rates import in_rubles, profile_rates
 from app.core.models import User
 from app.core.security import check_client, client_predicate, request_predicate
 from app.crm.common import party_ids
-from app.crm.models import Counterparty, Currency, Nomenclature, Packing, Request, RequestItem
+from app.crm.models import Counterparty, Currency, Nomenclature, Packing, ProductGroup, Request, RequestItem
 from app.crm.table_imports import UNITS as IMPORT_UNITS
 from app.crm.text_search import normalize
 
@@ -26,7 +27,7 @@ RECURRING_ITEMS_LIMIT = 12
 PAYMENT_TERM_FIELDS = ('prepayment_percent', 'deferred_percent', 'deferred_days', 'deferred_start_event')
 PACKING_UNITS = {
     **{unit: canonical for unit, canonical in IMPORT_UNITS.items() if unit not in ('set', 'pack')},
-    'мг': 'mg', 'кг': 'kg', 'л': 'l', 'литр': 'l',
+    'gm': 'g', 'gms': 'g', 'ltr': 'l', 'pc': 'pcs', 'мг': 'mg', 'кг': 'kg', 'л': 'l', 'литр': 'l',
 }
 PACKING_PATTERN = re.compile(r'([0-9]+(?:[.,][0-9]+)?)\s*([a-zа-яё]+)\.?', re.IGNORECASE)
 CAS_DASHES = str.maketrans({'‐': '-', '‑': '-', '–': '-', '—': '-'})
@@ -254,11 +255,25 @@ def _suppliers(db: Session, user: User, documents: list[dict]) -> dict[str, list
     return matches
 
 
+def supplier_brand(supplier: Counterparty | None, name: str | None) -> str | None:
+    details = (supplier.details or {}) if supplier else {}
+    brand = details.get('own_brand')
+    if isinstance(brand, str) and brand.strip():
+        return brand.strip()
+    name = supplier.name if supplier else name or ''
+    if re.fullmatch(r'chemicea(?: pharmaceuticals)?(?: (?:pvt|private) (?:ltd|limited))?',
+                    ' '.join(name.casefold().replace('.', '').split())):
+        return 'Chemicea'
+    return None
+
+
 def prepare_quote_comparison(db: Session, user: User, request_id: str, documents: list[dict]) -> dict[str, Any]:
     """Find exact catalogue matches and compare only explicit, comparable prices on the published rate."""
     check_procurement(db, user, request_id)
     items = [item for document in documents for item in (document.get('items') or [])]
     products, lookup, packing_by_product = _catalog_lookup(db, items)
+    group_names = dict(db.execute(select(ProductGroup.id, ProductGroup.name).where(
+        ProductGroup.id.in_({p.product_group_id for p in products.values() if p.product_group_id}))).tuples().all())
     names_by_packing = {p.id: p.display_name for packs in packing_by_product.values() for p in packs}
     currency_ids = dict(db.execute(select(Currency.code, Currency.id).where(Currency.active.is_(True))).tuples().all())
     requested_positions: dict[tuple[str, str], list[str]] = defaultdict(list)
@@ -282,6 +297,8 @@ def prepare_quote_comparison(db: Session, user: User, request_id: str, documents
         supplier_id = pinned if isinstance(pinned, str) and pinned else None
         if supplier_id is None and len(suppliers_by_name) == 1:
             supplier_id = suppliers_by_name[0]
+        supplier = db.get(Counterparty, supplier_id) if supplier_id else None
+        brand = supplier_brand(supplier, document.get('supplier'))
         rows = []
         for index, item in enumerate(document.get('items') or []):
             match = _match_catalog(item, products, lookup, packing_by_product)
@@ -305,8 +322,17 @@ def prepare_quote_comparison(db: Session, user: User, request_id: str, documents
                     pass
             if price_rub is not None:
                 grouped_offers[product_id, packing_id].append({'file_id': document['file_id'], 'item_index': index})
+            product = products.get(product_id)
+            maker = item.get('manufacturer') or (product.manufacturer if product else None) or brand
+            origin = ('document' if item.get('manufacturer') else 'catalog' if product and product.manufacturer
+                      else 'supplier' if brand else None)
             rows.append({
+                'catalog_hazard': product.transport_hazard if product else None,
+                'catalog_group': group_names.get(product.product_group_id) if product else None,
+                'catalog_temperature': product.storage_temperature if product else None,
                 **item, **match, 'currency_id': currency_id, 'unit_price_rub': price_rub,
+                'manufacturer': maker, 'manufacturer_source': origin,
+                'delivery_days': lead_days(item.get('lead_time')) or item.get('delivery_days'),
                 'quantity_basis': quantity_basis, 'price_basis': price_basis,
                 'draft_quantity': str(quantity) if quantity is not None else None,
                 'draft_unit_price': str(price) if price is not None else None,

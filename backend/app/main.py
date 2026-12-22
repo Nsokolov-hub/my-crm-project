@@ -14,7 +14,9 @@ from fastapi.responses import JSONResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
+from app.core.admission import Admission
 from app.core.config import settings
 from app.core.db import SessionLocal
 from app.core.errors import DomainError
@@ -24,6 +26,7 @@ from app.core.service import correlation_id
 
 logger = logging.getLogger('crm')
 configure_logging()
+admission = Admission()
 REQUESTS = Counter('crm_http_requests_total', 'HTTP requests', ['method', 'route', 'status'])
 LATENCY = Histogram('crm_http_duration_seconds', 'API latency', ['method', 'route'])
 
@@ -55,7 +58,15 @@ async def context(request: Request, call_next):
     request.state.request_id = correlation
     start = time.perf_counter()
     try:
-        response = await call_next(request)
+        async with admission.enter(request.url.path) as allowed:
+            if allowed:
+                response = await call_next(request)
+            else:
+                response = JSONResponse(
+                    {'code': 'CRM_BUSY', 'message': 'CRM временно занята. Повторите через несколько секунд.',
+                     'field': None, 'requestId': correlation},
+                    status_code=503, headers={'Retry-After': '5'},
+                )
     except Exception:
         # The traceback is required to investigate a 500; the client only receives the request code.
         logger.exception(json.dumps({'event': 'unhandled_error', 'requestId': correlation,
@@ -92,8 +103,9 @@ async def constraint_error(request: Request, exc: IntegrityError):
     return JSONResponse({'code': 'DATA_CONFLICT', 'message': 'Данные уже существуют или нарушают ограничения. Обновите запись и проверьте связанные объекты.', 'field': None, 'requestId': request.state.request_id}, status_code=409)
 
 
+@app.exception_handler(PoolTimeout)
 @app.exception_handler(OperationalError)
-async def transaction_error(request: Request, exc: OperationalError):
+async def transaction_error(request: Request, exc: OperationalError | PoolTimeout):
     logger.error(json.dumps({'event': 'database_unavailable', 'requestId': request.state.request_id}), exc_info=exc)
     return JSONResponse({'code': 'TRANSACTION_RETRY', 'message': 'Операция временно недоступна. Повторите её с тем же ключом.', 'field': None, 'requestId': request.state.request_id}, status_code=503)
 

@@ -134,6 +134,7 @@ export function Clients() {
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const canSummarize =
+    auth.can('ai.use') &&
     !selected?.merged_into_id &&
     ['client', 'both'].includes(String(selected?.kind)) &&
     auth.can('requests.read');

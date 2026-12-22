@@ -81,18 +81,30 @@ function DockSession({
           <div className="assistant-dock-heading-title">
             <h2 id={titleId}>ИИ-ассистент</h2>
             <p>{requestActive ? 'Работа с открытой заявкой' : 'Работа с доступными данными CRM'}</p>
-            {canRecognizeQuotes && (
+            <div className="assistant-dock-heading-links">
               <Link
-                to="/supplier-quotes"
+                to="/ai-chat"
                 className="assistant-dock-quote-link"
                 onClick={(event) => {
                   if (!(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey))
                     minimize();
                 }}
               >
-                <ScanText size={16} aria-hidden="true" /> Разобрать КП
+                <Sparkles size={15} aria-hidden="true" /> ИИ-чат на весь экран
               </Link>
-            )}
+              {canRecognizeQuotes && (
+                <Link
+                  to="/supplier-quotes"
+                  className="assistant-dock-quote-link"
+                  onClick={(event) => {
+                    if (!(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey))
+                      minimize();
+                  }}
+                >
+                  <ScanText size={16} aria-hidden="true" /> Разобрать КП
+                </Link>
+              )}
+            </div>
           </div>
           {!mobile && (
             <button
@@ -172,7 +184,7 @@ export function AssistantDock({ canRecognizeQuotes }: { canRecognizeQuotes: bool
   const location = useLocation();
   const userId = auth.session?.user.id;
   const requestId = location.pathname.match(/^\/requests\/([A-Za-z0-9_-]+)\/?$/)?.[1];
-  if (!userId) return null;
+  if (!userId || location.pathname === '/ai-chat') return null;
   return (
     <DockSession
       key={userId}

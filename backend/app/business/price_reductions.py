@@ -531,6 +531,7 @@ def apply_reduction_quotes(db, user, batch, fresh: list[dict], sheet_ids: list[s
         if old.archived:
             error("REDUCTION_STALE", "Исходная квота уже заменена другим сотрудником", 409)
         new.previous_id = old.id
+        new.offer_details = old.offer_details
         new.price_reduction_id = reduction.id
         old.archived = True
         old.archive_status = "superseded"

@@ -265,3 +265,115 @@
     min-height: 40px;
   }
 }
+
+.assistant-chat-tools,
+.assistant-search-mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.assistant-chat-tools .button:first-of-type {
+  margin-left: 0;
+}
+
+.assistant-search-mode button,
+.assistant-history button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 10px;
+  border: 1px solid var(--theme-border);
+  border-radius: 9px;
+  background: var(--theme-surface);
+  color: var(--theme-text);
+  font: inherit;
+  text-align: left;
+}
+
+.assistant-search-mode button[aria-pressed='true'],
+.assistant-history button:hover {
+  background: var(--theme-tint);
+  color: var(--theme-accent);
+}
+
+.assistant-history > div {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.assistant-history button:first-child {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  padding: 12px;
+}
+
+.assistant-history strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-history small,
+.assistant-search-mode small {
+  color: var(--theme-muted);
+}
+
+.assistant-chat-markdown {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.assistant-chat-code {
+  position: relative;
+  margin: 2px 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border: 1px solid var(--theme-border, #e9eaf0);
+  border-radius: 9px;
+  background: var(--theme-surface, #fff);
+  font-size: 0.85rem;
+  line-height: 1.5;
+
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    white-space: pre;
+  }
+}
+
+.assistant-chat-code-lang {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--theme-muted, #687283);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+}
+
+.assistant-chat-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--theme-border, #e9eaf0);
+  border-radius: 8px;
+}
+
+.assistant-chat-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+
+  th,
+  td {
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--theme-border, #e9eaf0);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  th {
+    background: var(--theme-surface, #fff);
+    font-weight: 650;
+  }
+}

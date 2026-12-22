@@ -3,13 +3,14 @@ import { Star } from 'lucide-react';
 import { DirectorySelect } from './Form';
 import { Button, DataTable, ErrorBox, Modal, Pagination } from './ui';
 import { SupplierFavoriteButton } from './SupplierFavoriteButton';
+import { RequestGroupPicker } from './RequestGroupPicker';
 import { api } from '../lib/api';
 import { useApi, useCommand } from '../lib/hooks';
 import type { Entity, Page } from '../lib/types';
 export function SupplierMailEditor({
   requestId,
   itemIds,
-  items = [],
+  items,
   requestNumber,
   onClose,
   onSuccess,
@@ -24,7 +25,6 @@ export function SupplierMailEditor({
   const [suppliers, setSuppliers] = useState<Entity[]>([]);
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>(itemIds);
   const [chosen, setChosen] = useState('');
-  const [group, setGroup] = useState('');
   const [intro, setIntro] = useState('Dear Colleagues,\n\nPlease send us offer for:');
   const [subject, setSubject] = useState(`Request ${requestNumber || ''}`);
   const [cc, setCc] = useState('info@ogk-chem.ru');
@@ -37,21 +37,28 @@ export function SupplierMailEditor({
     `/counterparties?kind=supplier&favorite=true&page=${favoritePage}&page_size=${favoritePageSize}`,
   );
   useEffect(() => {
-    setSelectedItemIds(itemIds);
-  }, [itemIds]);
-  useEffect(() => {
     if (favorites.data?.total === undefined) return;
     const lastPage = Math.max(1, Math.ceil(favorites.data.total / favoritePageSize));
     if (favoritePage > lastPage) setFavoritePage(lastPage);
   }, [favorites.data?.total, favoritePage]);
   const command = useCommand();
-  const groupByItem = new Map(items.map((item) => [item.id, String(item.rfq_group ?? '')]));
-  const groups = [...new Set([...groupByItem.values()].filter(Boolean))].sort((left, right) =>
-    left.localeCompare(right, 'ru', { numeric: true }),
+  const positionRows = (items || []).filter((row) => row.description);
+  const available = new Set(positionRows.map((row) => row.id));
+  const selectedIds = items ? selectedItemIds.filter((id) => available.has(id)) : selectedItemIds;
+  const selectedGroups = new Set(
+    positionRows
+      .filter((row) => selectedIds.includes(row.id))
+      .map((row) => String(row.rfq_group || '')),
   );
-  const matchesGroup = (id: string) => !group || groupByItem.get(id) === group;
-  const positionRows = items.filter((row) => row.description && matchesGroup(row.id));
-  const selectedIds = selectedItemIds.filter(matchesGroup);
+  const group = selectedGroups.size === 1 ? [...selectedGroups][0] : '';
+  function selectGroup(ids: string[], checked: boolean, only = false) {
+    setSelectedItemIds((current) => {
+      const next = new Set(only ? [] : current);
+      ids.forEach((id) => (checked ? next.add(id) : next.delete(id)));
+      return [...next];
+    });
+    setPreview(undefined);
+  }
   const body = {
     supplier_ids: suppliers.map((supplier) => supplier.id),
     item_ids: selectedIds,
@@ -113,24 +120,12 @@ export function SupplierMailEditor({
     <Modal title="Письма поставщикам" wide onClose={onClose}>
       <div className="form-body">
         <ErrorBox error={error || command.error} />
-        {(groups.length > 0 || group) && (
-          <label className="field">
-            Группа отправки запроса
-            <select
-              value={group}
-              disabled={command.busy}
-              onChange={(event) => {
-                setGroup(event.target.value);
-                setPreview(undefined);
-              }}
-            >
-              <option value="">Все выбранные позиции</option>
-              {groups.map((name) => (
-                <option key={name}>{name}</option>
-              ))}
-            </select>
-          </label>
-        )}
+        <RequestGroupPicker
+          rows={positionRows}
+          selected={(id) => selectedIds.includes(id)}
+          disabled={command.busy}
+          onChange={selectGroup}
+        />
         <p>
           Для каждого поставщика создаётся отдельное письмо с таблицей в тексте. Выбрано позиций:{' '}
           {selectedIds.length}.
@@ -146,11 +141,10 @@ export function SupplierMailEditor({
                 variant="ghost"
                 disabled={command.busy}
                 onClick={() => {
-                  setSelectedItemIds((current) => [
-                    ...current.filter((id) => !matchesGroup(id)),
-                    ...positionRows.map((row) => row.id),
-                  ]);
-                  setPreview(undefined);
+                  selectGroup(
+                    positionRows.map((row) => row.id),
+                    true,
+                  );
                 }}
               >
                 Выбрать все
@@ -160,8 +154,10 @@ export function SupplierMailEditor({
                 variant="ghost"
                 disabled={command.busy}
                 onClick={() => {
-                  setSelectedItemIds((current) => current.filter((id) => !matchesGroup(id)));
-                  setPreview(undefined);
+                  selectGroup(
+                    positionRows.map((row) => row.id),
+                    false,
+                  );
                 }}
               >
                 Снять все
@@ -196,6 +192,9 @@ export function SupplierMailEditor({
                   label: '№',
                   render: (row) => String(row.position_number ?? '—'),
                 },
+                ...(positionRows.some((row) => row.rfq_group)
+                  ? [{ key: 'rfq_group', label: 'Группа отправки' }]
+                  : []),
                 { key: 'description', label: 'Наименование' },
                 {
                   key: 'packaging',

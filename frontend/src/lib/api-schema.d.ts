@@ -1318,6 +1318,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/restrictions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Directory */
+        get: operations["directory_api_v1_restrictions_get"];
+        put?: never;
+        /** Add */
+        post: operations["add_api_v1_restrictions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/restrictions/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Template */
+        get: operations["template_api_v1_restrictions_template_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/restrictions/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload */
+        post: operations["upload_api_v1_restrictions_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/restrictions/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Edit */
+        post: operations["edit_api_v1_restrictions__entry_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/requests/{request_id}/restriction-decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide */
+        post: operations["decide_api_v1_requests__request_id__restriction_decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stock-catalog": {
         parameters: {
             query?: never;
@@ -4406,6 +4492,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Employees */
+        get: operations["employees_api_v1_ai_access_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/access/{employee_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set Access */
+        post: operations["set_access_api_v1_ai_access__employee_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/requests/{request_id}/jobs/{job_id}/files/{file_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save Review */
+        post: operations["save_review_api_v1_ai_requests__request_id__jobs__job_id__files__file_id__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/quote-choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Choices */
+        get: operations["choices_api_v1_ai_quote_choices_get"];
+        put?: never;
+        /** Add Choice */
+        post: operations["add_choice_api_v1_ai_quote_choices_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/cas/{cas}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reference */
+        get: operations["reference_api_v1_ai_cas__cas__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/chat": {
         parameters: {
             query?: never;
@@ -4417,6 +4589,40 @@ export interface paths {
         put?: never;
         /** Chat */
         post: operations["chat_api_v1_ai_chat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Conversations */
+        post: operations["conversations_api_v1_ai_history_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/history/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete Conversation */
+        post: operations["delete_conversation_api_v1_ai_history_delete_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4509,6 +4715,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/quotes/{file_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Source
+         * @description Render verified source bytes without giving the browser active document content.
+         */
+        get: operations["preview_source_api_v1_ai_quotes__file_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4554,6 +4780,13 @@ export interface components {
              * @default
              */
             analogue_reason: string;
+        };
+        /** AccessChange */
+        AccessChange: {
+            /** Enabled */
+            enabled: boolean;
+            /** Version */
+            version: number;
         };
         /** AdminPasswordInput */
         AdminPasswordInput: {
@@ -4634,13 +4867,17 @@ export interface components {
              * Scope
              * @enum {string}
              */
-            scope: "request" | "client" | "quote" | "desk";
+            scope: "request" | "client" | "quote" | "desk" | "general";
             /** Context Id */
             context_id: string;
             /** Request Id */
             request_id?: string | null;
             /** File Id */
             file_id?: string | null;
+            /** Thread Id */
+            thread_id?: string | null;
+            /** Web Search */
+            web_search?: boolean | null;
             /** Messages */
             messages: components["schemas"]["AssistantChatMessage"][];
         };
@@ -4656,6 +4893,8 @@ export interface components {
         };
         /** AssistantChatReply */
         AssistantChatReply: {
+            /** Thread Id */
+            thread_id?: string | null;
             /** Answer */
             answer: string;
             /** Sources */
@@ -4667,6 +4906,8 @@ export interface components {
             label: string;
             /** Href */
             href: string;
+            /** External */
+            external?: boolean | null;
         };
         /** AttachInput */
         AttachInput: {
@@ -4766,6 +5007,11 @@ export interface components {
             files: string[];
             /** Supplier Id */
             supplier_id?: string | null;
+        };
+        /** Body_upload_api_v1_restrictions_import_post */
+        Body_upload_api_v1_restrictions_import_post: {
+            /** File */
+            file: string;
         };
         /** Body_upload_certificates_api_v1_certificates_batch_post */
         Body_upload_certificates_api_v1_certificates_batch_post: {
@@ -5146,6 +5392,52 @@ export interface components {
             /** Usernamefragment */
             usernameFragment?: string | null;
         };
+        /** Card */
+        Card: {
+            /** Name */
+            name: string;
+            /** Cas */
+            cas: string;
+            /**
+             * Formula
+             * @default
+             */
+            formula: string;
+            /**
+             * Synonyms
+             * @default
+             */
+            synonyms: string;
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+        };
+        /** Change */
+        Change: {
+            /** Name */
+            name: string;
+            /** Cas */
+            cas: string;
+            /**
+             * Formula
+             * @default
+             */
+            formula: string;
+            /**
+             * Synonyms
+             * @default
+             */
+            synonyms: string;
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /** Version */
+            version: number;
+        };
         /** ChatInput */
         ChatInput: {
             /** Title */
@@ -5171,6 +5463,16 @@ export interface components {
             title: string;
             /** Version */
             version: number;
+        };
+        /** Choice */
+        Choice: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "product_group" | "storage_temperature" | "transport_hazard";
+            /** Value */
+            value: string;
         };
         /** ClientErrorInput */
         ClientErrorInput: {
@@ -5339,6 +5641,22 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /** ConversationRef */
+        ConversationRef: {
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "request" | "client" | "quote" | "desk" | "general";
+            /** Context Id */
+            context_id: string;
+            /** Request Id */
+            request_id?: string | null;
+            /** File Id */
+            file_id?: string | null;
+            /** Thread Id */
+            thread_id?: string | null;
+        };
         /** ConvertInput */
         ConvertInput: {
             /** Version */
@@ -5445,6 +5763,13 @@ export interface components {
             product_group_id: string;
             /** Amount */
             amount: number | string;
+        };
+        /** Decision */
+        Decision: {
+            /** Approved */
+            approved: boolean;
+            /** Revision */
+            revision: string;
         };
         /** DecisionIn */
         DecisionIn: {
@@ -5680,6 +6005,29 @@ export interface components {
             name: string;
             /** Expression */
             expression: string;
+        };
+        /** Freight */
+        Freight: {
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Amount
+             * @default
+             */
+            amount: string;
+            /**
+             * Currency Id
+             * @default
+             */
+            currency_id: string;
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
         };
         /** FulfillmentIn */
         FulfillmentIn: {
@@ -6096,6 +6444,49 @@ export interface components {
         OTPInput: {
             /** Otp */
             otp: string;
+        };
+        /** OfferDetails */
+        OfferDetails: {
+            /**
+             * Article
+             * @default
+             */
+            article: string;
+            /**
+             * Manufacturer
+             * @default
+             */
+            manufacturer: string;
+            /**
+             * Product Group
+             * @default
+             */
+            product_group: string;
+            /**
+             * Storage Temperature
+             * @default
+             */
+            storage_temperature: string;
+            /**
+             * Transport Hazard
+             * @default
+             */
+            transport_hazard: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Cas
+             * @default
+             */
+            cas: string;
+            /**
+             * Packaging
+             * @default
+             */
+            packaging: string;
         };
         /** OrderIn */
         OrderIn: {
@@ -6861,6 +7252,33 @@ export interface components {
             /** Idempotency Key */
             idempotency_key?: string | null;
         };
+        /** Review */
+        Review: {
+            /**
+             * Supplier Id
+             * @default
+             */
+            supplier_id: string;
+            /**
+             * Rfq Id
+             * @default
+             */
+            rfq_id: string;
+            freight?: components["schemas"]["Freight"];
+            /** Rows */
+            rows: components["schemas"]["ReviewItem"][];
+        };
+        /** ReviewCommand */
+        ReviewCommand: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "save" | "post";
+            /** Version */
+            version: number;
+            draft: components["schemas"]["Review"];
+        };
         /** ReviewDecision */
         ReviewDecision: {
             /** Idempotency Key */
@@ -6881,6 +7299,55 @@ export interface components {
              * @default false
              */
             outside_payment_days: boolean;
+        };
+        /** ReviewItem */
+        ReviewItem: {
+            /** Source Index */
+            source_index?: number | null;
+            /**
+             * Catalog Action
+             * @default
+             * @enum {string}
+             */
+            catalog_action: "" | "product" | "packing";
+            /** Source Version */
+            source_version?: number | null;
+            details?: components["schemas"]["OfferDetails"];
+            /**
+             * Source Request Item Id
+             * @default
+             */
+            source_request_item_id: string;
+            /**
+             * Nomenclature Id
+             * @default
+             */
+            nomenclature_id: string;
+            /**
+             * Packing Id
+             * @default
+             */
+            packing_id: string;
+            /**
+             * Quantity
+             * @default
+             */
+            quantity: string;
+            /**
+             * Unit Price
+             * @default
+             */
+            unit_price: string;
+            /**
+             * Currency Id
+             * @default
+             */
+            currency_id: string;
+            /**
+             * Delivery Days
+             * @default
+             */
+            delivery_days: string;
         };
         /** RfqIn */
         RfqIn: {
@@ -7563,6 +8030,8 @@ export interface components {
             next_cursor?: string | null;
             /** Has More */
             has_more: boolean;
+            /** Total */
+            total?: number | null;
             /** Sources */
             sources?: components["schemas"]["StockSource"][];
             /** Can Review */
@@ -13548,10 +14017,321 @@ export interface operations {
             };
         };
     };
+    directory_api_v1_restrictions_get: {
+        parameters: {
+            query?: {
+                q?: string;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    add_api_v1_restrictions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Card"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    template_api_v1_restrictions_template_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    upload_api_v1_restrictions_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_api_v1_restrictions_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    edit_api_v1_restrictions__entry_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Change"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    decide_api_v1_requests__request_id__restriction_decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Decision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listing_api_v1_stock_catalog_get: {
         parameters: {
             query?: {
-                mode?: "catalog" | "review";
+                mode?: "catalog" | "review" | "recheck";
                 audience?: "client" | "internal";
                 q?: string;
                 source?: string;
@@ -13609,7 +14389,7 @@ export interface operations {
         parameters: {
             query?: {
                 audience?: "client" | "internal";
-                mode?: "catalog" | "review";
+                mode?: "catalog" | "review" | "recheck";
                 q?: string;
                 source?: string;
                 brand?: string;
@@ -24230,6 +25010,316 @@ export interface operations {
             };
         };
     };
+    employees_api_v1_ai_access_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_access_api_v1_ai_access__employee_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    save_review_api_v1_ai_requests__request_id__jobs__job_id__files__file_id__review_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                request_id: string;
+                job_id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    choices_api_v1_ai_quote_choices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    add_choice_api_v1_ai_quote_choices_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Choice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reference_api_v1_ai_cas__cas__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cas: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     chat_api_v1_ai_chat_post: {
         parameters: {
             query?: never;
@@ -24250,6 +25340,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssistantChatReply"];
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    conversations_api_v1_ai_history_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationRef"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_conversation_api_v1_ai_history_delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationRef"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Сеанс отсутствует или отозван */
@@ -24441,7 +25635,10 @@ export interface operations {
     };
     recent_quotes_api_v1_ai_quotes_get: {
         parameters: {
-            query?: never;
+            query?: {
+                drafts?: boolean;
+                page?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -24571,6 +25768,58 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    preview_source_api_v1_ai_quotes__file_id__preview_get: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Сеанс отсутствует или отозван */

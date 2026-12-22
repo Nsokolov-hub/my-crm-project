@@ -4,6 +4,9 @@ import {
   ExternalLink,
   FileDown,
   LoaderCircle,
+  Globe,
+  History,
+  Trash2,
   Plus,
   Send,
   Sparkles,
@@ -32,10 +35,10 @@ type AssistantChatProps = {
   onNavigate?: () => void;
 };
 
-const QUESTION_LENGTH = 1200;
-const ANSWER_HISTORY_LENGTH = 4000;
-const HISTORY_LENGTH = 8;
-const CHAT_TIMEOUT_MS = 145_000;
+const QUESTION_LENGTH = 12000;
+const ANSWER_HISTORY_LENGTH = 16000;
+const HISTORY_LENGTH = 30;
+const CHAT_TIMEOUT_MS = 160_000;
 const suggestions = {
   request: [
     'Какие позиции запросил клиент?',
@@ -55,7 +58,13 @@ const suggestions = {
   desk: [
     'Какие заявки сейчас в работе?',
     'Какие задачи требуют внимания сегодня?',
-    'Что известно о последних заявках?',
+    'Дай статистику по продажам среди менеджеров за этот месяц',
+  ],
+  general: [
+    'Найди в интернете актуальный курс USD и EUR ЦБ РФ',
+    'Напиши вежливое письмо поставщику с просьбой уточнить срок поставки и дать скидку',
+    'Помоги составить формулу Excel для расчёта маржи и наценки',
+    'Расскажи про свойства, условия хранения и перевозку ацетонитрила (CAS 75-05-8)',
   ],
 };
 
@@ -75,10 +84,23 @@ const sourcePages = new Set([
   '/payments',
   '/supplier-orders',
   '/waves',
+  '/restrictions',
+  '/analytics',
+  '/analytics/sales-managers',
+  '/contacts',
+  '/certificates',
+  '/approvals',
+  '/employee-absences',
+  '/calls',
+  '/chats',
+  '/notifications',
+  '/payment-calendar',
+  '/settings',
 ]);
 
 function safeSource(source: Source) {
   return (
+    (source.external === true && /^https?:\/\/[^/]+/i.test(source.href)) ||
     sourcePages.has(source.href) ||
     /^\/requests\/[A-Za-z0-9_-]+(?:\?tab=(?:overview|items|rfqs|quotes|calculations|documents|payments|fulfillment|history))?$/.test(
       source.href,
@@ -98,11 +120,48 @@ function inlineAnswer(text: string) {
   });
 }
 
-// Model output remains escaped React text. Only basic formatting is interpreted.
-function AnswerText({ content }: { content: string }) {
+function renderMarkdownBlock(block: string, blockKey: number) {
+  const lines = block.split('\n');
+  const trimmed = lines.map((line) => line.trim());
+  // Detect simple GitHub-flavored Markdown tables.
+  if (lines.length >= 2 && trimmed[0].includes('|') && /^\|?[\s:-]+\|[\s|:-]+$/.test(trimmed[1])) {
+    const parseCells = (row: string) =>
+      row
+        .trim()
+        .replace(/^\|/, '')
+        .replace(/\|$/, '')
+        .split('|')
+        .map((cell) => cell.trim());
+    const headers = parseCells(lines[0]);
+    const bodyRows = lines.slice(2).filter((line) => line.trim().includes('|'));
+    if (headers.length > 0 && bodyRows.length > 0) {
+      return (
+        <div key={blockKey} className="assistant-chat-table-wrap">
+          <table className="assistant-chat-table">
+            <thead>
+              <tr>
+                {headers.map((header, i) => (
+                  <th key={i}>{inlineAnswer(header)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {bodyRows.map((row, rIndex) => (
+                <tr key={rIndex}>
+                  {parseCells(row).map((cell, cIndex) => (
+                    <td key={cIndex}>{inlineAnswer(cell)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
+  }
   return (
-    <p className="assistant-chat-copy">
-      {content.split('\n').map((line, index) => {
+    <p key={blockKey} className="assistant-chat-copy">
+      {lines.map((line, index) => {
         const heading = line.match(/^#{1,4}\s+(.+)$/);
         const bullet = line.replace(/^\s*[-*]\s+/, '• ');
         return (
@@ -116,7 +175,39 @@ function AnswerText({ content }: { content: string }) {
   );
 }
 
-function MessageBubble({ message, onNavigate }: { message: Message; onNavigate?: () => void }) {
+// Model output remains escaped React text. Only basic Markdown formatting is interpreted.
+export function AnswerText({ content }: { content: string }) {
+  const segments = content.split(/(```[\w-]*\n[\s\S]*?```)/g);
+  return (
+    <div className="assistant-chat-markdown">
+      {segments.map((segment, segIndex) => {
+        if (segment.startsWith('```') && segment.endsWith('```')) {
+          const match = segment.match(/^```([\w-]*)\n([\s\S]*?)```$/);
+          const lang = match?.[1] || '';
+          const code = match?.[2] || segment.slice(3, -3);
+          return (
+            <pre key={segIndex} className="assistant-chat-code">
+              {lang && <span className="assistant-chat-code-lang">{lang}</span>}
+              <code>{code}</code>
+            </pre>
+          );
+        }
+        return segment
+          .split(/\n{2,}/)
+          .filter((block) => block.trim().length > 0)
+          .map((block, bIndex) => renderMarkdownBlock(block, segIndex * 1000 + bIndex));
+      })}
+    </div>
+  );
+}
+
+export function MessageBubble({
+  message,
+  onNavigate,
+}: {
+  message: Message;
+  onNavigate?: () => void;
+}) {
   const sources = (message.sources || []).filter(safeSource);
   const assistant = message.role === 'assistant';
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
@@ -143,7 +234,12 @@ function MessageBubble({ message, onNavigate }: { message: Message; onNavigate?:
           <ul className="assistant-chat-sources" aria-label="Источники">
             {sources.map((source) => (
               <li key={`${source.href}:${source.label}`}>
-                {isDocument(source.href) ? (
+                {source.external ? (
+                  <a href={source.href} target="_blank" rel="noreferrer noopener">
+                    <Globe size={14} />
+                    {source.label}
+                  </a>
+                ) : isDocument(source.href) ? (
                   <a href={source.href} download>
                     <FileDown size={14} aria-hidden="true" /> {source.label}
                   </a>
@@ -202,8 +298,53 @@ function Conversation({
   onNavigate,
 }: AssistantChatProps) {
   const fieldId = useId();
+  type Thread = { id: string; date: string; messages: Message[] };
+  const [threadId, setThreadId] = useState<string>();
+  const [threads, setThreads] = useState<Thread[]>();
+  const [loadingThreads, setLoadingThreads] = useState(false);
+  const [limited, setLimited] = useState(false);
+  const [internet, setInternet] = useState<boolean>();
+  const context = { scope, context_id: contextId, request_id: requestId, file_id: fileId };
+  async function openHistory() {
+    if (threads) {
+      setThreads(undefined);
+      return;
+    }
+    setLoadingThreads(true);
+    setError(undefined);
+    try {
+      const result = await api<{ items: Thread[]; limited: boolean }>('/ai/history', {
+        method: 'POST',
+        body: context,
+      });
+      setThreads(result.items);
+      setLimited(result.limited);
+    } catch (reason) {
+      setError(reason);
+    } finally {
+      setLoadingThreads(false);
+    }
+  }
+  async function remove(id: string) {
+    if (!window.confirm('Удалить диалог из истории?')) return;
+    try {
+      await api('/ai/history/delete', { method: 'POST', body: { ...context, thread_id: id } });
+      if (threadId === id) {
+        setHistory([]);
+        setThreadId(undefined);
+      }
+      setThreads((current) => current?.filter((t) => t.id !== id));
+    } catch (reason) {
+      setError(reason);
+    }
+  }
   const [history, setHistory] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
+  const web =
+    internet ??
+    /(?:найди|поищи|поиск|посмотри|проверь|узнай).*?(?:в интернете|в сети|через интернет|в гугле|в яндексе)|погугли|загугли|https?:\/\/\S+/i.test(
+      draft,
+    );
   const [pendingQuestion, setPendingQuestion] = useState('');
   const [error, setError] = useState<unknown>();
   const active = useRef<AbortController | null>(null);
@@ -214,8 +355,8 @@ function Conversation({
 
   useEffect(() => {
     const pane = transcript.current;
-    if (visible && pane) pane.scrollTop = pane.scrollHeight;
-  }, [history, pendingQuestion, visible]);
+    if (visible && pane) pane.scrollTop = threads ? 0 : pane.scrollHeight;
+  }, [history, pendingQuestion, visible, threads]);
 
   function stop() {
     if (!active.current) return;
@@ -226,6 +367,8 @@ function Conversation({
   }
 
   function clearConversation() {
+    setThreadId(undefined);
+    setThreads(undefined);
     setHistory([]);
     setDraft('');
     setError(undefined);
@@ -235,7 +378,8 @@ function Conversation({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const question = draft.trim();
-    if (!question || active.current) return;
+    if (!question || active.current || loadingThreads) return;
+    setThreads(undefined);
 
     const controller = new AbortController();
     active.current = controller;
@@ -261,16 +405,19 @@ function Conversation({
       context_id: contextId,
       request_id: requestId,
       file_id: fileId,
-      messages,
+      messages: web && scope !== 'general' ? [message] : messages,
+      ...(threadId ? { thread_id: threadId } : {}),
+      ...(web ? { web_search: true } : {}),
     };
 
     try {
-      const { answer, sources } = await api<Reply>('/ai/chat', {
+      const { answer, sources, thread_id } = await api<Reply>('/ai/chat', {
         method: 'POST',
         signal: controller.signal,
         body,
       });
       if (!controller.signal.aborted) {
+        setThreadId(thread_id || undefined);
         setHistory((previous) => [
           ...previous,
           message,
@@ -296,21 +443,54 @@ function Conversation({
 
   return (
     <section className="assistant-chat" aria-label={title || 'Чат с ИИ-ассистентом'}>
-      {(title || history.length > 0 || draft) && (
-        <div className="assistant-chat-tools">
-          {title && <h3>{title}</h3>}
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={clearConversation}
-            disabled={Boolean(pendingQuestion)}
-          >
-            <Plus size={16} aria-hidden="true" /> Новый диалог
-          </Button>
-        </div>
-      )}
+      <div className="assistant-chat-tools">
+        {title && <h3>{title}</h3>}
+        <Button
+          type="button"
+          variant="ghost"
+          busy={loadingThreads}
+          disabled={Boolean(pendingQuestion)}
+          onClick={() => void openHistory()}
+        >
+          <History size={16} /> {threads ? 'К чату' : 'История'}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={clearConversation}
+          disabled={Boolean(pendingQuestion) || loadingThreads}
+        >
+          <Plus size={16} aria-hidden="true" /> Новый диалог
+        </Button>
+      </div>
       <div className="assistant-chat-transcript" ref={transcript} role="log" aria-label="Сообщения">
-        {!history.length && !pendingQuestion && (
+        {threads && (
+          <div className="assistant-history">
+            {!threads.length && <p>В этом разделе ещё нет сохранённых диалогов.</p>}
+            {limited && <small>Последние 200 вопросов в этом разделе</small>}
+            {threads.map((t) => (
+              <div key={t.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setThreadId(t.id);
+                    setHistory(t.messages);
+                    setDraft('');
+                    setThreads(undefined);
+                    setError(undefined);
+                  }}
+                >
+                  <small>{new Date(t.date).toLocaleString('ru-RU')}</small>
+                  <strong>{t.messages[0].content}</strong>
+                </button>
+                <button type="button" aria-label="Удалить диалог" onClick={() => void remove(t.id)}>
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {!threads && !history.length && !pendingQuestion && (
           <div className="assistant-chat-welcome">
             <Sparkles size={26} aria-hidden="true" />
             <h3>Чем помочь?</h3>
@@ -331,9 +511,10 @@ function Conversation({
             </div>
           </div>
         )}
-        {history.map((message, index) => (
-          <MessageBubble key={index} message={message} onNavigate={onNavigate} />
-        ))}
+        {!threads &&
+          history.map((message, index) => (
+            <MessageBubble key={index} message={message} onNavigate={onNavigate} />
+          ))}
         {pendingQuestion && (
           <>
             <MessageBubble message={{ role: 'user', content: pendingQuestion }} />
@@ -345,12 +526,28 @@ function Conversation({
       </div>
       <ErrorBox error={error} />
       <form className="assistant-chat-form" onSubmit={(event) => void submit(event)}>
+        <div className="assistant-search-mode">
+          <button
+            type="button"
+            aria-pressed={web}
+            disabled={Boolean(pendingQuestion)}
+            onClick={() => setInternet(!web)}
+          >
+            <Globe size={16} /> Интернет
+          </button>
+          {web && (
+            <small>
+              Поиск в интернете включён: ассистент ищет актуальную информацию в сети и отвечает на
+              любые вопросы.
+            </small>
+          )}
+        </div>
         <label className="field" htmlFor={fieldId}>
           Вопрос ИИ-ассистенту
           <textarea
             ref={field}
             id={fieldId}
-            rows={3}
+            rows={2}
             maxLength={QUESTION_LENGTH}
             placeholder="Напишите вопрос…"
             value={draft}
@@ -377,7 +574,7 @@ function Conversation({
               <Square size={15} aria-hidden="true" /> Остановить
             </Button>
           ) : (
-            <Button type="submit" disabled={!draft.trim()}>
+            <Button type="submit" disabled={!draft.trim() || loadingThreads}>
               <Send size={16} aria-hidden="true" /> Отправить
             </Button>
           )}

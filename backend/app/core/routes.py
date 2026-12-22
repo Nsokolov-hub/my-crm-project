@@ -103,7 +103,10 @@ def user_preference(db: Session, user: User, key: str) -> UserPreference | None:
 
 
 def session_view(db: Session, user: User, csrf_token: str) -> dict[str, Any]:
+    from app.assistant.access import assistant_permissions
+
     view = user_view(db, user)
+    view["permissions"].update(assistant_permissions(user))
     preference = user_preference(db, user, APPEARANCE_PREFERENCE)
     theme = "custom" if preference and preference.value.get("theme") == "custom" else "basic"
     return {

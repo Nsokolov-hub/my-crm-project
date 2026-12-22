@@ -94,3 +94,18 @@ describe('navigation access', () => {
     expect(screen.getByLabelText('Поиск заявок')).toBeInTheDocument();
   });
 });
+
+it('keeps all assistant entry points hidden even for a CRM administrator with procurement rights', () => {
+  renderLayout([
+    'admin.users',
+    'admin.settings',
+    'catalog.read',
+    'requests.read',
+    'quotes.write',
+    'finance.purchase.read',
+  ]);
+  expect(screen.queryByText(/ИИ-ассистент|Распознавание КП|Доступ к ИИ/)).not.toBeInTheDocument();
+  expect(
+    document.querySelector('[href="/supplier-quotes"],[href="/assistant-access"],.assistant-dock'),
+  ).toBeNull();
+});

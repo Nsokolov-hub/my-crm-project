@@ -72,8 +72,8 @@ it('launches supplier email editor for selected request items and allows togglin
   fireEvent.click(await screen.findByLabelText('Выбрать позицию Acetonitrile HPLC'));
   fireEvent.click(screen.getByRole('button', { name: 'Сформировать запрос поставщикам в почту' }));
 
-  const dialog = await screen.findByRole('dialog', { name: 'Письма поставщикам' });
-  expect(within(dialog).getByText(/Выбрано позиций: 1/)).toBeVisible();
+  expect(await screen.findByText(/Выбрано позиций: 1/)).toBeVisible();
+  const dialog = screen.getByRole('dialog', { name: 'Письма поставщикам' });
   const secondCheckbox = within(dialog).getByLabelText('Включить позицию Methanol LC-MS');
   expect(secondCheckbox).not.toBeChecked();
   fireEvent.click(secondCheckbox);

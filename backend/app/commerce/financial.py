@@ -764,6 +764,15 @@ def itemized_selection(db, request_id: str, selection, index: int) -> dict:
     if not group:
         error("PRODUCT_GROUP_REQUIRED", f"У позиции {nomenclature.name} {packing.display_name} не определена товарная группа", field=f"selections.{index}.quote_item_id")
     quote_data = serialize(quote)
+    # The supplier may use a different brand or article. Preserve the linked catalogue record.
+    offered = quote_data.pop("offer_details", None) or {}
+    product = serialize(nomenclature)
+    if offered.get("product_group_id"):
+        group = db.get(ProductGroup, offered["product_group_id"]) or group
+        product["product_group_id"] = group.id
+    for field in ("manufacturer", "article", "storage_temperature", "transport_hazard"):
+        if offered.get(field):
+            product[field] = offered[field]
     # Business remark of 21 October 2026: unless the user enters another quantity, the demand of the request
     # position is priced (in packings of the quote), one packing when the request states none.
     if selection.quantity is not None:
@@ -775,7 +784,7 @@ def itemized_selection(db, request_id: str, selection, index: int) -> dict:
         quote_data["quantity"] = str(requested_packings(db, source, packing) or 1)
     return {
         "quote_item": quote_data,
-        "nomenclature": serialize(nomenclature),
+        "nomenclature": product,
         "packing": serialize(packing),
         "product_group": serialize(group),
         "currency_code": currency.code,
@@ -792,6 +801,9 @@ def build_calculation(db, user, request_id: str, data: CalculationIn) -> dict:
     advisory(db, f"request-commerce:{request_id}")
     req = lock(db, CRMRequest, request_id)
     check_version(req, data.request_version)
+    from app.crm.restrictions import enforce
+
+    enforce(db, request_id, (s.quote_item_id or s.quote_id for s in data.selections))
     profile = db.get(CalculationProfile, data.profile_id)
     if (
         not profile

@@ -31,8 +31,12 @@ class Entity(Base):
 
 
 # Sessions read timestamps in UTC whatever TimeZone the PostgreSQL server is configured with.
-engine = create_engine(settings.database_url, pool_pre_ping=True, connect_args=(
-    {"options": "-c timezone=UTC"} if settings.database_url.startswith("postgresql") else {}))
+engine = create_engine(
+    settings.database_url,
+    pool_pre_ping=True,
+    **({"pool_size": 20, "max_overflow": 20, "pool_timeout": 5} if settings.database_url.startswith("postgresql") else {}),
+    connect_args=({"options": "-c timezone=UTC"} if settings.database_url.startswith("postgresql") else {}),
+)
 SessionLocal = sessionmaker(engine, expire_on_commit=False)
 
 

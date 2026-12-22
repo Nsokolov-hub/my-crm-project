@@ -18,6 +18,7 @@ from openpyxl import load_workbook
 from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator
 
+from app.assistant.lead_time import DOCUMENT_LEAD, lead_days
 from app.assistant.ocr import pdf_page_count, pdf_page_source, recognize_table
 from app.assistant.quote_station_adapter import explicit_table_items, explicit_workbook_items
 from app.core.config import settings
@@ -36,24 +37,30 @@ PROMPT = (
     'supplier — название поставщика, payment_terms — условия оплаты, document_delivery_days — '
     'явный общий положительный срок поставки в днях.\n'
     'items — только товарные строки в порядке документа. Пропусти заголовки, итог, НДС, доставку и скидки. '
+    'Сохраняй и неполные товарные строки, в том числе без цены или производителя. Пропуски оставляй null. '
     'Если приложено изображение, проверь каждую строку по изображению: OCR может ошибаться в цифрах, '
     'десятичных знаках и расположении столбцов. Не объединяй данные соседних строк. '
     'Отказ, N/A, not available, no quote, cancelled не означают цену или количество. '
     'article — артикул с ведущими нулями. cas — только регистрационный номер вида 123-45-6. '
     'В колонке CAS No. буквенно-цифровой каталоговый код, не соответствующий формату CAS, сохрани в article, '
     'cas оставь null. Не переноси произвольные числа. manufacturer — производитель из столбца Make, Brand '
-    'или Manufacturer; перепиши напечатанное значение и сокращения без изменений для каждой строки, '
-    'если производитель не указан, верни null. Не подставляй название поставщика в manufacturer. '
+    'или Manufacturer либо из явной пометки «Manufactured by» для товара. Перепиши значение и сокращения '
+    'без изменений для каждой строки. Если есть только реквизиты продавца, верни null. '
+    'transport_hazard — только явная транспортная маркировка UN с номером или явное «Не опасный» для перевозки. '
+    'Не путай с кодами GHS и классом хранения. Не путай температуру перевозки с температурой хранения. '
+    'product_group и storage_temperature — только явно напечатанные группа товара и температура хранения, иначе null. '
     'packaging — содержимое одной упаковки, например 10 шт или 500 г. '
     'quantity — заказанное количество, например 3 для «3 уп». '
     'unit_price — явно указанная цена за единицу; итоговую сумму не используй. '
     'quantity и unit_price запиши десятичными строками без единиц и без разделителей тысяч. '
     'quantity_basis и price_basis: package — за упаковку или штучный товар, mass — за кг/г, '
     'volume — за л/мл, other — другое явное основание, иначе null. '
+    'При отдельных Packsize, Qty и цене за упаковку укажи package для количества и цены. '
     'Фасовка сама по себе не задаёт основание количества и цены. '
     'currency — только явно указанная исходная валюта по ISO 4217 (может быть указана в заголовке таблицы). '
     'Не выводи валюту из страны или названия поставщика. delivery_days — отдельный положительный срок в днях, '
-    'явно указанный для позиции. Если срок дан неделями, диапазоном или датой, '
+    'явно указанный для позиции. Читай Time Line, Lead Time, Delivery. Не путай с Payment Term и Validity. '
+    'Если срок дан неделями, диапазоном или датой, '
     'delivery_days оставь null, а текст срока запиши в lead_time. '
     'Если указан только общий срок в днях, в delivery_days верни null.'
 )
@@ -68,11 +75,6 @@ CAS_NUMBER = re.compile(r'\d{2,7}-\d{2}-\d')
 GROUPED_NUMBER = re.compile(r'^\d{1,3}(?:,\d{2})*,\d{3}$|^\d{1,3}(?:,\d{3})+$')
 BLANK_NUMBER = {'', '-', '—', '–', 'n/a', 'na', 'null', 'none'}
 CAS_DASHES = str.maketrans({'‐': '-', '‑': '-', '–': '-', '—': '-'})
-DOCUMENT_DELIVERY = re.compile(
-    r'^\s*(?:общий\s+)?срок\s+(?:поставки|доставки)\s*[:–—-]\s*'
-    r'([1-9][0-9]{0,3})\s+(?:день|дня|дней)\s*\.?\s*$',
-    re.IGNORECASE | re.MULTILINE,
-)
 
 
 class OfferLine(BaseModel):
@@ -82,6 +84,9 @@ class OfferLine(BaseModel):
     article: ShortText | None
     cas: ShortText | None
     manufacturer: ShortText | None = None
+    product_group: ShortText | None = None
+    storage_temperature: ShortText | None = None
+    transport_hazard: ShortText | None = None
     packaging: ShortText | None
     quantity: NumberText | None
     quantity_basis: UnitBasis | None
@@ -150,6 +155,8 @@ def model_options() -> dict[str, Any]:
     options: dict[str, Any] = {'reasoning_effort': 'none'}
     if 'qwen' in settings.crm_ai_model.casefold():
         options['chat_template_kwargs'] = {'enable_thinking': False}
+    if 'qwen4' in settings.crm_ai_model.casefold():
+        options['cache_prompt'] = True
     return options
 
 
@@ -394,7 +401,7 @@ def extract_offer(data: bytes, filename: str) -> dict[str, Any]:
     if not configured():
         raise DomainError('AI_UNAVAILABLE', 'ИИ‑стенд ещё не подключён', 503)
     supplier, payment_terms, document_delivery_days = None, None, None
-    printed_delivery_days: set[int] = set()
+    printed_leads: set[str] = set()
     items: list[dict[str, Any]] = []
     warnings: list[str] = []
     with httpx.Client(base_url=settings.crm_ai_base_url.rstrip('/') + '/', trust_env=False,
@@ -410,16 +417,14 @@ def extract_offer(data: bytes, filename: str) -> dict[str, Any]:
             else:
                 supplier, payment_terms = metadata.supplier, metadata.payment_terms
                 document_delivery_days = metadata.document_delivery_days
-            printed_delivery_days.update(int(value) for value in DOCUMENT_DELIVERY.findall(text) if int(value) <= 3660)
+            printed_leads.update(raw.strip() for raw in DOCUMENT_LEAD.findall(text))
         else:
             for number, part in enumerate(source_parts(data, filename), start=1):
                 if number > MAX_PARTS:
                     raise DomainError('AI_DOCUMENT_LENGTH', 'Разбейте длинное КП на несколько файлов', 422)
                 for block in part.content:
                     if block.get('type') == 'text':
-                        printed_delivery_days.update(
-                            days for value in DOCUMENT_DELIVERY.findall(block['text']) if (days := int(value)) <= 3660
-                        )
+                        printed_leads.update(raw.strip() for raw in DOCUMENT_LEAD.findall(block['text']))
                 result = read_offer_part(client, part)
                 supplier = supplier or result.supplier
                 payment_terms = payment_terms or result.payment_terms
@@ -428,14 +433,16 @@ def extract_offer(data: bytes, filename: str) -> dict[str, Any]:
                 items.extend({**line.model_dump(), 'page': part.page} for line in result.items)
     if not items:
         raise DomainError('AI_NO_LINES', 'В документе не найдено товарных позиций. Проверьте исходник', 422)
-    if len(printed_delivery_days) == 1:
-        document_delivery_days = printed_delivery_days.pop()
-    elif len(printed_delivery_days) > 1:
-        document_delivery_days = None
-    if document_delivery_days is not None:
-        for item in items:
-            if item['delivery_days'] is None and not item.get('lead_time'):
-                item['delivery_days'] = document_delivery_days
+    printed = next(iter(printed_leads)) if len(printed_leads) == 1 else None
+    if printed_leads:
+        document_delivery_days = lead_days(printed)
+    for item in items:
+        if days := lead_days(item.get('lead_time')):
+            item['delivery_days'] = days
+        elif item['delivery_days'] is None and not item.get('lead_time') and document_delivery_days:
+            item['delivery_days'] = document_delivery_days
+            if printed:
+                item['lead_time'] = printed
     output: dict[str, Any] = {'supplier': supplier, 'payment_terms': payment_terms, 'items': items}
     if warnings:
         output['warnings'] = warnings

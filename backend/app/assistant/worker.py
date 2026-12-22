@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 import app.models  # noqa: F401
-from app.assistant.access import check_procurement
+from app.assistant.access import check_procurement, require_assistant
 from app.assistant.inference import configured, extract_offer
 from app.assistant.models import QuoteAnalysis, QuoteAnalysisFile
 from app.communication.files import verified_content
@@ -64,6 +64,7 @@ def read_source(session_factory: sessionmaker[Session], job_id: str, file_id: st
         user = db.get(User, job.author_id)
         if user is None or not user.active:
             raise DomainError('AI_ACCESS_REVOKED', 'Доступ к закупке отозван', 403)
+        require_assistant(user)
         check_procurement(db, user, job.request_id)
         if source.status != 'clean':
             raise DomainError('AI_SOURCE_UNSAFE', 'Файл не прошёл антивирусную проверку', 422)

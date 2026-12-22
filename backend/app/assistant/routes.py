@@ -4,16 +4,30 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Form, Header, UploadFile
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, File, Form, Header, UploadFile
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
-from app.assistant.access import check_procurement
-from app.assistant.chat import AssistantChatInput, AssistantChatReply, ask_model, get_chat_context
+from app.assistant.access import check_procurement, require_assistant
+from app.assistant.access import router as access_router
+from app.assistant.cas_lookup import router as cas_router
+from app.assistant.catalog import router as catalog_router
+from app.assistant.chat import (
+    AssistantChatInput,
+    AssistantChatReply,
+    ChatContext,
+    ConversationRef,
+    ask_model,
+    get_chat_context,
+)
 from app.assistant.data import client_summary, prepare_quote_comparison
 from app.assistant.fast_facts import fast_answer
+from app.assistant.history import history, history_key, remember
 from app.assistant.inference import configured
+from app.assistant.insights import sales_answer
 from app.assistant.models import QuoteAnalysis, QuoteAnalysisFile
+from app.assistant.review import router as review_router
+from app.assistant.web_search import web_context
 from app.communication.attachments import protect_upload_source, register_file, upload_maximum
 from app.communication.files import safe_path, upload_name, validate_upload
 from app.communication.models import FileRecord
@@ -24,7 +38,11 @@ from app.core.security import Actor, client_predicate, request_predicate, requir
 from app.core.service import audit, replayable
 from app.crm.models import Counterparty, Request
 
-router = APIRouter(prefix='/ai', tags=['assistant'])
+router = APIRouter(prefix='/ai', tags=['assistant'], dependencies=[Depends(require_assistant)])
+router.include_router(access_router)
+router.include_router(review_router)
+router.include_router(catalog_router)
+router.include_router(cas_router)
 
 QUOTE_FORMATS = frozenset({'.pdf', '.png', '.jpg', '.jpeg', '.txt', '.csv', '.xlsx', '.docx'})
 UPLOAD_TOTAL = 25 * 1024 * 1024
@@ -43,7 +61,8 @@ def analysis_view(
         status = 'completed' if 'completed' in statuses else 'failed'
     return {
         'id': analysis.id, 'created_at': analysis.created_at, 'status': status,
-        'files': [{'id': source.id, 'name': source.name, 'status': row.status, 'error': row.error}
+        'files': [{'id': source.id, 'name': source.name, 'status': row.status, 'error': row.error,
+                   'review_status': ('posted' if row.review.get('quote_id') else 'draft') if row.review else None}
                   for row, source in files],
     }
 
@@ -61,14 +80,37 @@ def analysis_files(db: Session, analysis_ids: list[str]) -> dict[str, list[tuple
 
 @router.post('/chat')
 def chat(body: AssistantChatInput, db: DB, user: Actor) -> AssistantChatReply:
-    direct = fast_answer(db, user, body)
-    if direct is not None:
+    key = history_key(db, user, body)
+    owner = user.id
+    reply: AssistantChatReply | None
+    if body.web_search:
         db.rollback()
-        return direct
-    context = get_chat_context(db, user, body)
-    # Release the read-only transaction before waiting for the model.
-    db.rollback()
-    return AssistantChatReply(answer=ask_model(context, body.messages), sources=context.sources)
+        context = web_context(body.messages[-1].content)
+        # In free personal chat ('general'), preserve multi-turn context; in CRM scopes, keep web search isolated from CRM turns.
+        chat_messages = body.messages if body.scope == 'general' else body.messages[-1:]
+        reply = AssistantChatReply(answer=ask_model(context, chat_messages), sources=context.sources)
+    elif body.scope == 'general':
+        db.rollback()
+        context = ChatContext({'тип': 'свободный чат', 'текущая_дата': utcnow().date().isoformat()}, {}, [])
+        reply = AssistantChatReply(answer=ask_model(context, body.messages), sources=[])
+    else:
+        direct = sales_answer(db, user, body.messages) if body.scope in ('request', 'desk') else None
+        reply = direct or fast_answer(db, user, body)
+        if reply is None:
+            context = get_chat_context(db, user, body)
+            db.rollback()
+            reply = AssistantChatReply(answer=ask_model(context, body.messages), sources=context.sources)
+    return remember(db, owner, key, body, reply)
+
+
+@router.post('/history')
+def conversations(body: ConversationRef, db: DB, user: Actor):
+    return history(db, user, body)
+
+
+@router.post('/history/delete')
+def delete_conversation(body: ConversationRef, db: DB, user: Actor):
+    return history(db, user, body, remove=True)
 
 
 @router.get('/clients/{client_id}/summary')
@@ -94,8 +136,9 @@ def analysis_detail(request_id: str, job_id: str, db: DB, user: Actor) -> dict[s
     files = analysis_files(db, [job.id])[job.id]
     response = analysis_view(job, files)
     completed = [
-        {**row.result, 'file_id': source.id, 'filename': source.name}
-        for row, source in files if row.status == 'completed' and row.result is not None
+        {**row.result, 'file_id': source.id, 'filename': source.name,
+         'review_version': row.version, 'review': row.review}
+        for row, source in files if row.status == 'completed' and source.status == 'clean' and row.result is not None
     ]
     if completed:
         if job.supplier_id:
@@ -119,19 +162,27 @@ def _supplier(db: Session, user: User, supplier_id: str) -> Counterparty:
 
 
 @router.get('/quotes')
-def recent_quotes(db: DB, user: Actor) -> dict[str, Any]:
+def recent_quotes(db: DB, user: Actor, drafts: bool = False, page: int = 1) -> dict[str, Any]:
     require_permission(db, user, 'catalog.read')
     require_permission(db, user, 'finance.purchase.read')
     require_permission(db, user, 'quotes.write')
-    visible = select(Request.id).where(request_predicate(db, user, 'quotes.write'))
+    visible = select(Request.id).where(request_predicate(db, user), request_predicate(db, user, 'quotes.write'),
+                                       request_predicate(db, user, 'finance.purchase.read'))
+    if page < 1 or page > 1000000:
+        raise DomainError('PAGE', 'Проверьте номер страницы.')
+    pending = select(QuoteAnalysisFile.analysis_id).join(FileRecord, FileRecord.id == QuoteAnalysisFile.file_id).where(
+        QuoteAnalysisFile.review.is_not(None), QuoteAnalysisFile.review['quote_id'].as_string().is_(None),
+        QuoteAnalysisFile.status == 'completed', FileRecord.status == 'clean')
     rows = db.execute(
         select(QuoteAnalysis, Request.number, Request.title, Counterparty.name)
         .join(Request, Request.id == QuoteAnalysis.request_id)
         .outerjoin(Counterparty, Counterparty.id == QuoteAnalysis.supplier_id)
-        .where(QuoteAnalysis.request_id.in_(visible))
+        .where(QuoteAnalysis.request_id.in_(visible), QuoteAnalysis.id.in_(pending) if drafts else true())
         .order_by(QuoteAnalysis.created_at.desc(), QuoteAnalysis.id.desc())
-        .limit(30)
+        .offset((page-1)*30).limit(31)
     ).all()
+    has_more = len(rows) > 30
+    rows = rows[:30]
     files = analysis_files(db, [job.id for job, *_rest in rows])
     items = []
     for job, number, title, supplier_name in rows:
@@ -141,7 +192,7 @@ def recent_quotes(db: DB, user: Actor) -> dict[str, Any]:
             'supplier_id': job.supplier_id, 'supplier_name': supplier_name,
         })
         items.append(view)
-    return {'enabled': configured(), 'items': items}
+    return {'enabled': configured(), 'items': items, 'has_more': has_more}
 
 
 def _read_uploads(db: Session, files: list[UploadFile]) -> list[tuple[str, str, bytes, str]]:
@@ -238,3 +289,42 @@ def queue_quotes(
     if chosen:
         _supplier(db, user, chosen)
     return _store_analysis(db, user, request_id, chosen, _read_uploads(db, files), idempotency_key)
+
+
+@router.get('/quotes/{file_id}/preview')
+def preview_source(file_id: str, db: DB, user: Actor, page: int = 1):
+    """Render verified source bytes without giving the browser active document content."""
+    from tempfile import TemporaryDirectory
+
+    from fastapi.responses import Response
+
+    from app.assistant.inference import docx_lines, xlsx_lines
+    from app.assistant.ocr import _run, pdf_page_count
+    from app.communication.attachments import downloadable
+
+    source = db.scalar(select(FileRecord).join(QuoteAnalysisFile, QuoteAnalysisFile.file_id == FileRecord.id)
+                       .join(QuoteAnalysis, QuoteAnalysis.id == QuoteAnalysisFile.analysis_id)
+                       .where(FileRecord.id == file_id, QuoteAnalysis.request_id == FileRecord.request_id,
+                              FileRecord.classification == 'purchase', QuoteAnalysisFile.status == 'completed'))
+    if not source or not source.request_id:
+        raise DomainError('AI_SOURCE_NOT_FOUND', 'Исходник недоступен', 404)
+    check_procurement(db, user, source.request_id)
+    _, data = downloadable(db, user, file_id)
+    ext = Path(source.name).suffix.lower()
+    headers = {'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'}
+    if ext == '.pdf':
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/'source.pdf'
+            path.write_bytes(data)
+            total = pdf_page_count(path)
+            if not 1 <= page <= min(12, total):
+                raise DomainError('AI_PAGE', 'Нет такой страницы', 404)
+            image = _run(['pdftoppm', '-f', str(page), '-l', str(page), '-singlefile',
+                          '-scale-to', '2100', '-png', str(path)])
+            headers['X-Page-Count'] = str(total)
+            return Response(image, media_type='image/png', headers=headers)
+    if ext in ('.png', '.jpg', '.jpeg'):
+        return Response(data, media_type='image/png' if ext == '.png' else 'image/jpeg', headers=headers)
+    if ext in ('.xlsx', '.docx'):
+        data = '\n'.join((xlsx_lines if ext == '.xlsx' else docx_lines)(data)).encode()
+    return Response(data[:500000], media_type='text/plain', headers=headers)

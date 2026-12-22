@@ -17,8 +17,10 @@ import {
   MessageSquare,
   Phone,
   ScanText,
+  ShieldCheck,
   Search,
   Settings2,
+  Sparkles,
   Truck,
   Wallet,
   ClipboardList,
@@ -92,6 +94,13 @@ const links: NavigationLink[] = [
   { label: 'Контакты', path: '/contacts', icon: Building2, permission: 'clients.read' },
   { label: 'База обзвона', path: '/calls', icon: Phone, permission: 'clients.read' },
   { label: 'Задачи', path: '/tasks', icon: CheckCheck, permission: 'tasks.read' },
+  {
+    label: 'ИИ-чат',
+    mobileLabel: 'ИИ-чат',
+    path: '/ai-chat',
+    icon: Sparkles,
+    permission: 'ai.use',
+  },
 ];
 const operations: NavigationLink[] = [
   {
@@ -108,6 +117,12 @@ const operations: NavigationLink[] = [
     icon: CheckCheck,
     permission: 'approvals.decide',
   },
+  {
+    label: 'Список запретов',
+    path: '/restrictions',
+    icon: FlaskConical,
+    permission: 'catalog.read',
+  },
   { label: 'Номенклатура', path: '/catalog', icon: FlaskConical, permission: 'catalog.read' },
   {
     label: 'Каталог наличия',
@@ -122,6 +137,7 @@ const operations: NavigationLink[] = [
   { label: 'Волны поставок', path: '/waves', icon: Truck, permission: 'requests.read' },
 ];
 const team: NavigationLink[] = [
+  { label: 'Доступ к ИИ', path: '/assistant-access', icon: ShieldCheck, permission: 'ai.manage' },
   {
     label: 'Аналитика',
     path: '/analytics',
@@ -178,6 +194,7 @@ function WorkspaceLayout() {
   const availableLinks = links.filter((link) => allowed(link.permission));
   const availableOperations = operations.filter((link) => allowed(link.permission));
   const canRecognizeQuotes =
+    auth.can('ai.use') &&
     auth.can('requests.read') &&
     auth.can('quotes.write') &&
     auth.can('finance.purchase.read') &&
@@ -443,7 +460,9 @@ function WorkspaceLayout() {
           )}
         </Modal>
       )}
-      {auth.can('requests.read') && <AssistantDock canRecognizeQuotes={canRecognizeQuotes} />}
+      {auth.can('ai.use') && auth.can('requests.read') && (
+        <AssistantDock canRecognizeQuotes={canRecognizeQuotes} />
+      )}
     </div>
   );
 }

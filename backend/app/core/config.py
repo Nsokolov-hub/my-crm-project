@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     site_events_url: str = ''
     site_events_secret: str = ''
     # Private OpenAI-compatible inference service for the procurement assistant.
+    crm_ai_manager_ids: str = ''
     crm_ai_base_url: str = ''
     crm_ai_api_key: SecretStr = SecretStr('')
     crm_ai_model: str = 'qwen-vl'

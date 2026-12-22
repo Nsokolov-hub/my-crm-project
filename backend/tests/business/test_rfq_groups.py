@@ -44,3 +44,35 @@ def test_new_reasons_and_notice_for_the_manager_who_entered_a_quote(crm):
     })
     assert closed.status_code == 200, closed.text
     assert closed.json()["commercial_stage"] == "closed_lost"
+
+
+def test_plain_group_header_populates_rfq_group_and_quote_source(crm):
+    login(crm)
+    req = request(crm)
+    batch = preview(crm, req["id"], ["Группа", "Name", "Qty"], [
+        ["Синтез", "Товар Альфа", 1], ["Стандарты", "Товар Бета", 2],
+    ])
+    assert batch["mapping"]["rfq_group"] == "Группа"
+    confirm(crm, req["id"], batch["id"])
+    rows = crm["client"].get(f"/api/v1/requests/{req['id']}/supplier-mail/items").json()["items"]
+    assert {row["rfq_group"] for row in rows} == {"Синтез", "Стандарты"}
+
+    req, _, _, supplier = structured(crm)
+    api = crm["client"]
+    quote = api.get(f"/api/v1/requests/{req['id']}/quote-items?all=true").json()["items"][0]
+    row = post(crm, f"/requests/{req['id']}/items", {
+        "description": "New requirement", "rfq_group": "Синтез",
+        "nomenclature_id": quote["nomenclature_id"], "packing_id": quote["packing_id"],
+        "quantity": "1", "unit": "pcs",
+    })
+    sheet = post(crm, f"/requests/{req['id']}/quote-sheets", {
+        "supplier_id": supplier["id"],
+        "items": [{
+            "source_request_item_id": row["id"],
+            "nomenclature_id": quote["nomenclature_id"], "packing_id": quote["packing_id"],
+            "currency_id": quote["currency_id"], "quantity": "1",
+            "unit_price": "120", "delivery_days": 7,
+        }],
+    })
+    quotes = api.get(f"/api/v1/requests/{req['id']}/quote-items?all=true").json()["items"]
+    assert next(q for q in quotes if q["id"] == sheet["items"][0]["id"])["rfq_group"] == "Синтез"

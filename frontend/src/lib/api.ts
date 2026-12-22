@@ -180,3 +180,14 @@ export function errorMessage(error: unknown) {
     ? error.message
     : 'Не удалось выполнить операцию. Повторите попытку.';
 }
+
+export async function quotePreview(fileId: string, page: number, signal: AbortSignal) {
+  return request(
+    '/ai/quotes/' + encodeURIComponent(fileId) + '/preview?page=' + page,
+    { signal },
+    async (response) => ({
+      blob: await response.blob(),
+      pages: Number(response.headers.get('X-Page-Count')) || 1,
+    }),
+  );
+}

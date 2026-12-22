@@ -1,4 +1,11 @@
+x-logging: &bounded-logs
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 x-backend: &backend
+  logging: *bounded-logs
   image: ${CRM_BACKEND_IMAGE:-reaktiv-crm-backend:local}
   build: ./backend
   env_file: ${CRM_ENV_FILE:-.env}
@@ -11,6 +18,8 @@ x-backend: &backend
 
 services:
   db:
+    cpu_shares: 8192
+    logging: *bounded-logs
     image: postgres:17.9-alpine
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-crm}
@@ -49,6 +58,7 @@ services:
     restart: 'no'
   api:
     <<: *backend
+    cpu_shares: 8192
     environment:
       DATABASE_URL: postgresql+psycopg://crm_api:${CRM_API_PASSWORD:?Set CRM_API_PASSWORD in .env}@db:5432/${POSTGRES_DB:-crm}
       STORAGE_DIR: /data/files
@@ -102,6 +112,8 @@ services:
     restart: unless-stopped
     stop_grace_period: 120s
   web:
+    cpu_shares: 8192
+    logging: *bounded-logs
     image: ${CRM_WEB_IMAGE:-reaktiv-crm-web:local}
     build:
       context: ./frontend

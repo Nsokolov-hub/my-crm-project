@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Download, Sparkles, Upload } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, download } from '../../lib/api';
 import { date, decimal } from '../../lib/format';
 import { useApi, useCommand } from '../../lib/hooks';
@@ -9,6 +9,7 @@ import { Badge, Button, DataTable, Empty, ErrorBox, Loading, Modal } from '../ui
 import { AssistantChat } from './AssistantChat';
 import { isActiveAssistantJob } from './quoteTypes';
 import type { AssistantQuoteDocument, AssistantQuoteJob, AssistantQuoteRow } from './quoteTypes';
+import { OfferRows, priced } from './QuotePreview';
 import './assistant.scss';
 
 const MAX_FILES = 8;
@@ -79,7 +80,9 @@ export function QuoteResult({
   onNavigate: () => void;
   onReview: (document: AssistantQuoteDocument) => void;
 }) {
-  const [pickedFile, setPickedFile] = useState('');
+  const [pickedFile, setPickedFile] = useState(
+    () => result.documents.find((d) => d.review && !d.review.quote_id)?.file_id || '',
+  );
   const [chatOpen, setChatOpen] = useState(false);
   const [chatFileId, setChatFileId] = useState('');
   const [fileError, setFileError] = useState<unknown>();
@@ -236,6 +239,11 @@ export function QuoteResult({
                   {result.documents.map((source) => (
                     <option key={source.file_id} value={source.file_id}>
                       {source.filename}
+                      {source.review?.quote_id
+                        ? ' · ' + source.review.quote_number
+                        : source.review
+                          ? ' · Черновик'
+                          : ''}
                     </option>
                   ))}
                 </select>
@@ -244,16 +252,20 @@ export function QuoteResult({
             {sourceButton(document)}
             <Button
               type="button"
-              disabled={!document.items.length}
-              onClick={() => onReview(document)}
+              disabled={Boolean(document.review?.quote_id)}
+              onClick={() => onReview({ ...document, job_id: jobId })}
             >
-              Проверить черновик квоты
+              {document.review?.quote_id
+                ? 'Проведена · ' + document.review.quote_number
+                : document.review
+                  ? 'Продолжить черновик'
+                  : 'Проверить черновик квоты'}
             </Button>
           </div>
           <p className="muted">
             {document.filename}
             {document.supplier && ` · ${document.supplier}`}
-            {document.payment_terms && ` · ${document.payment_terms}`}
+            {document.payment_terms && ` · Оплата ${document.payment_terms}`}
           </p>
           {Boolean(document.warnings?.length) && (
             <ul className="assistant-quote-warnings" aria-label="Замечания к распознаванию">
@@ -262,36 +274,20 @@ export function QuoteResult({
               ))}
             </ul>
           )}
-          <DataTable
-            rows={document.items.map((row, index) => ({ ...row, id: String(index) }))}
-            empty={<Empty compact title="Позиции в этом КП не распознаны" />}
-            cardsOnMobile
-            columns={[
-              { key: 'name', label: 'Наименование' },
-              { key: 'manufacturer', label: 'Производитель' },
-              { key: 'article', label: 'Артикул' },
-              { key: 'cas', label: 'CAS' },
-              { key: 'packaging', label: 'Фасовка' },
-              { key: 'quantity', label: 'Количество по КП', render: quoteSourceQuantity },
-              { key: 'price', label: 'Цена по КП', render: quoteSourcePrice },
-              { key: 'delivery', label: 'Срок', render: quoteLead },
-              {
-                key: 'match_status',
-                label: 'Каталог',
-                render: (row) => (
-                  <Badge
-                    value={quoteMatchLabels[row.match_status]}
-                    tone={row.match_status === 'matched' ? 'green' : 'amber'}
-                  />
-                ),
-              },
-              {
-                key: 'source',
-                label: 'Источник',
-                render: (row) => sourceButton(document, row.page),
-              },
-            ]}
-          />
+          {!document.review && document.items.some((r) => !priced(r)) && (
+            <p className="info-note">
+              Без цены — {document.items.filter((r) => !priced(r)).length}. Можно дозаполнить или
+              удалить в черновике.
+            </p>
+          )}
+          {document.review && (
+            <p className="muted">
+              Ниже исходное распознавание.{' '}
+              {document.review.quote_id ? 'В квоте' : 'В сохранённом черновике'} строк —{' '}
+              {document.review.draft.rows.length}.
+            </p>
+          )}
+          <OfferRows key={document.file_id} document={document} price={quoteSourcePrice} />
         </section>
       )}
     </div>
@@ -319,6 +315,13 @@ export function QuoteAssistant({
   const operation = useCommand();
   const base = `/ai/requests/${encodeURIComponent(requestId)}`;
   const jobs = useApi<JobList>(`${base}/jobs`);
+  const { refresh } = jobs;
+  const running = jobs.data?.items.some((j) => isActiveAssistantJob(j.status));
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(refresh, 3500);
+    return () => clearInterval(timer);
+  }, [running, refresh]);
   const availableJobs = jobs.error ? undefined : jobs.data;
   const selected = availableJobs?.items.find((job) => job.id === jobId) || availableJobs?.items[0];
   const selectedId = jobId || selected?.id;
@@ -409,19 +412,20 @@ export function QuoteAssistant({
           </form>
         )}
         {Boolean(availableJobs?.items.length) && (
-          <label className="field">
-            Результаты обработки
-            <select
-              value={job?.id || selected?.id || ''}
-              onChange={(event) => onChangeJob(event.target.value)}
-            >
-              {availableJobs?.items.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {date(item.created_at, true)} · {item.files.map((file) => file.name).join(', ')}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="job-list" aria-label="Результаты обработки">
+            {availableJobs?.items.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={selectedId === item.id}
+                onClick={() => onChangeJob(item.id)}
+              >
+                <span>{date(item.created_at, true)}</span>
+                <strong>{item.files.map((file) => file.name).join(', ')}</strong>
+                <span>{statuses[item.status]}</span>
+              </button>
+            ))}
+          </div>
         )}
         {detail.isPending && path && !jobs.error && !job && <Loading />}
         <ErrorBox error={detail.error} retry={() => void detail.refetch()} />

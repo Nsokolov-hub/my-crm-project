@@ -29,6 +29,9 @@ CALCULATION_TYPES = ('IMPORT', 'DAP', 'RUSSIA')
 def checked_details(details: dict[str, Any] | None) -> dict[str, Any] | None:
     if not details:
         return details
+    brand = details.get('own_brand', '')
+    if not isinstance(brand, str) or len(brand.strip()) > 250:
+        raise ValueError('Собственный бренд поставщика — строка до 250 символов')
     if details.get('calculation_type') not in (None, '', *CALCULATION_TYPES):
         raise ValueError('Тип расчёта поставщика: IMPORT, DAP или RUSSIA')
     amount = details.get('Логистика по умолчанию')

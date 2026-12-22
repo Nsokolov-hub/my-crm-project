@@ -110,9 +110,9 @@ def test_quote_uses_explicit_document_delivery_when_model_leaves_it_empty(monkey
     def days(source: str) -> list:
         return [row['delivery_days'] for row in inference.extract_offer(source.encode(), 'quote.txt')['items']]
 
-    assert days('Условия оплаты: 30 дней\nСрок поставки: 5 дней.') == [5, 8, None, None]
-    assert days('Срок поставки: 5 дней.\nСрок поставки: 12 дней.') == [None, 8, None, None]
-    assert days('Срок поставки: 5–7 дней.') == [None, 8, None, None]
+    assert days('Условия оплаты: 30 дней\nСрок поставки: 5 дней.') == [5, 8, 35, None]
+    assert days('Срок поставки: 5 дней.\nСрок поставки: 12 дней.') == [None, 8, 35, None]
+    assert days('Срок поставки: 5–7 дней.') == [7, 8, 35, None]
 
 
 def test_grouped_prices_and_lead_time_text_stay_readable():

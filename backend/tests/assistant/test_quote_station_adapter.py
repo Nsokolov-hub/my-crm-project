@@ -20,7 +20,7 @@ def test_explicit_tabular_fields_keep_real_quantities_and_currency():
     assert first['quantity'] == '3' and first['unit_price'] == '1250'
     assert first['quantity_basis'] == first['price_basis'] == 'package'
     assert first['currency'] == 'INR' and first['page'] == 2
-    assert first['delivery_days'] is None and first['lead_time'] == '2-3 weeks'
+    assert first['delivery_days'] == 21 and first['lead_time'] == '2-3 weeks'
     assert second['article'] is None and second['cas'] == '532-32-1'
     assert second['delivery_days'] == 5
 

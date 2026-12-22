@@ -12,8 +12,8 @@
 .assistant-dock-panel {
   display: flex;
   flex-direction: column;
-  width: min(540px, calc(100vw - 44px));
-  height: min(680px, calc(100dvh - 44px));
+  width: min(790px, calc(100vw - 44px));
+  height: min(860px, calc(100dvh - 44px));
   overflow: hidden;
   border: 1px solid var(--theme-border, #e9eaf0);
   border-radius: 20px;
@@ -27,8 +27,8 @@
 }
 
 .assistant-dock--wide .assistant-dock-panel {
-  width: min(900px, calc(100vw - 44px));
-  height: min(920px, calc(100dvh - 44px));
+  width: min(1320px, calc(100vw - 44px));
+  height: min(1100px, calc(100dvh - 44px));
 }
 
 .assistant-dock-heading {
@@ -82,6 +82,12 @@
   font-weight: 700;
   line-height: 1.2;
   text-decoration: none;
+}
+
+.assistant-dock-heading-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .assistant-dock-quote-link:hover {

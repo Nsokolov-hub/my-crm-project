@@ -6123,6 +6123,275 @@
         }
       }
     },
+    "/api/v1/restrictions": {
+      "get": {
+        "tags": [
+          "Список запретов"
+        ],
+        "summary": "Directory",
+        "operationId": "directory_api_v1_restrictions_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Список запретов"
+        ],
+        "summary": "Add",
+        "operationId": "add_api_v1_restrictions_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Card"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
+    "/api/v1/restrictions/template": {
+      "get": {
+        "tags": [
+          "Список запретов"
+        ],
+        "summary": "Template",
+        "operationId": "template_api_v1_restrictions_template_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
+    "/api/v1/restrictions/import": {
+      "post": {
+        "tags": [
+          "Список запретов"
+        ],
+        "summary": "Upload",
+        "operationId": "upload_api_v1_restrictions_import_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_api_v1_restrictions_import_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
+    "/api/v1/restrictions/{entry_id}": {
+      "post": {
+        "tags": [
+          "Список запретов"
+        ],
+        "summary": "Edit",
+        "operationId": "edit_api_v1_restrictions__entry_id__post",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entry Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Change"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
+    "/api/v1/requests/{request_id}/restriction-decision": {
+      "post": {
+        "tags": [
+          "Список запретов"
+        ],
+        "summary": "Decide",
+        "operationId": "decide_api_v1_requests__request_id__restriction_decision_post",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Request Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
     "/api/v1/stock-catalog": {
       "get": {
         "tags": [
@@ -6138,7 +6407,8 @@
             "schema": {
               "enum": [
                 "catalog",
-                "review"
+                "review",
+                "recheck"
               ],
               "type": "string",
               "default": "catalog",
@@ -6294,7 +6564,8 @@
             "schema": {
               "enum": [
                 "catalog",
-                "review"
+                "review",
+                "recheck"
               ],
               "type": "string",
               "default": "catalog",
@@ -17701,6 +17972,287 @@
         }
       }
     },
+    "/api/v1/ai/access": {
+      "get": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Employees",
+        "operationId": "employees_api_v1_ai_access_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
+    "/api/v1/ai/access/{employee_id}": {
+      "post": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Set Access",
+        "operationId": "set_access_api_v1_ai_access__employee_id__post",
+        "parameters": [
+          {
+            "name": "employee_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Employee Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
+    "/api/v1/ai/requests/{request_id}/jobs/{job_id}/files/{file_id}/review": {
+      "post": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Save Review",
+        "operationId": "save_review_api_v1_ai_requests__request_id__jobs__job_id__files__file_id__review_post",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Request Id"
+            }
+          },
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "File Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
+    "/api/v1/ai/quote-choices": {
+      "get": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Choices",
+        "operationId": "choices_api_v1_ai_quote_choices_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Add Choice",
+        "operationId": "add_choice_api_v1_ai_quote_choices_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Choice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
+    "/api/v1/ai/cas/{cas}": {
+      "get": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Reference",
+        "operationId": "reference_api_v1_ai_cas__cas__get",
+        "parameters": [
+          {
+            "name": "cas",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cas"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
     "/api/v1/ai/chat": {
       "post": {
         "tags": [
@@ -17726,6 +18278,88 @@
                 "schema": {
                   "$ref": "#/components/schemas/AssistantChatReply"
                 }
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
+    "/api/v1/ai/history": {
+      "post": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Conversations",
+        "operationId": "conversations_api_v1_ai_history_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationRef"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
+    "/api/v1/ai/history/delete": {
+      "post": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Delete Conversation",
+        "operationId": "delete_conversation_api_v1_ai_history_delete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationRef"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -17898,6 +18532,28 @@
         ],
         "summary": "Recent Quotes",
         "operationId": "recent_quotes_api_v1_ai_quotes_get",
+        "parameters": [
+          {
+            "name": "drafts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Drafts"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 1,
+              "title": "Page"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -18058,6 +18714,59 @@
           }
         }
       }
+    },
+    "/api/v1/ai/quotes/{file_id}/preview": {
+      "get": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Preview Source",
+        "description": "Render verified source bytes without giving the browser active document content.",
+        "operationId": "preview_source_api_v1_ai_quotes__file_id__preview_get",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "File Id"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 1,
+              "title": "Page"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -18172,6 +18881,26 @@
           "quantity"
         ],
         "title": "AcceptanceLine"
+      },
+      "AccessChange": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled",
+          "version"
+        ],
+        "title": "AccessChange"
       },
       "AdminPasswordInput": {
         "properties": {
@@ -18383,7 +19112,8 @@
               "request",
               "client",
               "quote",
-              "desk"
+              "desk",
+              "general"
             ],
             "title": "Scope"
           },
@@ -18422,12 +19152,37 @@
             ],
             "title": "File Id"
           },
+          "thread_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 36,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          },
+          "web_search": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Web Search"
+          },
           "messages": {
             "items": {
               "$ref": "#/components/schemas/AssistantChatMessage"
             },
             "type": "array",
-            "maxItems": 9,
+            "maxItems": 41,
             "minItems": 1,
             "title": "Messages"
           }
@@ -18453,7 +19208,7 @@
           },
           "content": {
             "type": "string",
-            "maxLength": 4000,
+            "maxLength": 16000,
             "minLength": 1,
             "title": "Content"
           }
@@ -18468,6 +19223,17 @@
       },
       "AssistantChatReply": {
         "properties": {
+          "thread_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          },
           "answer": {
             "type": "string",
             "title": "Answer"
@@ -18496,6 +19262,17 @@
           "href": {
             "type": "string",
             "title": "Href"
+          },
+          "external": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External"
           }
         },
         "type": "object",
@@ -18778,6 +19555,20 @@
           "files"
         ],
         "title": "Body_queue_quotes_api_v1_ai_requests__request_id__quotes_post"
+      },
+      "Body_upload_api_v1_restrictions_import_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_api_v1_restrictions_import_post"
       },
       "Body_upload_certificates_api_v1_certificates_batch_post": {
         "properties": {
@@ -19876,6 +20667,89 @@
         ],
         "title": "Candidate"
       },
+      "Card": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "cas": {
+            "type": "string",
+            "title": "Cas"
+          },
+          "formula": {
+            "type": "string",
+            "maxLength": 250,
+            "title": "Formula",
+            "default": ""
+          },
+          "synonyms": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Synonyms",
+            "default": ""
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Comment",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "cas"
+        ],
+        "title": "Card"
+      },
+      "Change": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "cas": {
+            "type": "string",
+            "title": "Cas"
+          },
+          "formula": {
+            "type": "string",
+            "maxLength": 250,
+            "title": "Formula",
+            "default": ""
+          },
+          "synonyms": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Synonyms",
+            "default": ""
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Comment",
+            "default": ""
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "cas",
+          "version"
+        ],
+        "title": "Change"
+      },
       "ChatInput": {
         "properties": {
           "title": {
@@ -19949,6 +20823,32 @@
           "version"
         ],
         "title": "ChatPatch"
+      },
+      "Choice": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "product_group",
+              "storage_temperature",
+              "transport_hazard"
+            ],
+            "title": "Kind"
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 150,
+            "minLength": 1,
+            "title": "Value"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "value"
+        ],
+        "title": "Choice"
       },
       "ClientErrorInput": {
         "properties": {
@@ -20566,6 +21466,77 @@
         ],
         "title": "ContactPatch"
       },
+      "ConversationRef": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "request",
+              "client",
+              "quote",
+              "desk",
+              "general"
+            ],
+            "title": "Scope"
+          },
+          "context_id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Context Id"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 36,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "file_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 36,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id"
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 36,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "scope",
+          "context_id"
+        ],
+        "title": "ConversationRef"
+      },
       "ConvertInput": {
         "properties": {
           "version": {
@@ -20964,6 +21935,25 @@
           "amount"
         ],
         "title": "CustomsFeeIn"
+      },
+      "Decision": {
+        "properties": {
+          "approved": {
+            "type": "boolean",
+            "title": "Approved"
+          },
+          "revision": {
+            "type": "string",
+            "title": "Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "approved",
+          "revision"
+        ],
+        "title": "Decision"
       },
       "DecisionIn": {
         "properties": {
@@ -21575,6 +22565,36 @@
           "expression"
         ],
         "title": "Formula"
+      },
+      "Freight": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "amount": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Amount",
+            "default": ""
+          },
+          "currency_id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Currency Id",
+            "default": ""
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Comment",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Freight"
       },
       "FulfillmentIn": {
         "properties": {
@@ -23173,6 +24193,61 @@
           "otp"
         ],
         "title": "OTPInput"
+      },
+      "OfferDetails": {
+        "properties": {
+          "article": {
+            "type": "string",
+            "maxLength": 700,
+            "title": "Article",
+            "default": ""
+          },
+          "manufacturer": {
+            "type": "string",
+            "maxLength": 700,
+            "title": "Manufacturer",
+            "default": ""
+          },
+          "product_group": {
+            "type": "string",
+            "maxLength": 700,
+            "title": "Product Group",
+            "default": ""
+          },
+          "storage_temperature": {
+            "type": "string",
+            "maxLength": 700,
+            "title": "Storage Temperature",
+            "default": ""
+          },
+          "transport_hazard": {
+            "type": "string",
+            "maxLength": 700,
+            "title": "Transport Hazard",
+            "default": ""
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 700,
+            "title": "Name",
+            "default": ""
+          },
+          "cas": {
+            "type": "string",
+            "maxLength": 700,
+            "title": "Cas",
+            "default": ""
+          },
+          "packaging": {
+            "type": "string",
+            "maxLength": 700,
+            "title": "Packaging",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "OfferDetails"
       },
       "OrderIn": {
         "properties": {
@@ -25404,6 +26479,67 @@
         ],
         "title": "RetryInput"
       },
+      "Review": {
+        "properties": {
+          "supplier_id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Supplier Id",
+            "default": ""
+          },
+          "rfq_id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Rfq Id",
+            "default": ""
+          },
+          "freight": {
+            "$ref": "#/components/schemas/Freight"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "type": "array",
+            "maxItems": 10000,
+            "title": "Rows"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "rows"
+        ],
+        "title": "Review"
+      },
+      "ReviewCommand": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "save",
+              "post"
+            ],
+            "title": "Action"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/Review"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "action",
+          "version",
+          "draft"
+        ],
+        "title": "ReviewCommand"
+      },
       "ReviewDecision": {
         "properties": {
           "idempotency_key": {
@@ -25458,6 +26594,92 @@
           "reason"
         ],
         "title": "ReviewDecision"
+      },
+      "ReviewItem": {
+        "properties": {
+          "source_index": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Index"
+          },
+          "catalog_action": {
+            "type": "string",
+            "enum": [
+              "",
+              "product",
+              "packing"
+            ],
+            "title": "Catalog Action",
+            "default": ""
+          },
+          "source_version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Version"
+          },
+          "details": {
+            "$ref": "#/components/schemas/OfferDetails"
+          },
+          "source_request_item_id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Source Request Item Id",
+            "default": ""
+          },
+          "nomenclature_id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Nomenclature Id",
+            "default": ""
+          },
+          "packing_id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Packing Id",
+            "default": ""
+          },
+          "quantity": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Quantity",
+            "default": ""
+          },
+          "unit_price": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Unit Price",
+            "default": ""
+          },
+          "currency_id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Currency Id",
+            "default": ""
+          },
+          "delivery_days": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Delivery Days",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ReviewItem"
       },
       "RfqIn": {
         "properties": {
@@ -27171,6 +28393,17 @@
           "has_more": {
             "type": "boolean",
             "title": "Has More"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
           },
           "sources": {
             "items": {

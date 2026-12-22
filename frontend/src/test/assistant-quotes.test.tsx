@@ -68,6 +68,7 @@ it('keeps package amounts in a reviewed draft and requires verification for othe
     payment_terms: 'Отсрочка 10 дней',
     warnings: ['Строки считаны из таблицы. Проверьте условия оплаты по исходнику.'],
     items: [
+      { ...document.items[0], article: 'NO-PRICE', unit_price: null, draft_unit_price: null },
       { ...document.items[0], unit_price: '160', draft_unit_price: '160', unit_price_rub: '160' },
       {
         ...document.items[0],
@@ -114,7 +115,7 @@ it('keeps package amounts in a reviewed draft and requires verification for othe
         answer: 'По этому КП срок поставки — 5 дней.',
         sources: [{ label: 'Другое предложение.pdf', href: '/api/v1/files/quote-2/download' }],
       };
-    if (path === '/requests/request/quote-sheets') return { id: 'confirmed-quote' };
+    if (path.endsWith('/review')) return { version: 2 };
     if (path.startsWith('/nomenclatures/item/packings'))
       return { items: [{ id: 'pack', display_name: '1 шт.' }] };
     if (path.startsWith('/nomenclatures')) return { items: [{ id: 'item', name: 'Колба' }] };
@@ -170,42 +171,78 @@ it('keeps package amounts in a reviewed draft and requires verification for othe
   expect(screen.getByText('800 RUB · за единицу массы')).toBeVisible();
   expect(screen.getByText('Acme Chemicals')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Проверить черновик квоты' }));
-  expect(await screen.findByLabelText('Цена, строка 2')).toHaveValue('');
-  expect(screen.getByLabelText('Количество, строка 2')).toHaveValue(null);
+  expect(await screen.findByLabelText('Цена, строка 1')).toHaveValue('');
+  expect(screen.getByLabelText('Цена, строка 2')).toHaveValue('160');
+  expect(screen.getByLabelText('Цена, строка 3')).toHaveValue('');
+  fireEvent.click(screen.getByLabelText('Подробности, строка 3'));
+  expect(screen.getByLabelText('Количество, строка 3')).toHaveValue(null);
   expect(screen.getByText('Производитель по КП: Acme Chemicals')).toBeVisible();
   expect(screen.getByText('Количество по КП 5 · единиц объёма')).toBeVisible();
   expect(screen.getByText('Цена по КП 800 RUB · за единицу массы')).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Сохранить квоту' }));
-  expect(api).not.toHaveBeenCalledWith('/requests/request/quote-sheets', expect.anything());
-  const consent = vi.spyOn(window, 'confirm').mockReturnValue(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
-  consent.mockRestore();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Проверить черновик квоты' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Общий производитель' }));
+  fireEvent.change(screen.getByLabelText('Общий производитель'), { target: { value: 'USP' } });
+  fireEvent.click(screen.getByText('Заполнить пустые · 2'));
+  expect(screen.getByLabelText('Производитель, строка 3')).toHaveValue('Acme Chemicals');
+  expect(screen.getByLabelText('Производитель, строка 1')).toHaveValue('USP');
+  fireEvent.click(screen.getByLabelText('Удалить строку 1'));
+  expect(screen.getByLabelText('Цена, строка 1')).toHaveValue('160');
+  fireEvent.click(screen.getByText('Вернуть строку 1'));
+  expect(screen.getByLabelText('Артикул, строка 1')).toHaveValue('NO-PRICE');
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить и провести' }));
+  expect(api).not.toHaveBeenCalledWith(expect.stringMatching(/review$/), expect.anything());
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }));
+  expect(await screen.findByText('Черновик сохранён')).toBeVisible();
+  expect(api).toHaveBeenCalledWith(
+    '/ai/requests/request/jobs/analysis/files/quote-2/review',
+    expect.objectContaining({
+      body: expect.objectContaining({
+        action: 'save',
+        version: 1,
+        draft: expect.objectContaining({
+          rows: expect.arrayContaining([
+            expect.objectContaining({
+              source_index: 0,
+              unit_price: '',
+              details: expect.objectContaining({ manufacturer: 'USP' }),
+            }),
+          ]),
+        }),
+      }),
+    }),
+  );
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Закрыть', { selector: 'button' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Проверить черновик квоты' }));
   expect(await screen.findByLabelText('Цена, строка 1')).toHaveValue('120');
-  expect(api).not.toHaveBeenCalledWith('/requests/request/quote-sheets', expect.anything());
-
   fireEvent.change(screen.getByLabelText('Цена, строка 1'), { target: { value: '125.30' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Сохранить квоту' }));
+  fireEvent.change(screen.getByLabelText('Производитель, строка 1'), {
+    target: { value: 'Test brand' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить и провести' }));
   await waitFor(() => expect(save).toHaveBeenCalledOnce());
   expect(api).toHaveBeenCalledWith(
-    '/requests/request/quote-sheets',
+    '/ai/requests/request/jobs/analysis/files/quote-1/review',
     expect.objectContaining({
-      method: 'POST',
-      body: {
-        supplier_id: 'supplier',
-        items: [
-          {
-            source_request_item_id: 'position',
-            nomenclature_id: 'item',
-            packing_id: 'pack',
-            quantity: '2',
-            unit_price: '125.30',
-            currency_id: 'rub',
-            delivery_days: 5,
-          },
-        ],
-      },
+      body: expect.objectContaining({
+        action: 'post',
+        version: 1,
+        draft: expect.objectContaining({
+          supplier_id: 'supplier',
+          rows: [
+            expect.objectContaining({
+              source_request_item_id: 'position',
+              nomenclature_id: 'item',
+              packing_id: 'pack',
+              quantity: '2',
+              unit_price: '125.30',
+              currency_id: 'rub',
+              delivery_days: '5',
+              details: expect.objectContaining({ manufacturer: 'Test brand' }),
+            }),
+          ],
+        }),
+      }),
     }),
   );
   expect(api).not.toHaveBeenCalledWith(

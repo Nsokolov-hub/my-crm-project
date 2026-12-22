@@ -140,20 +140,19 @@ it('filters the position selection by the supplier mailing group and invalidates
   await screen.findByText('sales@example.com');
   fireEvent.click(screen.getByRole('button', { name: 'Предпросмотр' }));
   await screen.findByRole('button', { name: /Отправить отдельные письма/ });
-  fireEvent.change(screen.getByLabelText('Группа отправки запроса'), { target: { value: '2' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Только группа 2' }));
   expect(
     screen.queryByRole('button', { name: /Отправить отдельные письма/ }),
   ).not.toBeInTheDocument();
-  expect(screen.queryByRole('checkbox', { name: 'Включить позицию Позиция 1' })).toBeNull();
+  expect(screen.getByRole('checkbox', { name: 'Включить позицию Позиция 1' })).not.toBeChecked();
   expect(screen.getByRole('checkbox', { name: 'Включить позицию Позиция 2' })).toBeChecked();
-  expect(screen.getByRole('checkbox', { name: 'Включить позицию Позиция 3' })).not.toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Включить позицию Позиция 3' })).toBeChecked();
+  fireEvent.click(screen.getByRole('checkbox', { name: '1 — выбрать всю группу' }));
+  expect(screen.getByRole('checkbox', { name: 'Включить позицию Позиция 1' })).toBeChecked();
   fireEvent.click(screen.getByRole('button', { name: 'Снять все' }));
   expect(screen.getByRole('button', { name: 'Предпросмотр' })).toBeDisabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Выбрать все' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Только группа 2' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Включить позицию Позиция 2' }));
-  fireEvent.change(screen.getByLabelText('Группа отправки запроса'), { target: { value: '1' } });
-  expect(screen.getByRole('checkbox', { name: 'Включить позицию Позиция 1' })).toBeChecked();
-  fireEvent.change(screen.getByLabelText('Группа отправки запроса'), { target: { value: '2' } });
   fireEvent.click(screen.getByRole('button', { name: 'Предпросмотр' }));
   fireEvent.click(await screen.findByRole('button', { name: /Отправить отдельные письма/ }));
   await waitFor(() =>
@@ -234,4 +233,53 @@ it('shows supplier and delivery days next to saved calculation positions', async
   expect(screen.getByText('Aozeal')).toBeVisible();
   expect(screen.getByText('Срок поставки, дней')).toBeVisible();
   expect(screen.getByText('35')).toBeVisible();
+});
+
+it('selects all eligible quotes in a shipment group and can combine or isolate groups', async () => {
+  const requestId = 'group-calculation';
+  const quotes = [
+    {
+      id: 'a',
+      nomenclature_name: 'Альфа',
+      rfq_group: 'Синтез',
+      quantity: '1',
+      request_packings: '3',
+    },
+    {
+      id: 'b',
+      nomenclature_name: 'Бета',
+      rfq_group: 'Синтез',
+      quantity: '1',
+      request_packings: '2',
+    },
+    { id: 'c', nomenclature_name: 'Гамма', rfq_group: 'Стандарты', quantity: '1' },
+    {
+      id: 'd',
+      nomenclature_name: 'Дельта',
+      rfq_group: 'Синтез',
+      quantity: '1',
+      restriction: { blocked: true },
+    },
+  ];
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path.startsWith('/requests/' + requestId + '/quote-items')) return { items: quotes };
+    return { items: [] };
+  });
+  render(
+    <MemoryRouter>
+      <RequestCalculations request={{ id: requestId, version: 1 }} />
+    </MemoryRouter>,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: /Новый расчёт/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Только группа Синтез' }));
+  expect(screen.getByLabelText('Выбрать Альфа')).toBeChecked();
+  expect(screen.getByLabelText('Выбрать Бета')).toBeChecked();
+  expect(screen.getByLabelText('Выбрать Гамма')).not.toBeChecked();
+  expect(screen.getByLabelText('Выбрать Дельта')).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Стандарты — выбрать всю группу' }));
+  expect(screen.getByLabelText('Выбрать Гамма')).toBeChecked();
+  expect(screen.getByLabelText('Выбрать Альфа')).toBeChecked();
+  fireEvent.click(screen.getByRole('button', { name: 'Только группа Стандарты' }));
+  expect(screen.getByLabelText('Выбрать Альфа')).not.toBeChecked();
+  expect(screen.getByLabelText('Выбрать Гамма')).toBeChecked();
 });

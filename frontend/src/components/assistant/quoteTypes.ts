@@ -11,6 +11,13 @@ export type AssistantQuoteBasis = 'package' | 'mass' | 'volume' | 'other';
 export type AssistantQuoteRow = {
   name: string | null;
   manufacturer?: string | null;
+  manufacturer_source?: 'supplier' | 'catalog' | 'document' | null;
+  transport_hazard?: string | null;
+  catalog_hazard?: string | null;
+  product_group?: string | null;
+  catalog_group?: string | null;
+  storage_temperature?: string | null;
+  catalog_temperature?: string | null;
   article: string | null;
   cas: string | null;
   packaging: string | null;
@@ -33,7 +40,57 @@ export type AssistantQuoteRow = {
   unit_price_rub: string | null;
 };
 
+export type OfferDetails = Record<
+  | 'article'
+  | 'manufacturer'
+  | 'product_group'
+  | 'storage_temperature'
+  | 'transport_hazard'
+  | 'name'
+  | 'cas'
+  | 'packaging',
+  string
+>;
+export type ReviewItem = {
+  catalog_action?: '' | 'product' | 'packing';
+  source_version?: number | null;
+  source_index: number | null;
+  details: OfferDetails;
+  source_request_item_id: string;
+  nomenclature_id: string;
+  packing_id: string;
+  quantity: string;
+  unit_price: string;
+  currency_id: string;
+  delivery_days: string;
+};
+export type QuoteDraft = ReviewItem & {
+  key: number;
+  original?: AssistantQuoteRow;
+  historyHint?: string;
+};
+export type FreightDraft = {
+  enabled: boolean;
+  amount: string;
+  currency_id: string;
+  comment: string;
+};
+export type ReviewDraft = {
+  supplier_id: string;
+  rfq_id: string;
+  freight: FreightDraft;
+  rows: ReviewItem[];
+};
+
 export type AssistantQuoteDocument = {
+  job_id?: string;
+  review_version?: number;
+  review?: {
+    draft: ReviewDraft;
+    updated_at: string;
+    quote_id?: string;
+    quote_number?: string;
+  } | null;
   file_id: string;
   filename: string;
   supplier: string | null;
@@ -56,7 +113,13 @@ export type AssistantQuoteJob = {
   id: string;
   status: JobStatus;
   created_at: string;
-  files: { id: string; name: string; status: JobStatus; error?: string | null }[];
+  files: {
+    review_status?: 'draft' | 'posted' | null;
+    id: string;
+    name: string;
+    status: JobStatus;
+    error?: string | null;
+  }[];
   result?: {
     documents: AssistantQuoteDocument[];
     groups: AssistantQuoteGroup[];

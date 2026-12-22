@@ -282,6 +282,7 @@ class QuoteSheet(Entity):
 
 class QuoteItem(Entity):
     __tablename__ = 'quote_items'
+    offer_details: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
     __table_args__ = (
         CheckConstraint('quantity > 0 AND unit_price >= 0'),
@@ -346,3 +347,22 @@ class TableImport(Entity):
     summary: Mapped[dict[str, Any]] = mapped_column(JSON)
     status: Mapped[str] = mapped_column(String(20), default='preview')
     result: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+
+
+class RestrictedSubstance(Entity):
+    __tablename__ = 'restricted_substances'
+
+    cas: Mapped[str] = mapped_column(String(12), unique=True)
+    name: Mapped[str] = mapped_column(String(400))
+    formula: Mapped[str] = mapped_column(String(250), default='')
+    synonyms: Mapped[str] = mapped_column(Text, default='')
+    comment: Mapped[str] = mapped_column(Text, default='')
+
+
+class RestrictionDecision(Entity):
+    __tablename__ = 'restriction_decisions'
+
+    request_id: Mapped[str] = mapped_column(ForeignKey('requests.id'), unique=True)
+    reviewer_id: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    positions: Mapped[dict[str, str]] = mapped_column(JSON)

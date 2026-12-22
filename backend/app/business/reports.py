@@ -22,60 +22,70 @@ router = APIRouter(tags=["Платёжный календарь и заказы 
 
 @router.get("/analytics/sales-managers")
 def manager_report(db: DB, user: Actor, from_date: date, to_date: date):
+    return sales_by_manager(db, user, from_date, to_date)
+
+
+def sales_by_manager(db, user, from_date: date, to_date: date):
     require_permission(db, user, "analytics.read")
     require_permission(db, user, "finance.profit.read")
     start = datetime.combine(from_date, datetime.min.time(), ZoneInfo(settings.company_timezone))
     end = datetime.combine(
         to_date + timedelta(days=1), datetime.min.time(), ZoneInfo(settings.company_timezone)
     )
-    requests = db.scalars(
-        select(CRMRequest).where(
+    # Reuse each snapshot once and avoid a round trip per confirmed request and position.
+    rows = db.execute(
+        select(CRMRequest.owner_id, User.name, Execution, CommercialDocument.currency, Calculation)
+        .select_from(CRMRequest)
+        .join(User, User.id == CRMRequest.owner_id)
+        .join(Execution, Execution.request_id == CRMRequest.id)
+        .join(CommercialDocument, CommercialDocument.id == Execution.proposal_id)
+        .join(Calculation, Calculation.id == CommercialDocument.calculation_id)
+        .where(
+            Execution.quantity > Execution.cancelled_quantity,
             request_predicate(db, user),
             CRMRequest.is_test.is_(False),
             CRMRequest.sale_confirmed_at >= start,
             CRMRequest.sale_confirmed_at < end,
         )
-    ).all()
+    )
     totals = {}
-    for request in requests:
-        for ex in db.scalars(select(Execution).where(Execution.request_id == request.id)):
-            if ex.quantity <= ex.cancelled_quantity:
-                continue
-            doc = db.get(CommercialDocument, ex.proposal_id)
-            calc = db.get(Calculation, doc.calculation_id)
-            source = next(line for line in calc.snapshot["lines"] if line["line_id"] == ex.line_id)
-            ratio = (ex.quantity - ex.cancelled_quantity) / dec(source["quantity"])
-            key = (request.owner_id, doc.currency)
-            totals.setdefault(
-                key,
-                {
-                    "id": request.owner_id + doc.currency,
-                    "manager": db.get(User, request.owner_id).name,
-                    "currency": doc.currency,
-                    "sales": Decimal(0),
-                    "sale_net": Decimal(0),
-                    "cost": Decimal(0),
-                },
+    indexes = {}
+    for owner_id, name, ex, currency, calc in rows:
+        if calc.id not in indexes:
+            indexes[calc.id] = {line["line_id"]: line for line in calc.snapshot["lines"]}
+        source = indexes[calc.id][ex.line_id]
+        ratio = (ex.quantity - ex.cancelled_quantity) / dec(source["quantity"])
+        key = (owner_id, currency)
+        totals.setdefault(
+            key,
+            {
+                "id": owner_id + currency,
+                "manager": name,
+                "currency": currency,
+                "sales": Decimal(0),
+                "sale_net": Decimal(0),
+                "cost": Decimal(0),
+            },
+        )
+        row = totals[key]
+        row["sales"] += dec(source["total"]) * ratio
+        row["sale_net"] += dec(source["net"]) * ratio
+        cost = dec(source.get("detail", {}).get("cost", "0")) * ratio
+        if calc.snapshot.get("management_currency", currency) != currency:
+            rate = next(
+                (
+                    dec(r.get("management_per_unit", r.get("rate")))
+                    for r in calc.snapshot.get("rates", [])
+                    if r["currency"] == currency
+                ),
+                None,
             )
-            row = totals[key]
-            row["sales"] += dec(source["total"]) * ratio
-            row["sale_net"] += dec(source["net"]) * ratio
-            cost = dec(source.get("detail", {}).get("cost", "0")) * ratio
-            if calc.snapshot.get("management_currency", doc.currency) != doc.currency:
-                rate = next(
-                    (
-                        dec(r.get("management_per_unit", r.get("rate")))
-                        for r in calc.snapshot.get("rates", [])
-                        if r["currency"] == doc.currency
-                    ),
-                    None,
+            if not rate:
+                error(
+                    "REPORT_RATE_REQUIRED", "В старом расчёте отсутствует курс валюты продажи для отчёта"
                 )
-                if not rate:
-                    error(
-                        "REPORT_RATE_REQUIRED", "В старом расчёте отсутствует курс валюты продажи для отчёта"
-                    )
-                cost /= rate
-            row["cost"] += cost
+            cost /= rate
+        row["cost"] += cost
     for row in totals.values():
         row["gross_profit"] = row["sale_net"] - row["cost"]
         row.update(profitability_metrics(row["gross_profit"], row["sale_net"], row["cost"]))
