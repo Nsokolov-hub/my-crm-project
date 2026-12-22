@@ -912,11 +912,11 @@
     font-variant-numeric: tabular-nums;
 
     &.remaining {
-      color: #a15c07;
+      color: var(--theme-warning, #a15c07);
     }
 
     &.covered {
-      color: #18794e;
+      color: var(--theme-success, #18794e);
     }
 
     small {

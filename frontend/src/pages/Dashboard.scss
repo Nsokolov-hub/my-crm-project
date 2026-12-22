@@ -31,8 +31,8 @@
 }
 
 .work-overview .metric-card:hover {
-  border-color: var(--theme-accent, #6048c9);
-  background-color: var(--theme-surface-alt, #faf9fc);
+  border-color: var(--theme-accent, #3ee0a0);
+  background-color: var(--theme-surface-alt, #1a2740);
 }
 
 .work-overview .metric-card > div {
@@ -109,7 +109,14 @@
 }
 
 .work-overview .funnel i {
-  background: var(--theme-accent, #6048c9);
+  background: var(--theme-accent, #3ee0a0);
+  border-radius: 999px;
+}
+
+.work-overview .funnel > a > div {
+  background: var(--theme-canvas, #0c1422);
+  border-radius: 999px;
+  height: 10px;
 }
 
 @media (width < 768px) {

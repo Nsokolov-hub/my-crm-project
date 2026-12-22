@@ -13,8 +13,8 @@
     min-height: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom));
     padding: 3px max(6px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom))
       max(6px, env(safe-area-inset-left));
-    border-top: 1px solid var(--theme-border, #dfe4ec);
-    background: var(--theme-surface, #fff);
+    border-top: 1px solid var(--theme-border, #24344c);
+    background: var(--theme-sidebar, var(--theme-surface, #0e1728));
   }
 
   .mobile-bottom-nav > a,

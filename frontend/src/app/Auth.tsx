@@ -59,7 +59,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     const previousColor = themeColor?.content;
     root.dataset.theme = 'custom';
-    if (themeColor) themeColor.content = '#171d19';
+    if (themeColor) themeColor.content = '#f6f8fb';
     return () => {
       delete root.dataset.theme;
       if (themeColor && previousColor !== undefined) themeColor.content = previousColor;

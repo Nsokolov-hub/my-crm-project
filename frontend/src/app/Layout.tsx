@@ -2,6 +2,7 @@ import {
   Bell,
   BookOpen,
   Building2,
+  CalendarDays,
   ChartNoAxesCombined,
   CircleHelp,
   ClipboardCheck,
@@ -13,6 +14,7 @@ import {
   LogOut,
   Ellipsis,
   Download,
+  Moon,
   PackageCheck,
   MessageSquare,
   Phone,
@@ -21,6 +23,7 @@ import {
   Search,
   Settings2,
   Sparkles,
+  Sun,
   Truck,
   Wallet,
   ClipboardList,
@@ -52,14 +55,14 @@ type NavigationLink = {
   permission?: string | string[];
 };
 
-const chatsLink = {
+const chatsLink: NavigationLink = {
   label: 'Обсуждения',
   mobileLabel: 'Чаты',
   path: '/chats',
   icon: MessageSquare,
   permission: 'chats.use',
 };
-const siteRequestsLink = {
+const siteRequestsLink: NavigationLink = {
   label: 'Заявки с сайта',
   path: '/site-requests',
   icon: Globe,
@@ -68,7 +71,7 @@ const siteRequestsLink = {
 const mobileShortcuts: NavigationLink[] = [chatsLink, siteRequestsLink];
 const mobileShortcutPaths = new Set(mobileShortcuts.map(({ path }) => path));
 
-const links: NavigationLink[] = [
+const tileLinks: NavigationLink[] = [
   {
     label: 'Рабочий стол',
     mobileLabel: 'Сегодня',
@@ -83,7 +86,6 @@ const links: NavigationLink[] = [
     icon: ClipboardList,
     permission: 'requests.read',
   },
-  siteRequestsLink,
   {
     label: 'Клиенты',
     mobileLabel: 'Клиенты',
@@ -91,9 +93,20 @@ const links: NavigationLink[] = [
     icon: Building2,
     permission: 'clients.read',
   },
+  { label: 'Задачи', path: '/tasks', icon: CheckCheck, permission: 'tasks.read' },
+  { label: 'Оплаты', path: '/payments', icon: Wallet, permission: 'requests.read' },
+  { label: 'Согласования', path: '/approvals', icon: ClipboardCheck, permission: 'requests.read' },
+];
+
+const tilePaths = new Set(tileLinks.map(({ path }) => path));
+
+const links: NavigationLink[] = [
+  ...tileLinks.slice(0, 2),
+  siteRequestsLink,
+  tileLinks[2],
   { label: 'Контакты', path: '/contacts', icon: Building2, permission: 'clients.read' },
   { label: 'База обзвона', path: '/calls', icon: Phone, permission: 'clients.read' },
-  { label: 'Задачи', path: '/tasks', icon: CheckCheck, permission: 'tasks.read' },
+  tileLinks[3],
   {
     label: 'ИИ-чат',
     mobileLabel: 'ИИ-чат',
@@ -102,6 +115,7 @@ const links: NavigationLink[] = [
     permission: 'ai.use',
   },
 ];
+
 const operations: NavigationLink[] = [
   {
     label: 'Заказы поставщикам',
@@ -132,10 +146,11 @@ const operations: NavigationLink[] = [
   },
   { label: 'Документы', path: '/documents', icon: FileText, permission: 'requests.read' },
   { label: 'Сертификаты', path: '/certificates', icon: FileBadge, permission: 'catalog.read' },
-  { label: 'Оплаты', path: '/payments', icon: Wallet, permission: 'requests.read' },
-  { label: 'Согласования', path: '/approvals', icon: ClipboardCheck, permission: 'requests.read' },
+  tileLinks[4],
+  tileLinks[5],
   { label: 'Волны поставок', path: '/waves', icon: Truck, permission: 'requests.read' },
 ];
+
 const team: NavigationLink[] = [
   { label: 'Доступ к ИИ', path: '/assistant-access', icon: ShieldCheck, permission: 'ai.manage' },
   {
@@ -146,6 +161,7 @@ const team: NavigationLink[] = [
   },
   chatsLink,
 ];
+
 const accountLinks: NavigationLink[] = [
   { label: 'Настройки', mobileLabel: 'Мой аккаунт', path: '/settings', icon: Settings2 },
   {
@@ -155,6 +171,44 @@ const accountLinks: NavigationLink[] = [
     icon: CircleHelp,
   },
 ];
+
+const routeTitles: Record<string, string> = {
+  '/': 'Рабочий стол',
+  '/requests': 'Заявки',
+  '/site-requests': 'Заявки с сайта',
+  '/clients': 'Клиенты',
+  '/contacts': 'Контакты',
+  '/calls': 'База обзвона',
+  '/tasks': 'Задачи',
+  '/ai-chat': 'ИИ-чат',
+  '/supplier-orders': 'Заказы поставщикам',
+  '/supplier-quotes': 'Распознавание КП',
+  '/payment-calendar': 'Платёжный календарь',
+  '/employee-absences': 'Отсутствие сотрудников',
+  '/restrictions': 'Список запретов',
+  '/catalog': 'Номенклатура',
+  '/manufacturers': 'Производители',
+  '/stock-catalog': 'Каталог наличия',
+  '/documents': 'Документы',
+  '/certificates': 'Сертификаты',
+  '/payments': 'Оплаты',
+  '/approvals': 'Согласования',
+  '/waves': 'Волны поставок',
+  '/assistant-access': 'Доступ к ИИ',
+  '/analytics': 'Аналитика',
+  '/chats': 'Обсуждения',
+  '/notifications': 'Уведомления',
+  '/settings': 'Настройки',
+  '/guide': 'Помощь и процессы',
+};
+
+function currentPageTitle(pathname: string) {
+  if (pathname.startsWith('/requests/')) return 'Заявка';
+  if (pathname.startsWith('/clients/')) return 'Контрагент';
+  if (pathname.startsWith('/waves/')) return 'Волна поставок';
+  if (pathname.startsWith('/analytics/')) return 'Отчёт';
+  return routeTitles[pathname] ?? 'Реактив CRM';
+}
 
 export function Layout() {
   return (
@@ -175,6 +229,13 @@ function WorkspaceLayout() {
   const mobile = useMobileViewport();
   const [more, setMore] = useState(false);
   const [installHelp, setInstallHelp] = useState(false);
+  const [themeBusy, setThemeBusy] = useState(false);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+    Работа: true,
+    Операции: true,
+    Команда: true,
+    Аккаунт: true,
+  });
   const installMode = useInstallMode();
   function closeMore() {
     setMore(false);
@@ -189,8 +250,27 @@ function WorkspaceLayout() {
     return () => window.removeEventListener('crm:notifications-read', refreshNotifications);
   }, [refreshNotifications]);
   const name = auth.session?.user.name || 'Сотрудник';
+  const initials = name
+    .split(' ')
+    .filter(Boolean)
+    .map((v) => v[0])
+    .slice(0, 2)
+    .join('');
+  const isLightTheme = auth.session?.appearance_theme === 'custom';
+  async function toggleTheme() {
+    if (themeBusy) return;
+    setThemeBusy(true);
+    try {
+      await auth.saveAppearance(isLightTheme ? 'basic' : 'custom');
+    } catch {
+      /* ignore transient save errors */
+    } finally {
+      setThemeBusy(false);
+    }
+  }
   const allowed = (permission?: string | string[]) =>
     !permission || [permission].flat().some((code) => auth.can(code));
+  const availableTiles = tileLinks.filter((link) => allowed(link.permission));
   const availableLinks = links.filter((link) => allowed(link.permission));
   const availableOperations = operations.filter((link) => allowed(link.permission));
   const canRecognizeQuotes =
@@ -207,6 +287,24 @@ function WorkspaceLayout() {
     });
   }
   const availableTeam = team.filter((link) => allowed(link.permission));
+  const sidebarGroups = [
+    {
+      label: 'Работа',
+      links: availableLinks.filter(({ path }) => !tilePaths.has(path)),
+    },
+    {
+      label: 'Операции',
+      links: availableOperations.filter(({ path }) => !tilePaths.has(path)),
+    },
+    {
+      label: 'Команда',
+      links: availableTeam,
+    },
+    {
+      label: 'Аккаунт',
+      links: accountLinks,
+    },
+  ].filter((group) => group.links.length > 0);
   const dockLinks = mobileShortcuts.filter((link) => allowed(link.permission));
   const dockHasActiveLink = dockLinks.some(
     ({ path }) => location.pathname === path || location.pathname.startsWith(`${path}/`),
@@ -235,6 +333,8 @@ function WorkspaceLayout() {
     if (event.kind === 'notification' || event.kind === 'resync') refreshNotifications();
     if (event.kind === 'chat' || event.kind === 'resync') refreshChats();
   });
+  const pageTitle = currentPageTitle(location.pathname);
+
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">
@@ -244,64 +344,86 @@ function WorkspaceLayout() {
         <aside className="sidebar">
           <NavLink to="/" className="brand">
             <span className="brand-symbol">
-              <FlaskConical size={23} />
+              <FlaskConical size={19} />
             </span>
             <span>
-              реактив<span className="brand-crm"> CRM</span>
+              Реактив<span className="brand-crm"> CRM</span>
             </span>
           </NavLink>
-          <nav aria-label="Основная навигация">
-            <span className="nav-label">Работа</span>
-            {availableLinks.map(({ label, path, icon: Icon }) => (
-              <NavLink key={path} to={path} end={path === '/'}>
-                <Icon size={19} />
-                {label}
-              </NavLink>
-            ))}
-            {availableOperations.length > 0 && (
-              <>
-                <span className="nav-label">Операции</span>
-                {availableOperations.map(({ label, path, icon: Icon }) => (
-                  <NavLink key={path} to={path}>
-                    <Icon size={19} />
-                    {label}
-                  </NavLink>
-                ))}
-              </>
-            )}
-            {availableTeam.length > 0 && <span className="nav-label">Команда</span>}
-            {availableTeam.map(({ label, path, icon: Icon }) => (
-              <NavLink key={path} to={path}>
-                <Icon size={19} />
-                {label}
-                {path === '/chats' && unreadChats > 0 && (
-                  <span className="nav-unread-badge" aria-label={`Непрочитанных: ${unreadChats}`}>
-                    {unreadChats > 99 ? '99+' : unreadChats}
-                  </span>
-                )}
-              </NavLink>
-            ))}
-          </nav>
-          <div className="sidebar-bottom">
-            {accountLinks.map(({ label, path, icon: Icon }) => (
-              <NavLink key={path} to={path}>
-                <Icon size={19} />
-                {label}
-              </NavLink>
-            ))}
+          <div className="sidebar-scroll">
+            <nav aria-label="Основная навигация">
+              {availableTiles.length > 0 && (
+                <div className="nav-tiles">
+                  {availableTiles.map(({ label, path, icon: Icon }) => (
+                    <NavLink key={path} to={path} end={path === '/'} className="nav-tile">
+                      <Icon size={18} />
+                      <span>{label}</span>
+                    </NavLink>
+                  ))}
+                </div>
+              )}
+              {sidebarGroups.map((group) => {
+                const isOpen = openGroups[group.label] ?? true;
+                return (
+                  <div key={group.label} className="nav-group">
+                    <button
+                      type="button"
+                      className="nav-group-btn"
+                      aria-expanded={isOpen}
+                      onClick={() =>
+                        setOpenGroups((state) => ({ ...state, [group.label]: !isOpen }))
+                      }
+                    >
+                      <span>{group.label}</span>
+                      <span aria-hidden="true">{isOpen ? '–' : '+'}</span>
+                    </button>
+                    {isOpen && (
+                      <div className="nav-group-links">
+                        {group.links.map(({ label, path }) => (
+                          <NavLink key={path} to={path} className="nav-link">
+                            <span className="nav-dot" aria-hidden="true" />
+                            <span className="nav-link-text">{label}</span>
+                            {path === '/chats' && unreadChats > 0 && (
+                              <span
+                                className="nav-unread-badge"
+                                aria-label={`Непрочитанных: ${unreadChats}`}
+                              >
+                                {unreadChats > 99 ? '99+' : unreadChats}
+                              </span>
+                            )}
+                          </NavLink>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </nav>
           </div>
+          <NavLink className="user-card" to="/settings" aria-label={`Мой аккаунт, ${name}`}>
+            <span className="avatar" aria-hidden="true">
+              {initials}
+            </span>
+            <span className="user-card-meta">
+              <strong>{name}</strong>
+              <small>Мой аккаунт</small>
+            </span>
+          </NavLink>
         </aside>
       )}
       <div className="main-shell">
         <header className="topbar">
           <NavLink to="/" className="brand mobile-brand">
             <span className="brand-symbol">
-              <FlaskConical size={21} />
+              <FlaskConical size={19} />
             </span>
             <span>
-              реактив<span className="brand-crm"> CRM</span>
+              Реактив<span className="brand-crm"> CRM</span>
             </span>
           </NavLink>
+          <p className="topbar-crumb" aria-hidden="true">
+            Главная / <b>{pageTitle}</b>
+          </p>
           {auth.can('requests.read') && (
             <form
               className="global-search"
@@ -310,7 +432,7 @@ function WorkspaceLayout() {
                 navigate(`/requests?q=${encodeURIComponent(search)}`);
               }}
             >
-              <Search size={17} />
+              <Search size={16} />
               <input
                 aria-label="Поиск заявок"
                 placeholder="Поиск заявок…"
@@ -321,33 +443,39 @@ function WorkspaceLayout() {
             </form>
           )}
           <div className="topbar-actions">
+            <button
+              type="button"
+              className="icon-button theme-toggle-button"
+              disabled={themeBusy}
+              title={isLightTheme ? 'Переключить на тёмную тему' : 'Переключить на светлую тему'}
+              aria-label={isLightTheme ? 'Тёмная тема' : 'Светлая тема'}
+              onClick={() => void toggleTheme()}
+            >
+              {isLightTheme ? <Moon size={17} /> : <Sun size={17} />}
+            </button>
+            <NavLink className="icon-button" to="/payment-calendar" aria-label="Календарь">
+              <CalendarDays size={17} />
+            </NavLink>
             <NavLink className="icon-button" to="/guide" aria-label="Руководство">
-              <BookOpen size={19} />
+              <BookOpen size={17} />
             </NavLink>
             <NavLink
               className="icon-button notification-button"
               to="/notifications"
               aria-label={`Уведомления, непрочитанных: ${notifications.data?.unread || 0}`}
             >
-              <Bell size={20} />
+              <Bell size={18} />
               {Boolean(notifications.data?.unread) && (
                 <span className="nav-unread-badge">{notifications.data?.unread}</span>
               )}
             </NavLink>
-            <span className="topbar-divider" />
-            <NavLink className="user-info" to="/settings" aria-label={`Мой аккаунт, ${name}`}>
-              <span className="avatar" aria-hidden="true">
-                {name
-                  .split(' ')
-                  .map((v) => v[0])
-                  .slice(0, 2)
-                  .join('')}
-              </span>
-              <span>
-                <strong>{name}</strong>
-                <small>Мой аккаунт</small>
-              </span>
-            </NavLink>
+            {mobile && (
+              <NavLink className="user-info" to="/settings" aria-label={`Мой аккаунт, ${name}`}>
+                <span className="avatar" aria-hidden="true">
+                  {initials}
+                </span>
+              </NavLink>
+            )}
             <button
               className="icon-button"
               title="Завершить сеанс"

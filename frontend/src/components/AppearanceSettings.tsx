@@ -33,6 +33,34 @@ export function AppearanceSettings() {
           if (!busy && theme !== current) void save();
         }}
       >
+        <div className="theme-pick" role="group" aria-label="Предпросмотр темы">
+          <button
+            type="button"
+            disabled={busy}
+            className={`theme-pick-card${theme === 'basic' ? ' is-selected' : ''}`}
+            onClick={() => setSelection('basic')}
+          >
+            <span className="theme-swatch theme-swatch-dark" aria-hidden="true">
+              <span className="theme-swatch-side" />
+              <span className="theme-swatch-body" />
+            </span>
+            <strong>Тёмная тема</strong>
+            <small>Тёмно-синий фон, мятный акцент</small>
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            className={`theme-pick-card${theme === 'custom' ? ' is-selected' : ''}`}
+            onClick={() => setSelection('custom')}
+          >
+            <span className="theme-swatch theme-swatch-light" aria-hidden="true">
+              <span className="theme-swatch-side" />
+              <span className="theme-swatch-body" />
+            </span>
+            <strong>Светлая тема</strong>
+            <small>Светлый интерфейс, изумрудный акцент</small>
+          </button>
+        </div>
         <div className="appearance-settings">
           <label className="field">
             Вариант оформления
@@ -43,8 +71,8 @@ export function AppearanceSettings() {
                 setSelection(event.target.value === 'custom' ? 'custom' : 'basic')
               }
             >
-              <option value="basic">Базовый</option>
-              <option value="custom">Кастомный · чёрно-зелёный</option>
+              <option value="basic">Тёмная · тёмно-синяя с мятным</option>
+              <option value="custom">Светлая · с мятным акцентом</option>
             </select>
           </label>
           <Button type="submit" disabled={theme === current} busy={busy}>
