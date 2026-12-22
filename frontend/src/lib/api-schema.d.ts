@@ -4876,6 +4876,8 @@ export interface components {
             file_id?: string | null;
             /** Thread Id */
             thread_id?: string | null;
+            /** Page Path */
+            page_path?: string | null;
             /** Web Search */
             web_search?: boolean | null;
             /** Messages */
@@ -5656,6 +5658,8 @@ export interface components {
             file_id?: string | null;
             /** Thread Id */
             thread_id?: string | null;
+            /** Page Path */
+            page_path?: string | null;
         };
         /** ConvertInput */
         ConvertInput: {

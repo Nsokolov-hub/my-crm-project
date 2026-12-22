@@ -3,6 +3,7 @@
 import base64
 import io
 import re
+import time
 from collections import deque
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -53,10 +54,12 @@ PROMPT = (
     'quantity — заказанное количество, например 3 для «3 уп». '
     'unit_price — явно указанная цена за единицу; итоговую сумму не используй. '
     'quantity и unit_price запиши десятичными строками без единиц и без разделителей тысяч. '
-    'quantity_basis и price_basis: package — за упаковку или штучный товар, mass — за кг/г, '
-    'volume — за л/мл, other — другое явное основание, иначе null. '
-    'При отдельных Packsize, Qty и цене за упаковку укажи package для количества и цены. '
-    'Фасовка сама по себе не задаёт основание количества и цены. '
+    'quantity_basis и price_basis: package — за упаковку/флакон/ампулу/штучный товар, mass — только если цена/количество '
+    'явно указаны за единицу массы (например EUR/кг или руб/г), volume — только если явно за единицу объёма (например USD/л), '
+    'other — другое явное основание, иначе null. '
+    'ВАЖНО: если у товара есть фасовка (например 2.5 L, 500 g, 100 mg), количество упаковок (Qty = 4) и цена за эту упаковку/флакон, '
+    'укажи package для quantity_basis и price_basis (НЕ volume и НЕ mass). '
+    'Фасовка сама по себе не задаёт основание mass или volume. '
     'currency — только явно указанная исходная валюта по ISO 4217 (может быть указана в заголовке таблицы). '
     'Не выводи валюту из страны или названия поставщика. delivery_days — отдельный положительный срок в днях, '
     'явно указанный для позиции. Читай Time Line, Lead Time, Delivery. Не путай с Payment Term и Validity. '
@@ -73,8 +76,19 @@ DeliveryDays = Annotated[int, Field(ge=1, le=3660)]
 CAS_NUMBER = re.compile(r'\d{2,7}-\d{2}-\d')
 # 63,860 and 1,335,500 are thousands; 4,53,410 and 13,02,662 are the same with two-digit groups.
 GROUPED_NUMBER = re.compile(r'^\d{1,3}(?:,\d{2})*,\d{3}$|^\d{1,3}(?:,\d{3})+$')
+# 1.250,50 or 1.250.000,50 are European thousands with decimal comma.
+EURO_DECIMAL = re.compile(r'^\d{1,3}(?:\.\d{3})+,\d{1,8}$')
+EURO_THOUSANDS = re.compile(r'^\d{1,3}(?:\.\d{3}){2,}$')
 BLANK_NUMBER = {'', '-', '—', '–', 'n/a', 'na', 'null', 'none'}
 CAS_DASHES = str.maketrans({'‐': '-', '‑': '-', '–': '-', '—': '-'})
+CURRENCY_ALIASES = {
+    '€': 'EUR', 'euro': 'EUR', 'евро': 'EUR',
+    '$': 'USD', 'us$': 'USD', 'usd$': 'USD',
+    '₽': 'RUB', 'руб': 'RUB', 'руб.': 'RUB', 'р.': 'RUB', 'rur': 'RUB',
+    '¥': 'CNY', 'rmb': 'CNY', 'юань': 'CNY', 'юаней': 'CNY',
+    '£': 'GBP',
+    '₹': 'INR', 'rs': 'INR', 'rs.': 'INR', 'inr': 'INR',
+}
 
 
 class OfferLine(BaseModel):
@@ -99,16 +113,50 @@ class OfferLine(BaseModel):
     @field_validator('quantity', 'unit_price', mode='before')
     @classmethod
     def plain_number(cls, value: object) -> object:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            value = str(value)
         if not isinstance(value, str):
             return value
-        text = value.replace('\u00a0', '').replace(' ', '')
+        text = value.replace('\u00a0', '').replace(' ', '').strip('€$₽£¥₹')
         if text.lower() in BLANK_NUMBER:
             return None
+        if EURO_DECIMAL.fullmatch(text):
+            return text.replace('.', '').replace(',', '.')
+        if EURO_THOUSANDS.fullmatch(text):
+            return text.replace('.', '')
         if GROUPED_NUMBER.fullmatch(text):
             return text.replace(',', '')
         if text.count(',') == 1 and '.' not in text:
             return text.replace(',', '.')
         return text
+
+    @field_validator('currency', mode='before')
+    @classmethod
+    def normalize_currency(cls, value: object) -> str | None:
+        if not isinstance(value, str):
+            return None
+        cleaned = value.strip()
+        if not cleaned or cleaned.lower() in BLANK_NUMBER:
+            return None
+        mapped = CURRENCY_ALIASES.get(cleaned.casefold())
+        if mapped:
+            return mapped
+        upper = cleaned.upper()
+        return upper if re.fullmatch(r'[A-Z]{3}', upper) else None
+
+    @field_validator('delivery_days', mode='before')
+    @classmethod
+    def normalize_delivery_days(cls, value: object) -> int | None:
+        if value is None or isinstance(value, bool):
+            return None
+        if isinstance(value, int):
+            return value if 1 <= value <= 3660 else None
+        if isinstance(value, str):
+            text = value.strip()
+            if text.isdigit():
+                days = int(text)
+                return days if 1 <= days <= 3660 else None
+        return None
 
     @field_validator('cas')
     @classmethod
@@ -150,14 +198,33 @@ def configured() -> bool:
         return False
 
 
-def model_options() -> dict[str, Any]:
-    # Qwen chat templates provide a separate switch for thinking. Keep structured final responses fast.
-    options: dict[str, Any] = {'reasoning_effort': 'none'}
-    if 'qwen' in settings.crm_ai_model.casefold():
+def model_options(*, complex_task: bool = False) -> dict[str, Any]:
+    # Reuse prompt KV cache across multi-turn chats and multi-page quotes on llama-server.
+    options: dict[str, Any] = {
+        'reasoning_effort': 'low' if complex_task else 'none',
+        'cache_prompt': True,
+    }
+    if not complex_task and 'qwen' in settings.crm_ai_model.casefold():
         options['chat_template_kwargs'] = {'enable_thinking': False}
-    if 'qwen4' in settings.crm_ai_model.casefold():
-        options['cache_prompt'] = True
     return options
+
+
+def post_chat_completion(client: httpx.Client, payload: dict[str, Any]) -> httpx.Response:
+    """POST to chat/completions with a single short retry on transient SSH tunnel drops."""
+    for attempt in range(2):
+        try:
+            response = client.post('chat/completions', json=payload)
+            if response.status_code in (502, 503, 504) and attempt == 0:
+                time.sleep(1.0)
+                continue
+            response.raise_for_status()
+            return response
+        except (httpx.ConnectError, httpx.RemoteProtocolError):
+            if attempt == 0:
+                time.sleep(1.0)
+                continue
+            raise
+    raise RuntimeError('Unreachable')
 
 
 def check_image_resolution(data: bytes, extension: str) -> None:
@@ -197,7 +264,7 @@ def pdf_parts(data: bytes) -> Iterator[SourcePart]:
         for page in range(1, pages + 1):
             text, image = pdf_page_source(source, page)
             if image is not None:
-                yield from scanned_parts(image, page)
+                yield from scanned_parts(image, page, extra_text=text)
             else:
                 yield from text_parts(iter(text.splitlines()), page=page)
 
@@ -218,17 +285,18 @@ def vision_image(data: bytes) -> str:
     return 'data:image/jpeg;base64,' + base64.b64encode(target.getvalue()).decode('ascii')
 
 
-def scanned_parts(data: bytes, page: int) -> Iterator[SourcePart]:
+def scanned_parts(data: bytes, page: int, *, extra_text: str = '') -> Iterator[SourcePart]:
     image = vision_image(data)
     try:
         table = recognize_table(data)
     except DomainError:
         table = ''
+    combined = f'{extra_text}\n{table}'.strip() if extra_text and table else (table or extra_text)
     guidance = ('Изображение исходного КП. Проверь товарные строки по оригиналу, '
                 'используя OCR-текст только как подсказку. Игнорируй интерфейс почты и подписи.\n')
     # Keep visual evidence even for dense scans. Limit auxiliary OCR to leave room for the original image and output.
-    full_text = bool(table) and len(table) <= 9000
-    excerpt = table if len(table) <= 9000 else table[:4500] + '\n...\n' + table[-4500:]
+    full_text = bool(combined) and len(combined) <= 9000
+    excerpt = combined if len(combined) <= 9000 else combined[:4500] + '\n...\n' + combined[-4500:]
     yield SourcePart([{'type': 'text', 'text': guidance + excerpt},
                       {'type': 'image_url', 'image_url': {'url': image}}], page, full_text)
 
@@ -321,8 +389,7 @@ def _post_offer(client: httpx.Client, content: list[dict[str, Any]], *, metadata
         }},
     }
     try:
-        response = client.post('chat/completions', json=request)
-        response.raise_for_status()
+        response = post_chat_completion(client, request)
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code in (400, 413, 422):
             raise DomainError('AI_MODEL_REJECTED', 'Модель не смогла прочитать этот фрагмент КП', 422) from None
@@ -419,18 +486,39 @@ def extract_offer(data: bytes, filename: str) -> dict[str, Any]:
                 document_delivery_days = metadata.document_delivery_days
             printed_leads.update(raw.strip() for raw in DOCUMENT_LEAD.findall(text))
         else:
+            page_currencies: set[str] = set()
             for number, part in enumerate(source_parts(data, filename), start=1):
                 if number > MAX_PARTS:
                     raise DomainError('AI_DOCUMENT_LENGTH', 'Разбейте длинное КП на несколько файлов', 422)
                 for block in part.content:
                     if block.get('type') == 'text':
                         printed_leads.update(raw.strip() for raw in DOCUMENT_LEAD.findall(block['text']))
+                # Carry supplier/uniform currency hint to continuation pages that omit repeated table headers.
+                if number > 1 and (supplier or len(page_currencies) == 1):
+                    hints = []
+                    if supplier:
+                        hints.append(f'поставщик: {supplier}')
+                    if len(page_currencies) == 1:
+                        hints.append(f'валюта таблицы: {next(iter(page_currencies))}')
+                    hint_line = (
+                        f'Контекст предыдущей страницы ({", ".join(hints)}). '
+                        'Используй валюту, только если на этой странице таблица продолжается без собственной валюты.\n'
+                    )
+                    content = [
+                        {**block, 'text': hint_line + block['text']}
+                        if idx == 0 and block.get('type') == 'text' else block
+                        for idx, block in enumerate(part.content)
+                    ]
+                    part = SourcePart(content, part.page, part.fallback_text_complete)
                 result = read_offer_part(client, part)
                 supplier = supplier or result.supplier
                 payment_terms = payment_terms or result.payment_terms
                 if document_delivery_days is None:
                     document_delivery_days = result.document_delivery_days
-                items.extend({**line.model_dump(), 'page': part.page} for line in result.items)
+                for line in result.items:
+                    if line.currency:
+                        page_currencies.add(line.currency)
+                    items.append({**line.model_dump(), 'page': part.page})
     if not items:
         raise DomainError('AI_NO_LINES', 'В документе не найдено товарных позиций. Проверьте исходник', 422)
     printed = next(iter(printed_leads)) if len(printed_leads) == 1 else None

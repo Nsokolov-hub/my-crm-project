@@ -386,3 +386,58 @@ def test_general_chatgpt_scope_saves_history_and_free_web_search_answers_without
     assert len(saved['items']) == 1
     assert len(saved['items'][0]['messages']) == 4
 
+
+def test_adaptive_reasoning_cache_prompt_and_page_path_context(crm, cards, monkeypatch):
+    from app.crm.models import RestrictedSubstance
+
+    monkeypatch.setattr(settings, 'crm_ai_base_url', 'http://127.0.0.1:8080/v1')
+    monkeypatch.setattr(settings, 'crm_ai_api_key', SecretStr('test-only'))
+    monkeypatch.setattr(settings, 'crm_ai_model', 'gemma4-26b-a4b')
+    seen_payloads = []
+
+    def upstream(request):
+        body = json.loads(request.content)
+        seen_payloads.append(body)
+        return httpx.Response(200, json={
+            'choices': [{'finish_reason': 'stop', 'message': {'content': '{"answer":"Готово"}'}}]
+        })
+
+    original = httpx.Client
+    monkeypatch.setattr(chat.httpx, 'Client', lambda **opts: original(**opts, transport=httpx.MockTransport(upstream)))
+
+    _, own_id, _, _, _ = cards
+    with crm['sessions'].begin() as db:
+        db.add(RestrictedSubstance(name='Ацетонитрил тестовый', cas='75-05-8', comment='Ограничен'))
+        db.add(RequestItem(request_id=own_id, description='Ацетонитрил', cas='75-05-8', quantity=1, unit='pcs'))
+
+    login(crm)
+    api = crm['client']
+    uid = crm['admin'].id
+
+    # Simple lookup on /waves -> reasoning_effort='none', cache_prompt=True, and /waves registry auto-loaded via page_path.
+    simple = api.post(PATH, json={
+        'scope': 'desk', 'context_id': uid, 'page_path': '/waves',
+        'messages': [{'role': 'user', 'content': 'Что актуально сейчас?'}],
+    })
+    assert simple.status_code == 200, simple.text
+    assert seen_payloads[-1]['cache_prompt'] is True
+    assert seen_payloads[-1]['reasoning_effort'] == 'none'
+    assert any(src['href'] == '/waves' for src in simple.json()['sources'])
+
+    # Complex comparative/calculation question -> reasoning_effort='low' with extra token headroom.
+    complex_reply = api.post(PATH, json={
+        'scope': 'request', 'context_id': own_id,
+        'messages': [{'role': 'user', 'content': 'Сравни предложения и рассчитай маржу в процентах'}],
+    })
+    assert complex_reply.status_code == 200, complex_reply.text
+    assert seen_payloads[-1]['reasoning_effort'] == 'low'
+    assert seen_payloads[-1]['max_tokens'] > chat.MAX_REPLY_TOKENS
+    assert 'запрещённые_вещества_в_заявке' in seen_payloads[-1]['messages'][-1]['content']
+    assert '75-05-8' in seen_payloads[-1]['messages'][-1]['content']
+
+
+def test_gemma_thought_markers_are_cleaned_in_free_mode():
+    cleaned = chat._clean_free_answer('<|channel>thought\nsecret<channel|>Итоговый ответ')
+    assert cleaned == 'Итоговый ответ'
+
+

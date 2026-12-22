@@ -66,3 +66,52 @@ def test_scanned_offer_keeps_visual_even_if_ocr_failed():
     with Image.open(io.BytesIO(data)) as picture:
         assert picture.width <= 2200
         assert picture.width * picture.height <= 3_000_000
+
+
+def test_pdf_with_header_text_and_large_embedded_image_uses_vision():
+    from app.assistant.ocr import pdf_page_source
+
+    listing = (
+        'page   num  type   width height color comp bpc  enc interp  object ID x-ppi y-ppi size ratio\n'
+        '--------------------------------------------------------------------------------------------\n'
+        '   1     0 image    1200   600  rgb     3   8  jpeg   no         7  0   150   150  84K 3.9%\n'
+    ).encode()
+
+    def run(args: list[str], *, data: bytes | None = None) -> bytes:
+        if args[0] == 'pdftotext':
+            return 'Commercial Offer ChemLab GmbH\nBerlin Germany\ninfo@chemlab.de'.encode()
+        if args[0] == 'pdfimages':
+            return listing
+        if args[0] == 'pdftoppm':
+            Path(args[-1]).with_suffix('.pgm').write_bytes(b'embedded table image')
+            return b''
+        raise AssertionError(args)
+
+    with patch('app.assistant.ocr._run', side_effect=run):
+        text, image = pdf_page_source(Path('/tmp/mixed.pdf'), 1)
+    assert 'ChemLab' in text
+    assert image == b'embedded table image'
+
+
+def test_offer_line_normalizes_euro_numbers_currency_symbols_and_delivery_days():
+    from app.assistant.inference import OfferLine
+
+    line = OfferLine.model_validate({
+        'name': 'Acetonitrile', 'article': '00045', 'cas': '75-05-8',
+        'packaging': '2.5 L', 'quantity': '2', 'quantity_basis': 'package',
+        'unit_price': '€1.250,50', 'price_basis': 'package',
+        'currency': '€', 'delivery_days': '14',
+    })
+    assert line.unit_price == '1250.50'
+    assert line.currency == 'EUR'
+    assert line.delivery_days == 14
+
+    zero_days = OfferLine.model_validate({
+        'name': 'Ethanol', 'article': None, 'cas': None,
+        'packaging': '1 L', 'quantity': None, 'quantity_basis': None,
+        'unit_price': '350,00', 'price_basis': 'package',
+        'currency': 'руб.', 'delivery_days': 0,
+    })
+    assert zero_days.currency == 'RUB'
+    assert zero_days.delivery_days is None
+

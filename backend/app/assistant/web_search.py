@@ -94,7 +94,7 @@ def fetch_public_page(href: str) -> tuple[str, str] | None:
         return None
     try:
         with httpx.Client(
-            timeout=httpx.Timeout(4.0, connect=2.5),
+            timeout=httpx.Timeout(3.5, connect=2.0),
             trust_env=False,
             follow_redirects=False,
             headers={'User-Agent': BROWSER_UA, 'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.8'},
@@ -156,7 +156,7 @@ def _search_bing(client: httpx.Client, query: str, *, russian_bias: bool = True)
 def _search_wikipedia(query: str, lang: str = 'ru') -> list[tuple[str, str, str]]:
     try:
         with httpx.Client(
-            timeout=httpx.Timeout(4.5, connect=2.5),
+            timeout=httpx.Timeout(3.5, connect=2.0),
             trust_env=False,
             headers={'User-Agent': WIKI_UA},
         ) as client:
@@ -202,7 +202,7 @@ def results(query: str) -> list[tuple[str, tuple[int, str, str, str]]]:
 
     has_latin = bool(re.search(r'[a-z]{3,}', query, re.I))
     with httpx.Client(
-        timeout=httpx.Timeout(5.5, connect=3),
+        timeout=httpx.Timeout(4.0, connect=2.5),
         trust_env=False,
         headers={'User-Agent': BROWSER_UA},
     ) as client:

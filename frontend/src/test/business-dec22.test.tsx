@@ -201,4 +201,29 @@ it('provides a ChatGPT-like workspace with persistent history and sticky web sea
       }),
     }),
   );
+
+  // Switching to CRM mode defaults web search OFF so CRM questions are NOT hijacked to web search.
+  fireEvent.click(screen.getByRole('button', { name: /По данным CRM/ }));
+  expect(screen.getByRole('button', { name: /Поиск в интернете: Выкл/ })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  fireEvent.change(screen.getByLabelText('Сообщение ИИ-ассистенту'), {
+    target: { value: 'Какие заявки сейчас в работе?' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith(
+      '/ai/chat',
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.objectContaining({
+          scope: 'desk',
+          context_id: 'owner',
+        }),
+      }),
+    ),
+  );
+  const lastCallBody = vi.mocked(api).mock.calls.at(-1)?.[1]?.body as Record<string, unknown>;
+  expect(lastCallBody.web_search).toBeUndefined();
 });

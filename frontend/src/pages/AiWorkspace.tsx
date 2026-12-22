@@ -127,6 +127,7 @@ export function AiWorkspace() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
   const [webEnabled, setWebEnabled] = useState<boolean>(savedWebPref);
+  const [crmWebEnabled, setCrmWebEnabled] = useState<boolean>(false);
   const [pendingQuestion, setPendingQuestion] = useState('');
   const [error, setError] = useState<unknown>();
 
@@ -171,16 +172,20 @@ export function AiWorkspace() {
     /(?:найди|поищи|поиск|посмотри|проверь|узнай).*?(?:в интернете|в сети|через интернет|в гугле|в яндексе)|погугли|загугли|https?:\/\/\S+/i.test(
       draft,
     );
-  const effectiveWeb = mode === 'general' ? webEnabled || autoWebHint : webEnabled && autoWebHint;
-  const webActive = mode === 'general' ? webEnabled || autoWebHint : webEnabled || autoWebHint;
+  const modeWebEnabled = mode === 'general' ? webEnabled : crmWebEnabled;
+  const webActive = modeWebEnabled || autoWebHint;
 
   function toggleWeb() {
-    const next = !webEnabled;
-    setWebEnabled(next);
-    try {
-      localStorage.setItem(WEB_PREF_KEY, next ? '1' : '0');
-    } catch {
-      /* optional preference */
+    if (mode === 'general') {
+      const next = !webEnabled;
+      setWebEnabled(next);
+      try {
+        localStorage.setItem(WEB_PREF_KEY, next ? '1' : '0');
+      } catch {
+        /* optional preference */
+      }
+    } else {
+      setCrmWebEnabled((current) => !current);
     }
   }
 
@@ -237,7 +242,7 @@ export function AiWorkspace() {
     const useWeb =
       forceWeb !== undefined
         ? forceWeb
-        : webEnabled ||
+        : modeWebEnabled ||
           /(?:найди|поищи|поиск|посмотри|проверь|узнай).*?(?:в интернете|в сети|через интернет|в гугле|в яндексе)|погугли|загугли|https?:\/\/\S+/i.test(
             question,
           );
@@ -338,8 +343,6 @@ export function AiWorkspace() {
 
   const activeThread = threads.find((item) => item.id === activeThreadId);
   const cards = mode === 'general' ? GENERAL_CARDS : CRM_CARDS;
-  const _unused = effectiveWeb;
-  void _unused;
 
   return (
     <div className={`ai-workspace${sidebarOpen ? '' : ' ai-workspace--collapsed'}`}>

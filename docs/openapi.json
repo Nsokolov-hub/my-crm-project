@@ -19166,6 +19166,20 @@
             ],
             "title": "Thread Id"
           },
+          "page_path": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 1,
+                "pattern": "^/[A-Za-z0-9_./?=&%-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Path"
+          },
           "web_search": {
             "anyOf": [
               {
@@ -21527,6 +21541,20 @@
               }
             ],
             "title": "Thread Id"
+          },
+          "page_path": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 1,
+                "pattern": "^/[A-Za-z0-9_./?=&%-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Path"
           }
         },
         "additionalProperties": false,

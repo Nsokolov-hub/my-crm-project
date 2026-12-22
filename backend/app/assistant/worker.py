@@ -134,7 +134,7 @@ def main() -> None:
                 continue
         except Exception as exc:
             logger.warning('Assistant queue unavailable (%s)', type(exc).__name__)
-        stop.wait(3)
+        stop.wait(1)
 
 
 if __name__ == '__main__':

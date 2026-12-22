@@ -25,6 +25,7 @@ from app.crm.restrictions import canonical
 
 MONTHS = 'январ феврал март апрел ма[йяе] июн июл август сентябр октябр ноябр декабр'.split()
 SALES = re.compile(r'продаж|выручк|продал|оборот|валов\w* прибыл', re.I)
+CAS_IN_TEXT = re.compile(r'\b\d{2,7}[-‐‑–—]\d{2}[-‐‑–—]\d\b')
 
 
 def period(question: str) -> tuple[date, date]:
@@ -108,20 +109,32 @@ def sales_answer(db, user, messages):
     return AssistantChatReply(answer=text, sources=[AssistantChatSource(label='Аналитика продаж', href=href)])
 
 
-def enrich(db, user, question, context):
-    from app.assistant.chat import AssistantChatSource
+def enrich(db, user, question, context, *, page_path: str | None = None):
+    from app.assistant.chat import AssistantChatMessage, AssistantChatSource, _search_terms
 
     q = question.lower()
+    route = (page_path or '').split('?', 1)[0].rstrip('/')
+    cas_match = CAS_IN_TEXT.search(question)
+    cas_term = canonical(cas_match[0]) if cas_match else ''
     code = re.search(r'\b[\w.-]*\d[\w.-]*\b', q)
     term = code[0][:100].strip('.-') if code else ''
+    terms = _search_terms([AssistantChatMessage(role='user', content=question)])
 
-    def add(label, path, stmt):
+    def add(label, path, stmt, *, filtered_stmt=None, fallback: bool = True):
         # Keep large snapshots, file keys and personal secrets out of the model's input.
-        rows = db.execute(stmt.limit(13)).mappings().all()
+        if filtered_stmt is not None:
+            rows = db.execute(filtered_stmt.limit(13)).mappings().all()
+            if not rows and fallback:
+                rows = db.execute(stmt.limit(13)).mappings().all()
+        else:
+            rows = db.execute(stmt.limit(13)).mappings().all()
         context.tables[label] = [dict(row) for row in rows[:12]]
         if len(rows) > 12:
             context.record['контекст_ограничен'] = True
         context.sources.append(AssistantChatSource(label=label.replace('_', ' ').capitalize(), href=path))
+
+    def on_route(*prefixes: str) -> bool:
+        return any(route == p or route.startswith(p + '/') for p in prefixes)
 
     visible = select(Request.id).where(request_predicate(db, user), ~Request.is_test)
     if can(db, user, 'requests.read'):
@@ -136,7 +149,7 @@ def enrich(db, user, question, context):
             ('исполнен|отгруз|достав', 'исполнение', '/requests', Execution,
              [Execution.quantity, Execution.cancelled_quantity, Execution.unit, RequestItem.article]),
         ):
-            if re.search(pattern, q):
+            if re.search(pattern, q) or (path != '/requests' and on_route(path)):
                 stmt = select(Request.number.label('заявка'), Counterparty.name.label('клиент'),
                               model.created_at, *fields).select_from(model).join(
                     Request, Request.id == model.request_id).join(Counterparty, Counterparty.id == Request.client_id)
@@ -144,64 +157,108 @@ def enrich(db, user, question, context):
                     stmt = stmt.join(User, User.id == Approval.reviewer_id)
                 if model is Execution:
                     stmt = stmt.join(RequestItem, RequestItem.id == Execution.item_id)
-                add(label, path, stmt.where(model.request_id.in_(visible)).order_by(model.created_at.desc()))
-        if re.search('волн|логистик|достав|отгруз|поставк', q):
-            add('волны', '/waves', select(Wave.number, Wave.kind, Wave.status, Wave.route, Wave.departure_date,
+                base_stmt = stmt.where(model.request_id.in_(visible)).order_by(model.created_at.desc())
+                filtered = None
+                if terms:
+                    conds = [Counterparty.name.icontains(t, autoescape=True) for t in terms[:4]]
+                    conds.extend(Request.number.icontains(t, autoescape=True) for t in terms[:4])
+                    if hasattr(model, 'number'):
+                        conds.extend(model.number.icontains(t, autoescape=True) for t in terms[:4])
+                    filtered = stmt.where(model.request_id.in_(visible), or_(*conds)).order_by(model.created_at.desc())
+                add(label, path, base_stmt, filtered_stmt=filtered)
+        if re.search('волн|логистик|достав|отгруз|поставк', q) or on_route('/waves'):
+            w_stmt = select(Wave.number, Wave.kind, Wave.status, Wave.route, Wave.departure_date,
                 Wave.arrival_date, Counterparty.name.label('поставщик')).select_from(Wave).outerjoin(
-                Counterparty, Wave.supplier_id == Counterparty.id).where(~Wave.archived).order_by(Wave.departure_date.desc()))
+                Counterparty, Wave.supplier_id == Counterparty.id).where(~Wave.archived)
+            w_filtered = None
+            if terms:
+                w_conds = [or_(Wave.number.icontains(t, autoescape=True), Wave.route.icontains(t, autoescape=True),
+                               Counterparty.name.icontains(t, autoescape=True)) for t in terms[:4]]
+                w_filtered = w_stmt.where(or_(*w_conds)).order_by(Wave.departure_date.desc())
+            add('волны', '/waves', w_stmt.order_by(Wave.departure_date.desc()), filtered_stmt=w_filtered)
     if can(db, user, 'catalog.read'):
-        if re.search('запре|ограничен|прекурсор|cas', q):
+        if re.search('запре|ограничен|прекурсор|cas', q) or on_route('/restrictions'):
             r = RestrictedSubstance
-            stmt = select(r.name, r.cas, r.formula, r.synonyms, r.comment)
-            if term:
-                stmt = stmt.where(r.cas == canonical(term))
-            add('список_запретов', '/restrictions', stmt.order_by(r.name))
-        if 'сертификат' in q:
+            base_r = select(r.name, r.cas, r.formula, r.synonyms, r.comment)
+            filtered_r = None
+            if cas_term:
+                filtered_r = base_r.where(r.cas == cas_term).order_by(r.name)
+            elif term:
+                filtered_r = base_r.where(or_(r.cas == canonical(term), r.name.icontains(term, autoescape=True))).order_by(r.name)
+            elif terms:
+                r_conds = [or_(r.name.icontains(t, autoescape=True), r.synonyms.icontains(t, autoescape=True),
+                               r.formula.icontains(t, autoescape=True)) for t in terms[:4]]
+                filtered_r = base_r.where(or_(*r_conds)).order_by(r.name)
+            add('список_запретов', '/restrictions', base_r.order_by(r.name),
+                filtered_stmt=filtered_r, fallback=not bool(cas_term))
+        if 'сертификат' in q or on_route('/certificates'):
             f = FileRecord
             stmt = select(f.certificate_article, f.name, f.status, f.created_at).where(f.certificate_article_key.is_not(None))
+            filtered_cert = None
             if term:
-                stmt = stmt.where(or_(f.certificate_article.icontains(term, autoescape=True),
-                                      f.name.icontains(term, autoescape=True)))
-            add('сертификаты', '/certificates', stmt.order_by(f.created_at.desc()))
+                filtered_cert = stmt.where(or_(f.certificate_article.icontains(term, autoescape=True),
+                                               f.name.icontains(term, autoescape=True))).order_by(f.created_at.desc())
+            elif terms:
+                filtered_cert = stmt.where(or_(*(or_(f.certificate_article.icontains(t, autoescape=True),
+                                                     f.name.icontains(t, autoescape=True)) for t in terms[:4]))).order_by(f.created_at.desc())
+            add('сертификаты', '/certificates', stmt.order_by(f.created_at.desc()), filtered_stmt=filtered_cert)
     if can(db, user, 'clients.read'):
-        if 'контакт' in q:
-            add('контакты', '/contacts', select(Contact.name, Contact.position, Contact.department,
+        if 'контакт' in q or on_route('/contacts'):
+            c_stmt = select(Contact.name, Contact.position, Contact.department,
                 Counterparty.name.label('компания'), Contact.email, Contact.phone).join(
                 Counterparty, Counterparty.id == Contact.client_id).where(client_predicate(db, user),
-                ~Contact.archived, ~Counterparty.archived, Counterparty.client_base == 'working').order_by(Contact.name))
-        if re.search('звон|обзвон|позвони', q):
-            add('звонки', '/calls', select(Call.occurred_at, Call.result, Call.next_at,
+                ~Contact.archived, ~Counterparty.archived, Counterparty.client_base == 'working')
+            c_filtered = None
+            if terms:
+                c_conds = [or_(Contact.name.icontains(t, autoescape=True), Counterparty.name.icontains(t, autoescape=True),
+                               Contact.email.icontains(t, autoescape=True)) for t in terms[:4]]
+                c_filtered = c_stmt.where(or_(*c_conds)).order_by(Contact.name)
+            add('контакты', '/contacts', c_stmt.order_by(Contact.name), filtered_stmt=c_filtered)
+        if re.search('звон|обзвон|позвони', q) or on_route('/calls'):
+            call_stmt = select(Call.occurred_at, Call.result, Call.next_at,
                 Counterparty.name.label('клиент'), User.name.label('менеджер')).select_from(Call).join(
                 Counterparty, Counterparty.id == Call.client_id).join(User, User.id == Call.author_id).where(
-                client_predicate(db, user), ~Call.cancelled).order_by(Call.occurred_at.desc()))
-    if 'уведомлен' in q:
+                client_predicate(db, user), ~Call.cancelled)
+            call_filtered = None
+            if terms:
+                call_filtered = call_stmt.where(or_(*(Counterparty.name.icontains(t, autoescape=True) for t in terms[:4]))).order_by(Call.occurred_at.desc())
+            add('звонки', '/calls', call_stmt.order_by(Call.occurred_at.desc()), filtered_stmt=call_filtered)
+    if 'уведомлен' in q or on_route('/notifications'):
         add('уведомления', '/notifications', select(Notification.title, Notification.created_at, Notification.read)
             .where(Notification.user_id == user.id, *notification_scope(db, user)).order_by(Notification.created_at.desc()))
-    if re.search('чат|переписк', q) and can(db, user, 'chats.use'):
+    if (re.search('чат|переписк', q) or on_route('/chats')) and can(db, user, 'chats.use'):
         stmt = select(Chat.title, Chat.kind, Chat.last_sequence, ChatMember.read_sequence).join(
             ChatMember, Chat.id == ChatMember.chat_id).where(ChatMember.user_id == user.id, ChatMember.active,
             or_(Chat.request_id.is_(None), Chat.request_id.in_(visible)))
         if scope_for(db, user, 'waves.write') != 'all' and scope_for(db, user, 'requests.read') != 'all':
             stmt = stmt.where(or_(Chat.wave_id.is_(None), Chat.wave_id.in_(select(Wave.id).where(Wave.owner_id == user.id))))
         add('мои_чаты', '/chats', stmt.order_by(Chat.created_at.desc()))
-    if re.search('отпуск|отсутстви|больничн', q) and can(db, user, 'approvals.decide'):
+    if (re.search('отпуск|отсутстви|больничн', q) or on_route('/employee-absences')) and can(db, user, 'approvals.decide'):
         add('отсутствия', '/employee-absences', select(User.name, EmployeeAbsence.starts_at, EmployeeAbsence.ends_at)
             .join(User, User.id == EmployeeAbsence.user_id).order_by(EmployeeAbsence.starts_at.desc()))
-    if re.search('заказ.*поставщик|закупк', q) and can(db, user, 'procurement.write'):
+    if (re.search('заказ.*поставщик|закупк', q) or on_route('/supplier-orders')) and (
+        can(db, user, 'procurement.write') or can(db, user, 'supplier_orders.delivery')
+    ):
         hidden = select(SupplierOrderLine.order_id).join(Execution, Execution.id == SupplierOrderLine.execution_id
             ).where(Execution.request_id.not_in(visible))
-        add('заказы_поставщикам', '/supplier-orders', select(SupplierOrder.number, SupplierOrder.expected_date,
+        po_stmt = select(SupplierOrder.number, SupplierOrder.expected_date,
             SupplierOrder.currency, SupplierOrder.total, Counterparty.name.label('поставщик')).join(
             Counterparty, Counterparty.id == SupplierOrder.supplier_id).where(SupplierOrder.id.not_in(hidden))
-            .order_by(SupplierOrder.created_at.desc()))
-    if 'календар' in q and re.search('оплат|денеж|плат[её]ж', q):
+        po_filtered = None
+        if terms:
+            po_conds = [or_(SupplierOrder.number.icontains(t, autoescape=True),
+                            Counterparty.name.icontains(t, autoescape=True)) for t in terms[:4]]
+            po_filtered = po_stmt.where(or_(*po_conds)).order_by(SupplierOrder.created_at.desc())
+        add('заказы_поставщикам', '/supplier-orders', po_stmt.order_by(SupplierOrder.created_at.desc()),
+            filtered_stmt=po_filtered)
+    if ('календар' in q and re.search('оплат|денеж|плат[её]ж', q)) or on_route('/payment-calendar'):
         c = CalendarEntry
         add('платёжный_календарь', '/payment-calendar', visible_query(db, user).with_only_columns(
             c.direction, c.planned_date, c.actual_date, c.currency, c.amount, c.status).order_by(c.planned_date.desc()))
-    if 'настройк' in q and can(db, user, 'admin.settings'):
+    if ('настройк' in q or on_route('/settings')) and can(db, user, 'admin.settings'):
         add('настройки', '/settings', select(AppSetting.key, AppSetting.version, AppSetting.effective_from)
             .where(AppSetting.status == 'published').order_by(AppSetting.key))
-    if re.search('аналитик|конверси|статистик|выручк|дебитор|активност', q) and can(db, user, 'analytics.read'):
+    if (re.search('аналитик|конверси|статистик|выручк|дебитор|активност', q) or on_route('/analytics')) and can(db, user, 'analytics.read'):
         start, end = period(q)
         data = report_data(db, user, start, end, None, False)
         context.tables['аналитика'] = [{k: data[k] for k in (

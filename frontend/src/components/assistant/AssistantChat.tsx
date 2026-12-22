@@ -30,6 +30,8 @@ type AssistantChatProps = {
   contextId: string;
   requestId?: string;
   fileId?: string;
+  pagePath?: string;
+  suggestionsOverride?: string[];
   title?: string;
   visible?: boolean;
   onNavigate?: () => void;
@@ -95,6 +97,7 @@ const sourcePages = new Set([
   '/chats',
   '/notifications',
   '/payment-calendar',
+  '/supplier-quotes',
   '/settings',
 ]);
 
@@ -293,6 +296,8 @@ function Conversation({
   contextId,
   requestId,
   fileId,
+  pagePath,
+  suggestionsOverride,
   title,
   visible = true,
   onNavigate,
@@ -405,6 +410,7 @@ function Conversation({
       context_id: contextId,
       request_id: requestId,
       file_id: fileId,
+      ...(pagePath && !web ? { page_path: pagePath } : {}),
       messages: web && scope !== 'general' ? [message] : messages,
       ...(threadId ? { thread_id: threadId } : {}),
       ...(web ? { web_search: true } : {}),
@@ -496,7 +502,8 @@ function Conversation({
             <h3>Чем помочь?</h3>
             <p>Задайте вопрос или воспользуйтесь одним из примеров.</p>
             <div className="assistant-chat-suggestions" aria-label="Примеры вопросов">
-              {suggestions[scope].map((suggestion) => (
+              {(suggestionsOverride?.length ? suggestionsOverride : suggestions[scope]).map(
+                (suggestion) => (
                 <button
                   key={suggestion}
                   type="button"

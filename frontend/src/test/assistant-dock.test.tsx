@@ -149,3 +149,23 @@ it('restores a private conversation and sends only the explicit web query', asyn
     messages: [{ role: 'user', content: 'Найди в интернете официальный реестр' }],
   });
 });
+
+it('passes page_path and shows contextual section subtitle across CRM pages', async () => {
+  vi.mocked(api).mockResolvedValue({
+    answer: 'Активные волны показаны',
+    sources: [{ label: 'Волны', href: '/waves' }],
+  });
+  render(
+    <MemoryRouter initialEntries={['/waves']}>
+      <AssistantDock canRecognizeQuotes={false} />
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'ИИ-ассистент' }));
+  expect(screen.getByText('Контекст раздела «Волны поставок»')).toBeVisible();
+  send('Какие волны сейчас активны?');
+  expect(await screen.findByText('Активные волны показаны')).toBeVisible();
+  expect(vi.mocked(api).mock.calls.at(-1)?.[1]?.body).toMatchObject({
+    scope: 'desk',
+    page_path: '/waves',
+  });
+});

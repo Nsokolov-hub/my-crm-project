@@ -27,7 +27,10 @@ RECURRING_ITEMS_LIMIT = 12
 PAYMENT_TERM_FIELDS = ('prepayment_percent', 'deferred_percent', 'deferred_days', 'deferred_start_event')
 PACKING_UNITS = {
     **{unit: canonical for unit, canonical in IMPORT_UNITS.items() if unit not in ('set', 'pack')},
-    'gm': 'g', 'gms': 'g', 'ltr': 'l', 'pc': 'pcs', 'мг': 'mg', 'кг': 'kg', 'л': 'l', 'литр': 'l',
+    'gm': 'g', 'gms': 'g', 'гр': 'g', 'грамм': 'g', 'ltr': 'l', 'литр': 'l', 'л': 'l',
+    'pc': 'pcs', 'piece': 'pcs', 'pieces': 'pcs', 'уп': 'pcs', 'фл': 'pcs', 'амп': 'pcs',
+    'vial': 'pcs', 'vials': 'pcs', 'bottle': 'pcs', 'bottles': 'pcs',
+    'мг': 'mg', 'кг': 'kg',
 }
 PACKING_PATTERN = re.compile(r'([0-9]+(?:[.,][0-9]+)?)\s*([a-zа-яё]+)\.?', re.IGNORECASE)
 CAS_DASHES = str.maketrans({'‐': '-', '‑': '-', '–': '-', '—': '-'})
