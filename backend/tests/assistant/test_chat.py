@@ -277,6 +277,40 @@ def test_sales_and_private_history(crm, cards, model_calls):
     assert not client.post(history, json=ref).json()['items']
 
 
+
+def test_legacy_personal_history_preserved_without_reexposing_crm_facts(crm, cards):
+    from app.assistant.history import legacy_general_key
+    from app.assistant.models import AssistantTurn
+    from app.core.security import cipher
+
+    owner_id = crm['admin'].id
+    def old_turn(thread, question, answer, sources=None):
+        pair = [{'role': 'user', 'content': question},
+                {'role': 'assistant', 'content': answer, 'sources': sources or []}]
+        return AssistantTurn(owner_id=owner_id, context_key=legacy_general_key(owner_id),
+                             thread_id=thread, encrypted=cipher().encrypt(json.dumps(pair).encode()).decode())
+
+    with crm['sessions'].begin() as db:
+        db.add_all([
+            old_turn('legacy-personal', 'Переведи слово ethanol', 'Этанол'),
+            old_turn('legacy-mixed', 'Что такое этанол?', 'Химическое соединение'),
+            old_turn('legacy-mixed', 'Какие заявки сейчас в работе?', 'Секретная заявка'),
+            old_turn('legacy-source', 'Подробнее о покупателе', 'Секретные сведения',
+                     [{'label': 'Заявки', 'href': '/requests'}]),
+        ])
+    login(crm)
+    ref = {'scope': 'general', 'context_id': owner_id}
+    result = crm['client'].post('/api/v1/ai/history', json=ref)
+    assert result.status_code == 200
+    assert [thread['id'] for thread in result.json()['items']] == ['legacy-personal']
+    assert result.json()['items'][0]['messages'][1]['content'] == 'Этанол'
+    deleted = crm['client'].post('/api/v1/ai/history/delete', json={**ref, 'thread_id': 'legacy-personal'})
+    assert deleted.status_code == 200
+    assert not crm['client'].post('/api/v1/ai/history', json=ref).json()['items']
+    with crm['sessions']() as db:
+        assert db.query(AssistantTurn).count() == 3
+
+
 def test_web_search_combines_crm_and_history_without_exporting_private_data(crm, cards, model_calls, monkeypatch):
     from app.assistant import web_search
 
