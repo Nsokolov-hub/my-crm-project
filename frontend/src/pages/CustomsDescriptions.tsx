@@ -1,9 +1,24 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Download, FilePlus2, Search } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  ChevronRight,
+  ClipboardList,
+  Database,
+  Download,
+  FilePlus2,
+  FileSpreadsheet,
+  FolderOpen,
+  ListPlus,
+  Search,
+  SlidersHorizontal,
+  TriangleAlert,
+} from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../app/Auth';
-import { Badge, Button, Empty, ErrorBox, Loading, Modal, PageHeading } from '../components/ui';
+import { Badge, Button, ErrorBox, Loading, Modal, PageHeading } from '../components/ui';
 import { api, download } from '../lib/api';
 import { date } from '../lib/format';
 import { useApi, useCommand, useDebounced, useDirtyProtection } from '../lib/hooks';
@@ -122,7 +137,11 @@ function status(value: string) {
           ? 'green'
           : value.includes('failed')
             ? 'red'
-            : 'amber'
+            : ['draft', 'idle'].includes(value)
+              ? 'gray'
+              : ['processing', 'queued'].includes(value)
+                ? 'purple'
+                : 'amber'
       }
     />
   );
@@ -148,14 +167,16 @@ function CreateDossier({
   onClose,
   onCreated,
   prefill,
+  initialKind,
 }: {
   onClose: () => void;
   onCreated: (id: string) => void;
   prefill?: Prefill;
+  initialKind?: SourceKind;
 }) {
   const auth = useAuth();
   const [title, setTitle] = useState('');
-  const [kind, setKind] = useState<SourceKind>(prefill?.kind || 'manual');
+  const [kind, setKind] = useState<SourceKind>(prefill?.kind || initialKind || 'manual');
   const [manual, setManual] = useState('');
   const [file, setFile] = useState<File>();
   const [filter, setFilter] = useState('');
@@ -195,14 +216,20 @@ function CreateDossier({
     }
   }
   return (
-    <Modal title="Создать комплект" onClose={onClose} wide>
+    <Modal
+      title="Создать подборку"
+      description="Укажите название и источник товарных позиций."
+      onClose={onClose}
+      wide
+    >
       <form className="customs-form" onSubmit={submit}>
         <label className="field">
-          Название комплекта
+          Название подборки
           <input
             value={title}
             maxLength={250}
             required
+            placeholder="Например, поставка для Промомеда"
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
@@ -302,7 +329,7 @@ function CreateDossier({
               (remote && !Object.keys(selected).length)
             }
           >
-            Создать комплект
+            Создать подборку
           </Button>
         </div>
       </form>
@@ -582,6 +609,12 @@ export default function CustomsDescriptions() {
       : undefined,
   );
   const [creating, setCreating] = useState(Boolean(prefill));
+  const [initialKind, setInitialKind] = useState<SourceKind>();
+  function create(source?: SourceKind) {
+    setPrefill(undefined);
+    setInitialKind(source);
+    setCreating(true);
+  }
   useEffect(() => {
     if (!creating && !prefill && params.has('source')) setParams({}, { replace: true });
   }, [creating, prefill, params, setParams]);
@@ -636,6 +669,7 @@ export default function CustomsDescriptions() {
 
   function open(id: string) {
     setQuestions(undefined);
+    setExportError(undefined);
     setSelectedId(id);
     setChecked([]);
     setFilter('all');
@@ -713,325 +747,507 @@ export default function CustomsDescriptions() {
   const canReview =
     auth.can('catalog.write') || auth.can('procurement.write') || auth.can('approvals.decide');
   return (
-    <>
-      <PageHeading
-        eyebrow="Закупки"
-        title="Таможенные описания"
-        description="Подготовка и проверка характеристик для брокера. Передача комплекта выполняется сотрудником."
-        actions={
-          <Button
-            onClick={() => {
-              setPrefill(undefined);
-              setCreating(true);
-            }}
-          >
-            <FilePlus2 size={16} /> Создать комплект
-          </Button>
-        }
-      />
-      {list.loading && <Loading />}
-      <ErrorBox error={list.error} retry={listRefresh} />
-      {!list.loading && !list.error && !list.data?.items.length && (
-        <Empty
-          title="Нет комплектов"
-          description="Выберите позиции CRM или импортируйте исходный перечень."
+    <div className="customs-screen">
+      {!selectedId && (
+        <PageHeading
+          eyebrow="Закупки"
+          title="Таможенные описания"
+          description="Подготовка товарных описаний и документов для брокера."
+          actions={
+            <Button onClick={() => create()}>
+              <FilePlus2 size={17} /> Создать подборку
+            </Button>
+          }
         />
       )}
-      <div className="customs-layout">
-        <section className="panel customs-batches">
-          <h2>Комплекты</h2>
-          {list.data?.items.map((item) => (
-            <button
-              className={`customs-batch ${item.id === selectedId ? 'active' : ''}`}
-              key={item.id}
-              onClick={() => open(item.id)}
-            >
-              <strong>{item.title}</strong>
-              <span>
-                {date(item.created_at)} · {item.total} поз.
-              </span>
-              {status(item.status)}
-            </button>
-          ))}
-          {(page > 1 || list.data?.has_more) && (
-            <div className="inline-actions">
-              <Button variant="ghost" disabled={page === 1} onClick={() => setPage((p) => p - 1)}>
-                Назад
-              </Button>
-              <Button
-                variant="ghost"
-                disabled={!list.data?.has_more}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                Далее
+      <div className="customs-page">
+        {!selectedId ? (
+          <section className="panel customs-library" aria-label="Подборки товаров">
+            <div className="customs-library-heading">
+              <div className="customs-library-title">
+                <div className="customs-library-icon">
+                  <FolderOpen size={22} aria-hidden="true" />
+                </div>
+                <div>
+                  <h2>Подборки товаров</h2>
+                  <p>Сохранённые списки позиций для проверки и подготовки документов.</p>
+                </div>
+              </div>
+              {Boolean(list.data?.items.length) && list.data && (
+                <span className="customs-library-count">
+                  {list.data.items.length}
+                  {list.data.has_more ? '+' : ''} на странице
+                </span>
+              )}
+            </div>
+            <ErrorBox error={list.error} retry={listRefresh} />
+            {list.loading && <Loading />}
+            {!list.loading && !list.error && !list.data?.items.length && (
+              <div className="customs-empty">
+                <div className="customs-empty-intro">
+                  <h3>Подготовьте первую подборку</h3>
+                  <p>
+                    Выберите удобный источник товаров. После загрузки можно проверять
+                    характеристики, добавлять подтверждения и выгружать документы для брокера.
+                  </p>
+                </div>
+                <div className="customs-start-options">
+                  <button
+                    className="customs-start-option"
+                    type="button"
+                    onClick={() => create('request')}
+                  >
+                    <span className="customs-start-icon">
+                      <Database size={22} aria-hidden="true" />
+                    </span>
+                    <span>
+                      <strong>Из CRM</strong>
+                      <small>Заявки, квоты, заказы, волны или номенклатура</small>
+                    </span>
+                    <ArrowRight size={18} aria-hidden="true" />
+                  </button>
+                  {auth.can('files.upload') && (
+                    <button
+                      className="customs-start-option"
+                      type="button"
+                      onClick={() => create('file')}
+                    >
+                      <span className="customs-start-icon">
+                        <FileSpreadsheet size={22} aria-hidden="true" />
+                      </span>
+                      <span>
+                        <strong>Импортировать файл</strong>
+                        <small>Excel, Word, PDF или CSV</small>
+                      </span>
+                      <ArrowRight size={18} aria-hidden="true" />
+                    </button>
+                  )}
+                  <button
+                    className="customs-start-option"
+                    type="button"
+                    onClick={() => create('manual')}
+                  >
+                    <span className="customs-start-icon">
+                      <ListPlus size={22} aria-hidden="true" />
+                    </span>
+                    <span>
+                      <strong>Ввести список вручную</strong>
+                      <small>Добавить позиции или вставить строки из Excel</small>
+                    </span>
+                    <ArrowRight size={18} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
+            {Boolean(list.data?.items.length) && (
+              <div className="customs-library-list">
+                <div className="customs-list-head" aria-hidden="true">
+                  <span>Название и источник</span>
+                  <span>Создана</span>
+                  <span>Проверено</span>
+                  <span>Статус</span>
+                  <span />
+                </div>
+                {list.data?.items.map((item) => (
+                  <button
+                    type="button"
+                    className="customs-batch"
+                    key={item.id}
+                    onClick={() => open(item.id)}
+                  >
+                    <span className="customs-batch-name">
+                      <span className="customs-batch-icon">
+                        <ClipboardList size={20} aria-hidden="true" />
+                      </span>
+                      <span>
+                        <strong>{item.title}</strong>
+                        <small>
+                          {item.source_filename ||
+                            kinds[item.origin.kind as SourceKind] ||
+                            'Источник CRM'}
+                        </small>
+                      </span>
+                    </span>
+                    <span className="customs-batch-date">{date(item.created_at)}</span>
+                    <span className="customs-batch-progress">
+                      <span>
+                        {item.reviewed} из {item.total}
+                      </span>
+                      <progress
+                        max={Math.max(item.total, 1)}
+                        value={item.reviewed}
+                        aria-label="Проверено позиций"
+                      />
+                    </span>
+                    <span className="customs-batch-status">{status(item.status)}</span>
+                    <ChevronRight className="customs-batch-arrow" size={19} aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            )}
+            {(page > 1 || list.data?.has_more) && (
+              <div className="customs-pagination">
+                <span>Страница {page}</span>
+                <div className="inline-actions">
+                  <Button
+                    variant="secondary"
+                    disabled={page === 1}
+                    onClick={() => setPage((p) => p - 1)}
+                  >
+                    Назад
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={!list.data?.has_more}
+                    onClick={() => setPage((p) => p + 1)}
+                  >
+                    Далее
+                  </Button>
+                </div>
+              </div>
+            )}
+          </section>
+        ) : (
+          <div className="customs-main">
+            <div className="customs-back">
+              <Button variant="ghost" onClick={() => open('')}>
+                <ArrowLeft size={17} /> Все подборки
               </Button>
             </div>
-          )}
-        </section>
-        <div className="customs-main">
-          {details.loading && <Loading />}
-          <ErrorBox error={details.error} retry={refresh} />
-          {batch && (
-            <section className="panel customs-dossier">
-              <div className="customs-dossier-title">
-                <div>
-                  <h2>{batch.title}</h2>
-                  <p>{batch.source_filename || kinds[batch.origin.kind as SourceKind]}</p>
+            {details.loading && <Loading />}
+            <ErrorBox error={details.error} retry={refresh} />
+            {batch && (
+              <section className="panel customs-dossier">
+                <div className="customs-dossier-title">
+                  <div>
+                    <h1>{batch.title}</h1>
+                    <p>
+                      {batch.source_filename || kinds[batch.origin.kind as SourceKind]} ·{' '}
+                      {date(batch.created_at)}
+                    </p>
+                  </div>
+                  {status(batch.status)}
                 </div>
-                {status(batch.status)}
-              </div>
-              <div className="customs-stats">
-                <div>
-                  <strong>{batch.total}</strong>Всего позиций
+                <div className="customs-stats" aria-label="Состояние позиций">
+                  <div>
+                    <span className="customs-stat-label">
+                      <ClipboardList size={17} /> Всего позиций
+                    </span>
+                    <strong>{batch.total}</strong>
+                  </div>
+                  <div className="customs-stat-verified">
+                    <span className="customs-stat-label">
+                      <CheckCircle2 size={17} /> Проверено
+                    </span>
+                    <strong>
+                      {batch.reviewed}
+                      <small> / {batch.total}</small>
+                    </strong>
+                  </div>
+                  <div className="customs-stat-conflicts">
+                    <span className="customs-stat-label">
+                      <TriangleAlert size={17} /> Противоречия
+                    </span>
+                    <strong>{batch.conflicts}</strong>
+                  </div>
+                  <div className="customs-stat-processing">
+                    <span className="customs-stat-label">
+                      <Search size={17} /> В обработке
+                    </span>
+                    <strong>{batch.queued + batch.processing}</strong>
+                  </div>
                 </div>
-                <div>
-                  <strong>{batch.reviewed}</strong>Проверено сотрудником
-                </div>
-                <div>
-                  <strong>{batch.conflicts}</strong>С противоречиями
-                </div>
-                <div>
-                  <strong>{batch.queued + batch.processing}</strong>В обработке
-                </div>
-              </div>
-              {batch.import_error && <p className="field-error">{batch.import_error}</p>}
-              {batch.import_status === 'failed' && (
-                <Button busy={action.busy} onClick={() => void command('retry_import')}>
-                  Повторить импорт
-                </Button>
-              )}
-              {batch.import_status === 'completed' && (
-                <>
-                  <div className="customs-actions">
-                    <label className="customs-check">
-                      <input
-                        type="checkbox"
-                        checked={external}
-                        onChange={(e) => setExternal(e.target.checked)}
-                      />
-                      Искать публичные CAS, производителя, артикул и название товара в интернете
-                    </label>
-                    <div className="inline-actions">
-                      <Button
-                        busy={action.busy}
-                        disabled={batch.stage === 'sent' || !batch.total}
-                        onClick={() =>
-                          void command('check', { row_ids: checked, external_search: external })
-                        }
-                      >
-                        <Search size={15} />
-                        {checked.length ? 'Проверить выбранные' : 'Проверить все'}
-                      </Button>
-                      {batch.queued + batch.processing > 0 && (
+                {batch.total > 0 && (
+                  <div className="customs-progress-summary">
+                    <span>Готовность подборки</span>
+                    <progress
+                      max={batch.total}
+                      value={batch.reviewed}
+                      aria-label="Готовность подборки"
+                    />
+                    <strong>{Math.round((batch.reviewed / batch.total) * 100)}%</strong>
+                  </div>
+                )}
+                {batch.import_error && <p className="field-error">{batch.import_error}</p>}
+                {['queued', 'processing'].includes(batch.import_status) && (
+                  <div className="customs-notes" role="status">
+                    <strong>Импорт исходного перечня</strong>
+                    <p>Файл обрабатывается. Товарные позиции появятся после завершения проверки.</p>
+                  </div>
+                )}
+                {batch.import_status === 'failed' && (
+                  <Button busy={action.busy} onClick={() => void command('retry_import')}>
+                    Повторить импорт
+                  </Button>
+                )}
+                {batch.import_status === 'completed' && (
+                  <>
+                    <div className="customs-actions">
+                      <label className="customs-check customs-external-search">
+                        <input
+                          type="checkbox"
+                          checked={external}
+                          onChange={(e) => setExternal(e.target.checked)}
+                        />
+                        Искать сведения о товарах в интернете
+                      </label>
+                      <div className="inline-actions">
+                        <Button
+                          busy={action.busy}
+                          disabled={batch.stage === 'sent' || !batch.total}
+                          onClick={() =>
+                            void command('check', { row_ids: checked, external_search: external })
+                          }
+                        >
+                          <Search size={15} />
+                          {checked.length ? 'Проверить выбранные' : 'Проверить все'}
+                        </Button>
+                        {batch.queued + batch.processing > 0 && (
+                          <Button
+                            variant="secondary"
+                            busy={action.busy}
+                            onClick={() => void command('cancel', { row_ids: checked })}
+                          >
+                            Отменить проверку
+                          </Button>
+                        )}
                         <Button
                           variant="secondary"
                           busy={action.busy}
-                          onClick={() => void command('cancel', { row_ids: checked })}
+                          disabled={batch.stage === 'sent'}
+                          onClick={() => void command('accept_confirmed', { row_ids: checked })}
                         >
-                          Отменить проверку
+                          Принять подтверждённые подсказки
                         </Button>
-                      )}
-                      <Button
-                        variant="secondary"
-                        busy={action.busy}
-                        disabled={batch.stage === 'sent'}
-                        onClick={() => void command('accept_confirmed', { row_ids: checked })}
-                      >
-                        Принять подтверждённые подсказки в черновик
-                      </Button>
-                      <Button variant="secondary" onClick={() => void showQuestions()}>
-                        Вопросы поставщику
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        disabled={batch.stage === 'sent'}
-                        onClick={() => setAppend('')}
-                      >
-                        Добавить позиции
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        disabled={batch.stage === 'sent'}
-                        onClick={() => setTemplate(batch.columns)}
-                      >
-                        Шаблон
-                      </Button>
-                    </div>
-                  </div>
-                  {questions && (
-                    <div className="customs-notes">
-                      <h3>Вопросы поставщику</h3>
-                      <textarea
-                        rows={8}
-                        readOnly
-                        value={questions}
-                        aria-label="Текст для поставщика"
-                      />
-                      <div className="inline-actions">
-                        <Button variant="secondary" onClick={() => void copyQuestions()}>
-                          Копировать
+                        <Button variant="secondary" onClick={() => void showQuestions()}>
+                          Вопросы поставщику
                         </Button>
-                        <Button variant="ghost" onClick={() => setQuestions(undefined)}>
-                          Закрыть
+                        <Button
+                          variant="secondary"
+                          disabled={batch.stage === 'sent'}
+                          onClick={() => setAppend('')}
+                        >
+                          Добавить позиции
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          disabled={batch.stage === 'sent'}
+                          onClick={() => setTemplate(batch.columns)}
+                        >
+                          <SlidersHorizontal size={15} /> Шаблон экспорта
                         </Button>
                       </div>
                     </div>
-                  )}
-                  <div className="inline-actions customs-downloads">
-                    {auth.can('exports.download') &&
-                      ['xlsx', 'docx', 'csv'].map((format) => (
+                    {questions && (
+                      <div className="customs-notes">
+                        <h3>Вопросы поставщику</h3>
+                        <textarea
+                          rows={8}
+                          readOnly
+                          value={questions}
+                          aria-label="Текст для поставщика"
+                        />
+                        <div className="inline-actions">
+                          <Button variant="secondary" onClick={() => void copyQuestions()}>
+                            Копировать
+                          </Button>
+                          <Button variant="ghost" onClick={() => setQuestions(undefined)}>
+                            Закрыть
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                    <div className="customs-export-bar">
+                      <span>
+                        <Download size={17} /> Документы для брокера
+                      </span>
+                      <div className="inline-actions customs-downloads">
+                        {auth.can('exports.download') &&
+                          ['xlsx', 'docx', 'csv'].map((format) => (
+                            <Button
+                              key={format}
+                              variant="secondary"
+                              onClick={() => void exportFile(format)}
+                            >
+                              <Download size={14} />
+                              {format.toUpperCase()}
+                            </Button>
+                          ))}
+                        {auth.can('exports.download') && checked.length > 0 && (
+                          <Button
+                            variant="secondary"
+                            disabled={checked.length > 180}
+                            onClick={() => void exportFile('xlsx', true)}
+                          >
+                            Excel выбранных ({checked.length})
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="inline-actions customs-stage-actions">
+                      {canReview && batch.stage !== 'ready' && batch.stage !== 'sent' && (
                         <Button
-                          key={format}
                           variant="secondary"
-                          onClick={() => void exportFile(format)}
+                          busy={action.busy}
+                          disabled={!batch.total || batch.reviewed !== batch.total}
+                          onClick={() => void command('ready')}
                         >
-                          <Download size={14} />
-                          {format.toUpperCase()}
+                          Готов к передаче брокеру
                         </Button>
-                      ))}
-                    {auth.can('exports.download') && checked.length > 0 && (
-                      <Button
-                        variant="secondary"
-                        disabled={checked.length > 180}
-                        onClick={() => void exportFile('xlsx', true)}
-                      >
-                        Excel выбранных ({checked.length})
-                      </Button>
-                    )}
-                  </div>
-                  <div className="inline-actions">
-                    {canReview && batch.stage !== 'ready' && batch.stage !== 'sent' && (
-                      <Button
-                        variant="secondary"
-                        busy={action.busy}
-                        disabled={!batch.total || batch.reviewed !== batch.total}
-                        onClick={() => void command('ready')}
-                      >
-                        Готов к передаче брокеру
-                      </Button>
-                    )}
-                    {canReview && batch.stage === 'ready' && (
-                      <Button busy={action.busy} onClick={() => void command('sent')}>
-                        Отметить передачу брокеру
-                      </Button>
-                    )}
-                    {canReview && ['ready', 'sent'].includes(batch.stage) && (
-                      <Button variant="secondary" onClick={() => setRework('')}>
-                        На доработку
-                      </Button>
-                    )}
-                  </div>
-                  <ErrorBox error={action.error} />
-                  <ErrorBox error={exportError} />
-                  <div className="customs-filters">
-                    <label className="field">
-                      Поиск по позициям
-                      <input
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        placeholder="Наименование, CAS, артикул"
-                      />
-                    </label>
-                    <label className="field">
-                      Фильтр
-                      <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-                        <option value="all">Все позиции</option>
-                        <option value="reviewed">Проверенные</option>
-                        <option value="conflicts">С противоречиями</option>
-                        <option value="warnings">Требуют уточнения</option>
-                        <option value="sources">Без дополнительных источников</option>
-                        {['cas', 'article', 'manufacturer', 'formula', 'description', 'image'].map(
-                          (key) => (
+                      )}
+                      {canReview && batch.stage === 'ready' && (
+                        <Button busy={action.busy} onClick={() => void command('sent')}>
+                          Отметить передачу брокеру
+                        </Button>
+                      )}
+                      {canReview && ['ready', 'sent'].includes(batch.stage) && (
+                        <Button variant="secondary" onClick={() => setRework('')}>
+                          На доработку
+                        </Button>
+                      )}
+                    </div>
+                    <ErrorBox error={action.error} />
+                    <ErrorBox error={exportError} />
+                    <div className="customs-table-heading">
+                      <div>
+                        <h3>Товарные позиции</h3>
+                        <p>Откройте позицию, чтобы проверить характеристики и источники.</p>
+                      </div>
+                      <span>
+                        {rows.length} из {batch.total} · выбрано {checked.length}
+                      </span>
+                    </div>
+                    <div className="customs-filters">
+                      <label className="field">
+                        Поиск по позициям
+                        <input
+                          value={search}
+                          onChange={(e) => setSearch(e.target.value)}
+                          placeholder="Наименование, CAS, артикул"
+                        />
+                      </label>
+                      <label className="field">
+                        Фильтр
+                        <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+                          <option value="all">Все позиции</option>
+                          <option value="reviewed">Проверенные</option>
+                          <option value="conflicts">С противоречиями</option>
+                          <option value="warnings">Требуют уточнения</option>
+                          <option value="sources">Без дополнительных источников</option>
+                          {[
+                            'cas',
+                            'article',
+                            'manufacturer',
+                            'formula',
+                            'description',
+                            'image',
+                          ].map((key) => (
                             <option key={key} value={key}>
                               Без поля «{batch.field_labels[key]}»
                             </option>
-                          ),
-                        )}
-                      </select>
-                    </label>
-                  </div>
-                  <p>
-                    {rows.length} из {batch.total} · выбрано {checked.length}
-                  </p>
-                  <div className="customs-table">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>
-                            <input
-                              type="checkbox"
-                              aria-label="Выбрать все видимые позиции"
-                              checked={
-                                rows.length > 0 && rows.every((row) => checked.includes(row.id))
-                              }
-                              onChange={(e) =>
-                                setChecked((previous) =>
-                                  e.target.checked
-                                    ? Array.from(
-                                        new Set([...previous, ...rows.map((row) => row.id)]),
-                                      )
-                                    : previous.filter((id) => !rows.some((row) => row.id === id)),
-                                )
-                              }
-                            />
-                          </th>
-                          <th>№</th>
-                          <th>Товар</th>
-                          <th>Производитель</th>
-                          <th>Артикул / CAS</th>
-                          <th>Фасовка / количество</th>
-                          <th>Статус</th>
-                          <th>Действие</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {rows.map((row) => (
-                          <tr key={row.id}>
-                            <td>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    <div className="customs-table">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>
                               <input
                                 type="checkbox"
-                                aria-label={`Выбрать строку ${row.position}`}
-                                checked={checked.includes(row.id)}
+                                aria-label="Выбрать все видимые позиции"
+                                checked={
+                                  rows.length > 0 && rows.every((row) => checked.includes(row.id))
+                                }
                                 onChange={(e) =>
                                   setChecked((previous) =>
                                     e.target.checked
-                                      ? [...previous, row.id]
-                                      : previous.filter((id) => id !== row.id),
+                                      ? Array.from(
+                                          new Set([...previous, ...rows.map((row) => row.id)]),
+                                        )
+                                      : previous.filter((id) => !rows.some((row) => row.id === id)),
                                   )
                                 }
                               />
-                            </td>
-                            <td>{row.fields.row_number}</td>
-                            <td>{row.fields.name_ru || row.fields.name_en || 'Без названия'}</td>
-                            <td>{row.fields.manufacturer || '—'}</td>
-                            <td>
-                              {row.fields.article || '—'}
-                              <br />
-                              {row.fields.cas || '—'}
-                            </td>
-                            <td>
-                              {row.fields.packaging || '—'} / {row.fields.quantity || '—'}
-                            </td>
-                            <td>{status(rowLabel(row))}</td>
-                            <td>
-                              <Button variant="ghost" onClick={() => setEditing(row)}>
-                                Открыть
-                              </Button>
-                            </td>
+                            </th>
+                            <th>№</th>
+                            <th>Товар</th>
+                            <th>Производитель</th>
+                            <th>Артикул / CAS</th>
+                            <th>Фасовка / количество</th>
+                            <th>Статус</th>
+                            <th>Действие</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </>
-              )}
-            </section>
-          )}
-        </div>
+                        </thead>
+                        <tbody>
+                          {rows.length === 0 && (
+                            <tr>
+                              <td colSpan={8} className="customs-no-results">
+                                {batch.total
+                                  ? 'Нет позиций по выбранным фильтрам.'
+                                  : 'В подборке ещё нет позиций.'}
+                              </td>
+                            </tr>
+                          )}
+                          {rows.map((row) => (
+                            <tr key={row.id}>
+                              <td>
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Выбрать строку ${row.position}`}
+                                  checked={checked.includes(row.id)}
+                                  onChange={(e) =>
+                                    setChecked((previous) =>
+                                      e.target.checked
+                                        ? [...previous, row.id]
+                                        : previous.filter((id) => id !== row.id),
+                                    )
+                                  }
+                                />
+                              </td>
+                              <td>{row.fields.row_number || row.position}</td>
+                              <td className="customs-product-name">
+                                <strong>
+                                  {row.fields.name_ru || row.fields.name_en || 'Без названия'}
+                                </strong>
+                                {row.fields.name_ru &&
+                                  row.fields.name_en &&
+                                  row.fields.name_ru !== row.fields.name_en && (
+                                    <small>{row.fields.name_en}</small>
+                                  )}
+                              </td>
+                              <td>{row.fields.manufacturer || '—'}</td>
+                              <td>
+                                {row.fields.article || '—'}
+                                <br />
+                                {row.fields.cas || '—'}
+                              </td>
+                              <td>
+                                {row.fields.packaging || '—'} / {row.fields.quantity || '—'}
+                              </td>
+                              <td>{status(rowLabel(row))}</td>
+                              <td>
+                                <Button variant="ghost" onClick={() => setEditing(row)}>
+                                  Открыть
+                                </Button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+              </section>
+            )}
+          </div>
+        )}
       </div>
       {creating && (
         <CreateDossier
           prefill={prefill}
+          initialKind={initialKind}
           onClose={() => {
             setCreating(false);
             setPrefill(undefined);
@@ -1108,7 +1324,7 @@ export default function CustomsDescriptions() {
         </Modal>
       )}
       {batch && rework !== undefined && (
-        <Modal title="Вернуть комплект в доработку" onClose={() => setRework(undefined)}>
+        <Modal title="Вернуть подборку в доработку" onClose={() => setRework(undefined)}>
           <label className="field">
             Причина
             <textarea rows={3} value={rework} onChange={(e) => setRework(e.target.value)} />
@@ -1123,6 +1339,6 @@ export default function CustomsDescriptions() {
           </Button>
         </Modal>
       )}
-    </>
+    </div>
   );
 }
