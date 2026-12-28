@@ -159,6 +159,17 @@
   bottom: calc(var(--mobile-nav-height, 56px) + 18px + env(safe-area-inset-bottom));
 }
 
+.assistant-dock--mobile .assistant-dock-launcher.button {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.assistant-dock--mobile .assistant-dock-launcher-label {
+  display: none;
+}
+
 .assistant-dock--mobile[data-open='true'] {
   inset: 0;
 }

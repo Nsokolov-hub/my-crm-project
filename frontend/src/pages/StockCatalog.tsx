@@ -487,7 +487,16 @@ function ImportStatus({ batch }: { batch: string }) {
   );
 }
 
-function desktopPageSize() {
+function desktopPageSize(results?: HTMLElement | null) {
+  // The toolbar can wrap at narrower widths, and source warnings can take extra space.
+  // Measure the available table viewport once the desktop grid has laid out.
+  if (results?.clientHeight && window.innerHeight >= 540) {
+    const style = window.getComputedStyle(results);
+    const rowHeight = Number.parseFloat(style.getPropertyValue('--stock-row-height')) || 36;
+    const headerHeight = Number.parseFloat(style.getPropertyValue('--stock-header-height')) || 33;
+    const rows = Math.floor((results.clientHeight - headerHeight) / rowHeight);
+    return Math.max(1, Math.min(50, rows));
+  }
   return Math.max(8, Math.min(50, Math.floor((window.innerHeight - 310) / 36)));
 }
 
@@ -510,6 +519,7 @@ export function StockCatalog() {
   const [importDialog, setImportDialog] = useState<ImportDialog>();
   const [importBusy, setImportBusy] = useState(false);
   const importLock = useRef(false);
+  const resultsRef = useRef<HTMLDivElement>(null);
   const [dialog, setDialog] = useState<'sources' | 'guide' | { row: StockRow; asOf: string }>();
   const debounced = useDebounced(q);
   const debouncedBrand = useDebounced(brand);
@@ -559,13 +569,18 @@ export function StockCatalog() {
     const resize = () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
-        const size = desktopPageSize();
+        const size = desktopPageSize(resultsRef.current);
         setPage((current) => (current.size === size ? current : { size, cursors: [] }));
       }, 250);
     };
     resize();
     window.addEventListener('resize', resize);
+    const results = resultsRef.current;
+    const observer =
+      results && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+    if (results) observer?.observe(results);
     return () => {
+      observer?.disconnect();
       window.clearTimeout(timer);
       window.removeEventListener('resize', resize);
     };
@@ -933,7 +948,7 @@ export function StockCatalog() {
             )}
           </div>
         )}
-        <div className="stock-results">
+        <div ref={resultsRef} className="stock-results">
           <ErrorBox
             error={list.error || exportError}
             retry={list.error ? list.refresh : undefined}

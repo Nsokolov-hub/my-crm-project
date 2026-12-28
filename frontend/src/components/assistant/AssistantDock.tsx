@@ -410,12 +410,15 @@ function DockSession({
         type="button"
         ref={launcherRef}
         className="button primary assistant-dock-launcher"
+        aria-label="ИИ-ассистент"
+        title="ИИ-ассистент"
         aria-expanded={open}
         aria-controls={panelId}
         hidden={open}
         onClick={() => setOpen(true)}
       >
-        <Sparkles size={20} aria-hidden="true" /> ИИ-ассистент
+        <Sparkles size={20} aria-hidden="true" />
+        <span className="assistant-dock-launcher-label">ИИ-ассистент</span>
       </button>
     </div>
   );

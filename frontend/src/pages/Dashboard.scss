@@ -107,10 +107,37 @@
   margin-bottom: 12px;
 }
 
+.work-overview table {
+  table-layout: fixed;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.work-overview table th:nth-child(1) {
+  width: 40%;
+}
+
+.work-overview table th:nth-child(2) {
+  width: 26%;
+}
+
+.work-overview table th:nth-child(3) {
+  width: 19%;
+}
+
+.work-overview table th:nth-child(4) {
+  width: 15%;
+}
+
 .work-overview table .row-link {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 5px;
+  max-width: 100%;
+}
+
+.work-overview table .row-link .stacked {
+  min-width: 0;
 }
 
 .work-overview table .row-link > svg {

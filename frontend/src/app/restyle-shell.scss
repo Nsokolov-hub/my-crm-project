@@ -248,6 +248,7 @@
   background: var(--theme-action);
   color: var(--theme-on-action);
   border: 2px solid var(--theme-surface);
+  box-shadow: none;
 }
 
 .workspace-theme-error {
@@ -265,6 +266,11 @@
 
 .app-shell .skip-link {
   left: calc(var(--sidebar-width) + var(--workspace-frame) + 12px);
+  clip-path: inset(50%);
+}
+
+.app-shell .skip-link:focus {
+  clip-path: none;
 }
 
 @media (768px <= width < 1120px) {
