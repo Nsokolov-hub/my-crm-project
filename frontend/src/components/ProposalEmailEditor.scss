@@ -18,8 +18,8 @@
   display: grid;
   gap: 10px;
   padding: 14px;
-  border: 1px solid var(--theme-border, #e9eaf0);
-  border-radius: 12px;
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius-control);
   overflow-wrap: anywhere;
 }
 

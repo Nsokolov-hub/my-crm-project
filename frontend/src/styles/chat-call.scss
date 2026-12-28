@@ -10,11 +10,11 @@
   max-block-size: calc(100dvh - 24px);
   overflow: auto;
   padding: 12px;
-  border: 1px solid var(--theme-border, #dedde8);
-  border-radius: 12px;
-  color: var(--theme-text, #29263a);
-  background: var(--theme-surface, #fff);
-  box-shadow: 0 4px 24px #29263a25;
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius-control);
+  color: var(--theme-text);
+  background: var(--theme-surface);
+  box-shadow: var(--theme-elevation);
 }
 
 .chat-call-heading,
@@ -36,7 +36,7 @@
 
 .chat-call-notice {
   margin: 0;
-  color: var(--theme-text, #555164);
+  color: var(--theme-text);
   font-size: 0.875rem;
 }
 

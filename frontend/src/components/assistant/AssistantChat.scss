@@ -48,7 +48,7 @@
 
 .assistant-chat-welcome p {
   margin: 0;
-  color: var(--theme-muted, #687283);
+  color: var(--theme-muted);
   line-height: 1.45;
 }
 
@@ -62,9 +62,9 @@
 
 .assistant-chat-suggestions button {
   padding: 11px 13px;
-  border: 1px solid var(--theme-border, #e9eaf0);
-  border-radius: 10px;
-  background: var(--theme-surface, #fff);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius-control);
+  background: var(--theme-surface);
   color: var(--theme-text);
   line-height: 1.4;
   text-align: left;
@@ -84,15 +84,18 @@
   min-width: 0;
   padding: 13px 15px;
   overflow-wrap: anywhere;
-  border: 1px solid var(--theme-border, #e9eaf0);
-  border-radius: 13px;
-  background: var(--theme-surface-alt, #f8f6fb);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius-card) var(--theme-radius-card) var(--theme-radius-card)
+    var(--theme-radius-small);
+  background: var(--theme-surface-alt);
 }
 
 .assistant-chat-message--user {
   align-self: flex-end;
   max-width: 90%;
-  background: var(--theme-tint, #f4f0fc);
+  border-radius: var(--theme-radius-card) var(--theme-radius-card) var(--theme-radius-small)
+    var(--theme-radius-card);
+  background: var(--theme-selected);
 }
 
 .assistant-chat-speaker,
@@ -100,7 +103,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--theme-muted, #687283);
+  color: var(--theme-muted);
   font-size: 0.85rem;
 }
 
@@ -119,7 +122,7 @@
 .assistant-chat-copy code {
   padding: 1px 3px;
   border-radius: 3px;
-  background: var(--theme-surface, #fff);
+  background: var(--theme-surface);
   font-size: 0.9em;
 }
 
@@ -133,12 +136,12 @@
   display: grid;
   gap: 6px;
   padding-top: 8px;
-  border-top: 1px solid var(--theme-border, #e9eaf0);
+  border-top: 1px solid var(--theme-border);
   font-size: 0.8rem;
 }
 
 .assistant-chat-source-block > span {
-  color: var(--theme-muted, #687283);
+  color: var(--theme-muted);
   font-weight: 600;
 }
 
@@ -161,9 +164,11 @@
   align-items: center;
   gap: 5px;
   padding: 6px 8px;
-  border: 1px solid var(--theme-border, #e9eaf0);
-  border-radius: 7px;
-  background: var(--theme-surface, #fff);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius-small);
+  background: var(--theme-surface);
+  max-width: 100%;
+  color: var(--theme-accent);
   line-height: 1.35;
   text-decoration: none;
 }
@@ -181,7 +186,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  color: var(--theme-muted, #687283);
+  color: var(--theme-muted);
   font-size: 0.75rem;
 }
 
@@ -194,7 +199,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--theme-muted, #687283);
+  color: var(--theme-muted);
   font: inherit;
 }
 
@@ -217,13 +222,14 @@
   flex-shrink: 0;
   gap: 7px;
   padding-top: 9px;
-  border-top: 1px solid var(--theme-border, #e9eaf0);
+  border-top: 1px solid var(--theme-border);
 }
 
 .assistant-chat-form textarea {
   width: 100%;
   min-height: 68px;
   max-height: 180px;
+  background: var(--theme-canvas);
   resize: vertical;
   line-height: 1.4;
 }
@@ -239,7 +245,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 8px;
-  color: var(--theme-muted, #687283);
+  color: var(--theme-muted);
   font-size: 0.72rem;
 }
 
@@ -260,9 +266,15 @@
     padding: 11px 12px;
   }
 
+  .assistant-chat-suggestions button,
+  .assistant-search-mode button,
+  .assistant-history button {
+    min-height: var(--theme-touch-height);
+  }
+
   .assistant-chat-copy-button,
   .assistant-chat-sources a {
-    min-height: 40px;
+    min-height: var(--theme-touch-height);
   }
 }
 
@@ -285,7 +297,7 @@
   align-items: center;
   padding: 6px 10px;
   border: 1px solid var(--theme-border);
-  border-radius: 9px;
+  border-radius: var(--theme-radius-control);
   background: var(--theme-surface);
   color: var(--theme-text);
   font: inherit;
@@ -337,8 +349,8 @@
   align-items: center;
   gap: 6px;
   padding: 6px 8px;
-  border: 1px solid var(--theme-border, #e9eaf0);
-  border-radius: 8px;
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius-small);
   overflow-wrap: anywhere;
 }
 
@@ -349,7 +361,7 @@
 }
 
 .assistant-attachment small {
-  color: var(--theme-muted, #687283);
+  color: var(--theme-muted);
 }
 
 .assistant-attachment button {

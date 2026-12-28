@@ -6,16 +6,16 @@
 }
 
 .supplier-favorite-control .button[aria-pressed='true'] {
-  color: var(--theme-accent, #7254cd);
+  color: var(--theme-accent);
 }
 
 .supplier-favorites {
   display: grid;
   gap: 10px;
   padding: 14px 16px;
-  border: 1px solid var(--theme-border, #e9eaf0);
-  border-radius: 14px;
-  background: var(--theme-surface, #faf9fe);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius-card);
+  background: var(--theme-surface-alt);
 
   h3,
   p {
@@ -27,7 +27,7 @@
   }
 
   p {
-    color: var(--theme-muted, #808394);
+    color: var(--theme-muted);
     font-size: 12px;
   }
 

@@ -1,8 +1,8 @@
 .calculation-transport,
 .transport-summary {
-  border: 2px solid var(--theme-accent, #8b70bc);
-  border-radius: 8px;
-  background: var(--theme-tint, #faf8fd);
+  border: 2px solid var(--theme-accent);
+  border-radius: var(--theme-radius-small);
+  background: var(--theme-tint);
 }
 
 .calculation-transport {
@@ -27,7 +27,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: var(--theme-danger, #a5283a);
+  color: var(--theme-danger);
   font-weight: 700;
 
   svg {

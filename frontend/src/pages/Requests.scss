@@ -7,13 +7,13 @@
   min-width: min(100%, 12rem);
   min-height: 42px;
   padding-inline: 12px;
-  border: 1px solid var(--theme-border, #dfe4ec);
-  border-radius: 9px;
-  background: var(--theme-surface-alt, #f6f7fb);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius-control);
+  background: var(--theme-surface-alt);
 }
 
 .request-list .request-toolbar .search-input:focus-within {
-  border-color: var(--theme-accent, #6048c9);
+  border-color: var(--theme-accent);
 }
 
 .request-list .search-input input {
@@ -68,18 +68,18 @@
   grid-column: 1 / -1;
   font-size: 0.85rem;
   font-weight: 600;
-  color: var(--theme-muted, #586378);
+  color: var(--theme-muted);
 }
 
 .request-list .request-quote-overdue > td,
 .request-list .request-quote-overdue.mobile-card,
 .request-list .request-quote-overdue.kanban-card {
-  background-color: var(--request-overdue-fill, #fff4f5);
-  border-color: var(--request-overdue-border, #edb2bd);
+  background-color: var(--request-overdue-fill);
+  border-color: var(--request-overdue-border);
 }
 
 .request-list .request-quote-overdue .request-quote-wait {
-  color: var(--request-overdue-ink, #a2253e);
+  color: var(--request-overdue-ink);
   font-weight: 750;
 }
 
@@ -94,6 +94,6 @@
 
   .request-list .requests-table .mobile-card dl {
     padding-top: 10px;
-    border-top: 1px solid var(--theme-border, #dfe4ec);
+    border-top: 1px solid var(--theme-border);
   }
 }

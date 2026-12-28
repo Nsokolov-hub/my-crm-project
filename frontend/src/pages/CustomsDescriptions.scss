@@ -49,7 +49,7 @@
   display: grid;
   flex: 0 0 auto;
   place-items: center;
-  border-radius: 10px;
+  border-radius: var(--theme-radius-control);
   width: 42px;
   height: 42px;
   background: var(--theme-tint);
@@ -101,11 +101,11 @@
   padding: 17px 15px;
   border: 1px solid var(--theme-border);
   background: var(--theme-surface-alt);
-  border-radius: 12px;
+  border-radius: var(--theme-radius-control);
   color: var(--theme-text);
   transition:
-    border-color 150ms,
-    background 150ms;
+    border-color var(--theme-transition),
+    background var(--theme-transition);
 
   > svg {
     color: var(--theme-accent);
@@ -302,7 +302,7 @@
   > div {
     padding: 15px 16px;
     border: 1px solid var(--theme-border);
-    border-radius: 11px;
+    border-radius: var(--theme-radius-control);
     background: var(--theme-surface-alt);
     min-width: 0;
   }
@@ -365,7 +365,7 @@
   justify-content: flex-start;
   padding: 15px;
   border: 1px solid var(--theme-border);
-  border-radius: 12px;
+  border-radius: var(--theme-radius-control);
   background: var(--theme-surface-alt);
   gap: 13px;
 
@@ -424,7 +424,7 @@
 .customs-table {
   overflow-x: auto;
   border: 1px solid var(--theme-border);
-  border-radius: 11px;
+  border-radius: var(--theme-radius-control);
 }
 
 .customs-table table {
@@ -509,7 +509,7 @@
   max-height: 260px;
   overflow: auto;
   border: 1px solid var(--theme-border);
-  border-radius: 10px;
+  border-radius: var(--theme-radius-control);
 
   &:empty {
     display: none;
@@ -533,7 +533,7 @@
 
 .customs-notes {
   border: 1px solid var(--theme-border);
-  border-radius: 11px;
+  border-radius: var(--theme-radius-control);
   padding: 15px;
   background: var(--theme-surface-alt);
 
@@ -549,7 +549,7 @@
 .customs-suggestion {
   border: 1px solid var(--theme-border);
   background: var(--theme-surface);
-  border-radius: 9px;
+  border-radius: var(--theme-radius-control);
   padding: 12px;
 
   > .button {
@@ -578,7 +578,7 @@
 
 .customs-form details {
   border: 1px solid var(--theme-border);
-  border-radius: 10px;
+  border-radius: var(--theme-radius-control);
   padding: 12px;
 }
 

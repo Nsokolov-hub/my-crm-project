@@ -2,7 +2,7 @@
   position: fixed;
   right: 22px;
   bottom: 22px;
-  z-index: 40;
+  z-index: calc(var(--theme-z-sidebar) + 1);
 }
 
 .assistant-dock [hidden] {
@@ -15,9 +15,9 @@
   width: min(790px, calc(100vw - 44px));
   height: min(860px, calc(100dvh - 44px));
   overflow: hidden;
-  border: 1px solid var(--theme-border, #e9eaf0);
-  border-radius: 20px;
-  background: var(--theme-surface, #fff);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius-card);
+  background: var(--theme-surface);
   color: var(--theme-text);
   box-shadow: var(--theme-elevation);
 }
@@ -37,7 +37,7 @@
   align-items: center;
   gap: 8px;
   padding: 14px 14px 14px 18px;
-  border-bottom: 1px solid var(--theme-border, #e9eaf0);
+  border-bottom: 1px solid var(--theme-border);
 }
 
 .assistant-dock-mark {
@@ -45,7 +45,7 @@
   flex: 0 0 42px;
   height: 42px;
   place-items: center;
-  border-radius: 13px;
+  border-radius: var(--theme-radius-control);
   background: var(--theme-tint);
   color: var(--theme-accent);
 }
@@ -63,7 +63,7 @@
 
 .assistant-dock-heading-title p {
   margin: 2px 0 0;
-  color: var(--theme-muted, #687283);
+  color: var(--theme-muted);
   font-size: 0.8rem;
 }
 
@@ -74,9 +74,9 @@
   min-height: 32px;
   margin-top: 6px;
   padding: 4px 8px;
-  border: 1px solid var(--theme-border, #e9eaf0);
-  border-radius: 8px;
-  background: var(--theme-surface-alt, #f8f6fb);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius-small);
+  background: var(--theme-surface-alt);
   color: var(--theme-accent);
   font-size: 0.8rem;
   font-weight: 700;
@@ -104,9 +104,9 @@
   gap: 4px;
   padding: 4px;
   margin: 12px 18px 0;
-  border: 1px solid var(--theme-border, #e9eaf0);
-  border-radius: 11px;
-  background: var(--theme-surface-alt, #f8f6fb);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius-control);
+  background: var(--theme-surface-alt);
 }
 
 .assistant-dock-scopes button {
@@ -114,17 +114,16 @@
   min-width: 0;
   padding: 7px 10px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--theme-radius-small);
   background: transparent;
-  color: var(--theme-muted, #687283);
+  color: var(--theme-muted);
   font-weight: 600;
 }
 
 .assistant-dock-scopes button[aria-pressed='true'] {
-  border-color: var(--theme-border, #e9eaf0);
-  background: var(--theme-surface, #fff);
+  border-color: var(--theme-border);
+  background: var(--theme-selected);
   color: var(--theme-accent);
-  box-shadow: var(--theme-shadow);
 }
 
 .assistant-dock-conversation {
@@ -190,11 +189,11 @@
 }
 
 .assistant-dock--mobile .assistant-dock-quote-link {
-  min-height: 40px;
+  min-height: var(--theme-touch-height);
 }
 
 .assistant-dock--mobile .assistant-dock-scopes button {
-  min-height: 40px;
+  min-height: var(--theme-touch-height);
 }
 
 /* Keep the question and send action visible when a mobile keyboard reduces the viewport. */

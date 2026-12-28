@@ -75,15 +75,15 @@
     justify-content: space-between;
     gap: 4px;
     padding: 6px 12px;
-    border-inline-start: 3px solid var(--theme-warning, #9b5b10);
-    background: color-mix(in srgb, var(--theme-warning, #9b5b10) 8%, transparent);
+    border-inline-start: 3px solid var(--theme-warning);
+    background: color-mix(in srgb, var(--theme-warning) 8%, transparent);
     font-size: 13px;
     line-height: 1.45;
   }
 
   .stock-selection {
     min-height: 43px;
-    border-top: 1px solid var(--theme-border, #e3e9e5);
+    border-top: 1px solid var(--theme-border);
   }
 
   .stock-selection .muted,
@@ -99,7 +99,7 @@
     min-width: 0;
     min-height: 0;
     flex: 1;
-    border-block: 1px solid var(--theme-border, #e3e9e5);
+    border-block: 1px solid var(--theme-border);
   }
 
   .stock-results .error-box {
@@ -210,7 +210,7 @@
   }
 
   .stock-detail-grid dt {
-    color: var(--theme-muted, #626579);
+    color: var(--theme-muted);
     font-size: 12px;
   }
 
@@ -232,7 +232,7 @@
 
   .stock-evidence {
     margin-top: 16px;
-    border-top: 1px solid var(--theme-border, #e3e9e5);
+    border-top: 1px solid var(--theme-border);
     padding-top: 12px;
   }
 
@@ -241,8 +241,8 @@
     gap: 5px;
     margin-top: 10px;
     padding: 10px 12px;
-    border: 1px solid var(--theme-border, #e3e9e5);
-    border-radius: 8px;
+    border: 1px solid var(--theme-border);
+    border-radius: var(--theme-radius-small);
     font-size: 13px;
   }
 
@@ -260,13 +260,13 @@
     align-content: start;
     gap: 5px;
     padding: 10px 12px;
-    border: 1px solid var(--theme-border, #e3e9e5);
-    border-radius: 8px;
+    border: 1px solid var(--theme-border);
+    border-radius: var(--theme-radius-small);
     font-size: 13px;
   }
 
   .stock-source-warning {
-    color: var(--theme-warning, #9b5b10);
+    color: var(--theme-warning);
   }
 
   .stock-review-note p + p,
@@ -281,13 +281,13 @@
 }
 
 @media (width >= 768px) and (height >= 540px) {
-  .main-shell:has(.stock-page) {
+  .app-shell .main-shell:has(.stock-page) {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
-    height: 100dvh;
+    height: calc(100dvh - var(--workspace-frame, 0px) * 2 - 2px);
   }
 
-  .main-content:has(> .stock-page) {
+  .app-shell .main-content:has(> .stock-page) {
     display: flex;
     flex-direction: column;
     width: 100%;

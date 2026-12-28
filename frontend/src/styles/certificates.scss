@@ -12,7 +12,7 @@
   align-items: center;
   gap: 6px 12px;
   padding-block: 8px;
-  border-bottom: 1px solid var(--theme-border, #e9eaf0);
+  border-bottom: 1px solid var(--theme-border);
 }
 
 .certificate-label {
@@ -23,15 +23,15 @@
 }
 
 .certificate-label small {
-  color: var(--theme-muted, #6e6f80);
+  color: var(--theme-muted);
 }
 
 .certificate-picker {
   min-width: 0;
   margin: 0;
   padding: 10px 12px;
-  border: 1px solid var(--theme-border, #e9eaf0);
-  border-radius: 8px;
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius-small);
 }
 
 .certificate-picker .certificate-list {

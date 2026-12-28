@@ -36,38 +36,20 @@
 .cash-chart-bars i {
   width: 22px;
   min-height: 2px;
-  background: var(--theme-accent, #339767);
+  background: var(--theme-accent);
   border-radius: 5px 5px 0 0;
 }
 
 .cash-chart-bars i + i {
-  background: var(--theme-chart-secondary, #7a5acc);
+  background: var(--theme-chart-secondary);
 }
 
 .mail-preview {
   padding: 16px;
   white-space: pre-wrap;
   overflow: auto;
-  border: 1px solid var(--theme-border, #ddd);
-  border-radius: 8px;
-  font-size: 14px;
-}
-
-.main-content {
-  font-size: 15px;
-}
-
-.main-content table td,
-.main-content table th {
-  font-size: 14px;
-  line-height: 1.55;
-}
-
-.tabs button {
-  font-size: 15px;
-}
-
-.detail-pairs dt {
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius-small);
   font-size: 14px;
 }
 
@@ -79,12 +61,13 @@
   position: absolute;
   top: -5px;
   right: -8px;
-  background: #be3d59;
-  color: #fff;
+  background: var(--theme-danger-surface);
+  color: var(--theme-danger);
+  box-shadow: 0 0 0 1px var(--theme-danger-border);
 }
 
 .notification-list article {
-  border-left: 4px solid var(--theme-border, #7a5acc);
+  border-left: 4px solid var(--theme-border);
 }
 
 .notification-list {
@@ -97,15 +80,15 @@
   align-items: center;
   gap: 16px;
   padding: 20px;
-  border: 1px solid var(--theme-border, #e5e7ee);
-  border-radius: 14px;
-  background: var(--theme-surface, #fff);
-  box-shadow: 0 3px 14px #25334a08;
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius-card);
+  background: var(--theme-surface);
+  box-shadow: var(--theme-shadow);
 }
 
 .notification-list .notification-card.unread {
-  border-left: 4px solid var(--theme-border, #7657c9);
-  background: var(--theme-surface, #fbfaff);
+  border-left: 4px solid var(--theme-accent);
+  background: var(--theme-tint);
 }
 
 .notification-list .notification-card > div {
@@ -118,9 +101,9 @@
   place-items: center;
   width: 42px;
   height: 42px;
-  border-radius: 12px;
-  background: var(--theme-tint, #efeafa);
-  color: var(--theme-accent, #7657c9);
+  border-radius: var(--theme-radius-control);
+  background: var(--theme-tint);
+  color: var(--theme-accent);
 }
 
 .notification-card .notification-meta {
@@ -128,7 +111,7 @@
   align-items: center;
   gap: 10px;
   margin-bottom: 6px;
-  color: var(--theme-muted, #687283);
+  color: var(--theme-muted);
   font-size: 12px;
 }
 
@@ -141,7 +124,7 @@
 .notification-card small {
   display: block;
   margin-top: 6px;
-  color: var(--theme-muted, #778191);
+  color: var(--theme-muted);
 }
 
 @media (width <= 700px) {
@@ -165,7 +148,7 @@
 
 .supplier-responses th small {
   margin-top: 4px;
-  color: var(--theme-muted, #808394);
+  color: var(--theme-muted);
   font-weight: 500;
 }
 
@@ -211,9 +194,9 @@
   cursor: pointer;
   min-height: 40px;
   padding: 10px 12px;
-  background: var(--theme-surface, white);
-  border: 1px solid var(--theme-border, #dedfe8);
-  border-radius: 8px;
+  background: var(--theme-surface);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius-small);
 }
 
 .status-picker[open] .status-picker-menu {
@@ -224,10 +207,10 @@
   min-width: 100%;
   margin-top: 4px;
   padding: 12px;
-  background: var(--theme-surface, #fff);
-  border: 1px solid var(--theme-border, #e3e4ec);
-  border-radius: 10px;
-  box-shadow: 0 10px 24px rgb(23 26 46 / 10%);
+  background: var(--theme-surface);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius-control);
+  box-shadow: var(--theme-elevation);
 }
 
 .status-picker-menu label {
