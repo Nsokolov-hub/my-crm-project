@@ -19,6 +19,8 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    false,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -27,6 +29,7 @@ from app.core.db import Entity, utcnow
 SITE_REQUEST_STATUSES = ('new', 'in_work', 'converted', 'rejected')
 SITE_REQUEST_KINDS = ('product_rfq', 'one_click', 'service', 'general')
 ANALOGUE_CHOICES = ('none', 'allowed', 'requested')
+BLACKLIST_KINDS = ('email', 'phone', 'contact_name', 'company', 'inn', 'phrase')
 
 
 class IntegrationToken(Entity):
@@ -81,6 +84,32 @@ class SiteRequest(Entity):
     converted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reject_reason: Mapped[str | None] = mapped_column(Text)
     rejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    blacklisted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), index=True)
+
+
+class BlacklistEntry(Entity):
+    """A contact, company or spam phrase blocked from entering the site request queue."""
+
+    __tablename__ = 'blacklist_entries'
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('email', 'phone', 'contact_name', 'company', 'inn', 'phrase')",
+            name='ck_blacklist_entries_kind',
+        ),
+    )
+    kind: Mapped[str] = mapped_column(String(20), index=True)
+    value: Mapped[str] = mapped_column(String(254))
+    normalized_value: Mapped[str] = mapped_column(String(254), index=True)
+    reason: Mapped[str] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true(), index=True)
+    author_id: Mapped[str] = mapped_column(ForeignKey('users.id'), index=True)
+    source_site_request_id: Mapped[str | None] = mapped_column(ForeignKey('site_requests.id'), index=True)
+    source_counterparty_id: Mapped[str | None] = mapped_column(ForeignKey('counterparties.id'), index=True)
+    hits_count: Mapped[int] = mapped_column(Integer, default=0, server_default='0')
+    last_hit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    removed_by_id: Mapped[str | None] = mapped_column(ForeignKey('users.id'))
+    remove_reason: Mapped[str | None] = mapped_column(Text)
 
 
 class SiteRequestItem(Entity):

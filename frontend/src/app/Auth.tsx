@@ -204,8 +204,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       notifySessionChange();
     };
     const permissionsChanged = () => {
+      if (!sessionRef.current || logoutInProgress.current || loginInProgress.current) return;
+      flight.current?.abort();
+      flight.current = undefined;
+      hideSession();
       void check(false);
     };
+    const refreshGrants = () => {
+      if (sessionRef.current && document.visibilityState !== 'hidden') void check(false, true);
+    };
+    window.addEventListener('session-resync', refreshGrants);
     const sessionChanged = () => {
       if (logoutInProgress.current || loginInProgress.current) return;
       flight.current?.abort();
@@ -234,6 +242,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('crm:network-error', missedResponse);
       if (reconnect !== undefined) window.clearTimeout(reconnect);
       window.removeEventListener('pageshow', pageShown);
+      window.removeEventListener('session-resync', refreshGrants);
       window.removeEventListener('session-expired', expired);
       window.removeEventListener('session-permissions-changed', permissionsChanged);
       disconnectLiveEvents();
@@ -311,7 +320,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   function can(code: string) {
     const grants = session?.permissions || session?.user.permissions || {};
-    return Boolean(grants[code] || grants['*']);
+    return Boolean(grants[code] || (!code.startsWith('ai.') && grants['*']));
   }
 
   return (

@@ -30,6 +30,7 @@ export type CollectionProps = {
   cardColumns?: Column[];
   selection?: {
     selectedIds: Set<string>;
+    disabled?: (row: Entity) => boolean;
     onToggle: (id: string) => void;
     onSelectPage: (ids: string[], checked: boolean) => void;
   };
@@ -80,7 +81,7 @@ export function Collection({
   const loaded = data.data?.items || [];
   const rows =
     data.data && data.data.total === undefined ? sortRows(loaded, sort, direction) : loaded;
-  const visibleIds = rows.map((row) => row.id);
+  const visibleIds = rows.filter((row) => !selection?.disabled?.(row)).map((row) => row.id);
   const selectedOnPage = visibleIds.filter((id) => selection?.selectedIds.has(id)).length;
   const visibleColumns: Column[] = selection
     ? [
@@ -91,6 +92,7 @@ export function Collection({
               type="checkbox"
               aria-label="Выбрать все строки на странице"
               title="Выбрать все строки на странице"
+              disabled={!visibleIds.length}
               checked={visibleIds.length > 0 && selectedOnPage === visibleIds.length}
               ref={(element) => {
                 if (element)
@@ -103,7 +105,8 @@ export function Collection({
             <input
               type="checkbox"
               aria-label={`Выбрать позицию ${String(row.name || row.nomenclature_name || row.description || row.id)}`}
-              checked={selection.selectedIds.has(row.id)}
+              disabled={selection.disabled?.(row)}
+              checked={!selection.disabled?.(row) && selection.selectedIds.has(row.id)}
               onChange={() => selection.onToggle(row.id)}
             />
           ),

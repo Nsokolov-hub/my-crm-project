@@ -73,6 +73,7 @@ class SiteStockPage(BaseModel):
     items: list[StockItem] = Field(max_length=200)
     next_cursor: str | None = None
     has_more: bool
+    total: int | None = None
     sources: list[StockSource] = Field(default_factory=list)
 
 
@@ -86,7 +87,7 @@ def url() -> str:
 
 
 def http_client() -> httpx.Client:
-    return httpx.Client(timeout=30)
+    return httpx.Client(timeout=httpx.Timeout(20, connect=3))
 
 
 def ask(**fields: Any) -> SiteStockPage:
@@ -128,9 +129,9 @@ def query_fields(mode: str, q: str, source: str, brand: str, as_of: datetime | N
 
 def authorize(db: DB, user: Actor, audience: str, mode: str, source: str) -> None:
     require_permission(db, user, 'catalog.read')
-    if audience == 'internal' or mode == 'review' or source:
+    if audience == 'internal' or mode != 'catalog' or source:
         require_permission(db, user, 'clients.read')
-    if audience == 'client' and mode == 'review':
+    if audience == 'client' and mode != 'catalog':
         raise DomainError('STOCK_REVIEW_INTERNAL', 'Позиции на проверке доступны только во внутреннем файле', 422)
 
 
@@ -150,14 +151,14 @@ def all_rows(fields: dict[str, Any]) -> tuple[datetime, list[StockItem]]:
     cursor = None
     at: datetime | None = None
     while True:
-        page = ask(**fields, cursor=cursor, limit=200)
+        page = ask(**{**fields, 'include_sources': False}, cursor=cursor, limit=200)
         if at is None:
             at = as_utc(page.as_of)
             fields = {**fields, 'as_of': at.isoformat()}
         elif as_utc(page.as_of) != at:
             raise DomainError('STOCK_VIEW_CHANGED', 'Каталог изменился при выгрузке. Повторите экспорт', 409)
         for row in page.items:
-            key = f'{row.product_id}:{row.packaging_id}' if fields['mode'] == 'catalog' else row.id
+            key = f'{row.product_id}:{row.packaging_id}' if fields['mode'] != 'review' else row.id
             if key in seen_ids:
                 raise DomainError('STOCK_PAGE_REPEATED', 'Сайт повторил позиции каталога. Повторите экспорт', 503)
             seen_ids.add(key)
@@ -175,29 +176,34 @@ def all_rows(fields: dict[str, Any]) -> tuple[datetime, list[StockItem]]:
 
 @router.get('/stock-catalog', response_model=StockCatalogPage, response_model_exclude_none=True)
 def listing(
-    user: Actor, db: DB, mode: Literal['catalog', 'review'] = 'catalog',
+    user: Actor, db: DB, mode: Literal['catalog', 'review', 'recheck'] = 'catalog',
     audience: Literal['client', 'internal'] = 'client', q: str = Query('', max_length=200),
     source: str = Query('', max_length=30), brand: str = Query('', max_length=200),
     cursor: str | None = Query(None, max_length=4096), limit: int = Query(50, ge=1, le=200),
     as_of: datetime | None = None,
 ) -> StockCatalogPage:
     authorize(db, user, audience, mode, source)
+    can_review = can(db, user, 'clients.read')
+    db.rollback()  # Return the read connection before waiting for the site's API.
     page = ask(**query_fields(mode, q, source, brand, as_of), cursor=cursor, limit=limit)
     if audience == 'client' and mode == 'catalog':
         page = page.model_copy(update={'items': [public_item(row) for row in page.items], 'sources': []})
-    return StockCatalogPage(**page.model_dump(), can_review=can(db, user, 'clients.read'))
+    return StockCatalogPage(**page.model_dump(), can_review=can_review)
 
 
 @router.get('/stock-catalog/export.xlsx')
 def export(
     user: Actor, db: DB, audience: Literal['client', 'internal'] = 'client',
-    mode: Literal['catalog', 'review'] = 'catalog', q: str = Query('', max_length=200),
+    mode: Literal['catalog', 'review', 'recheck'] = 'catalog', q: str = Query('', max_length=200),
     source: str = Query('', max_length=30), brand: str = Query('', max_length=200),
     as_of: datetime | None = None,
 ) -> Response:
     authorize(db, user, audience, mode, source)
     require_permission(db, user, 'exports.download')
+    db.rollback()
     at, rows = all_rows(query_fields(mode, q, source, brand, as_of))
+    if mode == 'recheck' and any(row.availability != 'unknown' or row.fresh is not False for row in rows):
+        raise DomainError('STOCK_VIEW_CHANGED', 'Данные поставщика изменились. Обновите список', 409)
     if audience == 'client':
         # The generator cannot see source names, URLs, private notes, IDs or procurement data.
         public = [ClientCatalogRow(name=row.name, article=row.article or '', cas=row.cas or '',

@@ -103,7 +103,10 @@ def user_preference(db: Session, user: User, key: str) -> UserPreference | None:
 
 
 def session_view(db: Session, user: User, csrf_token: str) -> dict[str, Any]:
+    from app.assistant.access import assistant_permissions
+
     view = user_view(db, user)
+    view["permissions"].update(assistant_permissions(user))
     preference = user_preference(db, user, APPEARANCE_PREFERENCE)
     theme = "custom" if preference and preference.value.get("theme") == "custom" else "basic"
     return {
@@ -712,7 +715,7 @@ def setup_wizard(
     _add_setting(
         "loss_reasons", {"reasons": [
             "price_too_high", "went_to_competitor", "no_budget", "timing", "other",
-            "Нет квот", "Долгий ответ", "Не соответствует запросу",
+            "Нет квот", "Долгий ответ", "Не соответствует запросу", "Не отвечают",
         ]}
     )
     _add_setting("task_reminders", {"default_reminder_minutes": 15})

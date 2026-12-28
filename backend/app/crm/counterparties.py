@@ -1,5 +1,6 @@
 """Clients and suppliers, their documents and contacts, and the seller organizations."""
 
+import re
 from typing import Any
 
 import sqlalchemy as sa
@@ -41,6 +42,7 @@ from app.crm.schemas import (
     ContactInput,
     ContactPatch,
     CounterpartyArchiveInput,
+    CounterpartyBlacklistInput,
     CounterpartyDocumentPatch,
     CounterpartyMergeInput,
     PromoteClientInput,
@@ -54,9 +56,11 @@ router = APIRouter(tags=['CRM'])
 
 
 @router.get('/counterparties')
-def clients(q: str = '', ids: str = '', kind: str | None = None, client_base: str | None = None, contact_eligible: bool = False, favorite: bool = False, page: int = 1, page_size: int = 25, sort: str = 'name', direction: str = 'asc', archived: bool = False, filter_name: str = '', filter_tax_id: str = '', filter_profile: str = '', filter_city: str = '', filter_phone: str = '', filter_email: str = '', user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+def clients(q: str = '', ids: str = '', kind: str | None = None, client_base: str | None = None, contact_eligible: bool = False, favorite: bool = False, blacklisted: bool | None = None, page: int = 1, page_size: int = 25, sort: str = 'name', direction: str = 'asc', archived: bool = False, filter_name: str = '', filter_tax_id: str = '', filter_profile: str = '', filter_city: str = '', filter_phone: str = '', filter_email: str = '', user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
     require_permission(db, user, 'clients.read')
     stmt = select(Counterparty).where(client_predicate(db, user), Counterparty.archived == archived)
+    if blacklisted is not None:
+        stmt = stmt.where(Counterparty.blacklisted.is_(blacklisted))
     if wanted := [value for value in dict.fromkeys(part.strip() for part in ids.split(',')) if value][:100]:
         # The names of clients chosen in a filter (the requests list keeps only their ids).
         stmt = stmt.where(Counterparty.id.in_(wanted))
@@ -303,6 +307,128 @@ def archive_counterparty(entity_id: str, body: CounterpartyArchiveInput, user: U
         return counterparty_view(db, row, user)
 
     return idem(db, user, body.idempotency_key, f'archive-counterparty:{entity_id}', body.model_dump(mode='json'),
+                operation)
+
+
+@router.post('/counterparties/{entity_id}/blacklist')
+def blacklist_counterparty(entity_id: str, body: CounterpartyBlacklistInput, user: User = Depends(current_user),
+                           db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+    check_client(db, user, entity_id, 'clients.write')
+
+    def operation():
+        from app.core.db import utcnow
+        from app.integrations.models import BlacklistEntry
+        from app.integrations.site_blacklist import (
+            extract_phones,
+            reject_matching_open_site_requests,
+            upsert_blacklist_entry,
+        )
+
+        row = lock(db, Counterparty, entity_id)
+        check_version(row, body.version)
+        if row.merged_into_id:
+            main = db.get(Counterparty, row.merged_into_id)
+            raise DomainError('COUNTERPARTY_MERGED', f'Контрагент объединён с «{main.name}». Работайте с этой карточкой', 409)
+        if row.blacklisted == body.blacklisted:
+            raise DomainError(
+                'BLACKLIST_STATE',
+                'Контрагент уже в чёрном списке' if row.blacklisted else 'Контрагент не в чёрном списке',
+                409,
+            )
+        before = serialize(row)
+        clean_reason = body.reason.strip()
+        if body.blacklisted:
+            row.blacklisted = True
+            row.blacklist_reason = clean_reason
+            entries = []
+            if row.name and len(row.name.strip()) >= 2:
+                entries.append(
+                    upsert_blacklist_entry(
+                        db, user, kind='company', value=row.name, reason=clean_reason, source_counterparty_id=row.id
+                    )
+                )
+            if row.email and '@' in row.email:
+                entries.append(
+                    upsert_blacklist_entry(
+                        db, user, kind='email', value=row.email, reason=clean_reason, source_counterparty_id=row.id
+                    )
+                )
+            for phone_digits in sorted(extract_phones(row.phone)):
+                entries.append(
+                    upsert_blacklist_entry(
+                        db, user, kind='phone', value=phone_digits, reason=clean_reason, source_counterparty_id=row.id
+                    )
+                )
+            tax_digits = re.sub(r'\D', '', row.tax_id or '')
+            if len(tax_digits) in (10, 12):
+                entries.append(
+                    upsert_blacklist_entry(
+                        db, user, kind='inn', value=tax_digits, reason=clean_reason, source_counterparty_id=row.id
+                    )
+                )
+            for contact in db.scalars(select(Contact).where(Contact.client_id == row.id, Contact.archived.is_(False))):
+                if contact.email and '@' in contact.email:
+                    entries.append(
+                        upsert_blacklist_entry(
+                            db,
+                            user,
+                            kind='email',
+                            value=contact.email,
+                            reason=clean_reason,
+                            source_counterparty_id=row.id,
+                        )
+                    )
+                for phone_digits in sorted(extract_phones(contact.phone)):
+                    entries.append(
+                        upsert_blacklist_entry(
+                            db,
+                            user,
+                            kind='phone',
+                            value=phone_digits,
+                            reason=clean_reason,
+                            source_counterparty_id=row.id,
+                        )
+                    )
+            reject_matching_open_site_requests(db, user, entries)
+        else:
+            row.blacklisted = False
+            row.blacklist_reason = None
+            now = utcnow()
+            for entry in db.scalars(
+                select(BlacklistEntry).where(
+                    BlacklistEntry.source_counterparty_id == row.id,
+                    BlacklistEntry.active.is_(True),
+                )
+            ):
+                entry.active = False
+                entry.removed_at = now
+                entry.removed_by_id = user.id
+                entry.remove_reason = clean_reason
+                entry.version += 1
+                audit(
+                    db,
+                    user,
+                    'blacklist_entry',
+                    entry.id,
+                    'removed',
+                    {'active': True},
+                    {'active': False},
+                    clean_reason,
+                )
+        row.version += 1
+        audit(
+            db,
+            user,
+            'counterparty',
+            row.id,
+            'blacklisted' if body.blacklisted else 'unblacklisted',
+            before,
+            serialize(row),
+            clean_reason,
+        )
+        return counterparty_view(db, row, user)
+
+    return idem(db, user, body.idempotency_key, f'blacklist-counterparty:{entity_id}', body.model_dump(mode='json'),
                 operation)
 
 

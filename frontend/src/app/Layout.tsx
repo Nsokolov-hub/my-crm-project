@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   Search,
   Settings2,
+  Sparkles,
   Truck,
   Wallet,
   ClipboardList,
@@ -93,6 +94,13 @@ const links: NavigationLink[] = [
   { label: 'Контакты', path: '/contacts', icon: Building2, permission: 'clients.read' },
   { label: 'База обзвона', path: '/calls', icon: Phone, permission: 'clients.read' },
   { label: 'Задачи', path: '/tasks', icon: CheckCheck, permission: 'tasks.read' },
+  {
+    label: 'ИИ-чат',
+    mobileLabel: 'ИИ-чат',
+    path: '/ai-chat',
+    icon: Sparkles,
+    permission: 'ai.use',
+  },
 ];
 const operations: NavigationLink[] = [
   {

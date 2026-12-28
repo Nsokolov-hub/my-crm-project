@@ -57,6 +57,9 @@ const EmployeeAbsences = lazy(() =>
 const AssistantAccess = lazy(() =>
   import('../pages/AssistantAccess').then((m) => ({ default: m.AssistantAccess })),
 );
+const AiWorkspace = lazy(() =>
+  import('../pages/AiWorkspace').then((m) => ({ default: m.AiWorkspace })),
+);
 const CustomsDescriptions = lazy(() => import('../pages/CustomsDescriptions'));
 const QuoteRecognition = lazy(() =>
   import('../pages/QuoteRecognition').then((m) => ({ default: m.QuoteRecognition })),
@@ -105,6 +108,7 @@ function CrmRoutes() {
         {auth.can('ai.use') && auth.can('catalog.read') && (
           <Route path="customs-descriptions" element={<CustomsDescriptions />} />
         )}
+        {auth.can('ai.use') && <Route path="ai-chat" element={<AiWorkspace />} />}
         {auth.can('ai.manage') && <Route path="assistant-access" element={<AssistantAccess />} />}
         <Route path="employee-absences" element={<EmployeeAbsences />} />
         <Route path="waves" element={<Waves />} />

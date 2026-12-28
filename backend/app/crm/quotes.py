@@ -96,9 +96,12 @@ def quote_item_view(db: Session, row: QuoteItem, show_purchase: bool = True) -> 
     request = db.get(Request, sheet.request_id)
     nomenclature = db.get(Nomenclature, row.nomenclature_id)
     packing = db.get(Packing, row.packing_id)
-    group = db.get(ProductGroup, nomenclature.product_group_id) if nomenclature.product_group_id else None
+    offered = row.offer_details or {}
+    group_id = offered.get('product_group_id') or nomenclature.product_group_id
+    group = db.get(ProductGroup, group_id) if group_id else None
     currency = db.get(Currency, row.currency_id)
     supplier = db.get(Counterparty, row.supplier_id)
+    source = db.get(RequestItem, row.source_request_item_id) if row.source_request_item_id else None
     value.update({
         'quote_sheet_id': sheet.id,
         'quote_number': sheet.number,
@@ -107,16 +110,17 @@ def quote_item_view(db: Session, row: QuoteItem, show_purchase: bool = True) -> 
         'request_number': request.number,
         'supplier_request_id': sheet.supplier_request_id,
         'nomenclature_name': nomenclature.name,
-        'article': nomenclature.article,
-        'manufacturer': nomenclature.manufacturer,
-        'storage_temperature': nomenclature.storage_temperature,
-        'transport_hazard': nomenclature.transport_hazard,
-        'request_quantity': db.get(RequestItem, row.source_request_item_id).quantity if row.source_request_item_id else None,
+        'article': (row.offer_details or {}).get('article') or nomenclature.article,
+        'manufacturer': (row.offer_details or {}).get('manufacturer') or nomenclature.manufacturer,
+        'storage_temperature': offered.get('storage_temperature') or nomenclature.storage_temperature,
+        'transport_hazard': offered.get('transport_hazard') or nomenclature.transport_hazard,
+        'request_quantity': source.quantity if source else None,
+        'rfq_group': source.rfq_group if source and not source.quote_only else None,
         # Business remark of 21 October 2026: a calculation takes the quantity of the request by default.
         'request_packings': requested_packings(
-            db, db.get(RequestItem, row.source_request_item_id) if row.source_request_item_id else None, packing),
+            db, source, packing),
         'packing_name': packing.display_name,
-        'product_group_id': nomenclature.product_group_id,
+        'product_group_id': group_id,
         'product_group_name': group.name if group else None,
         'product_group_slug': group.slug if group else None,
         'currency_code': currency.code,
@@ -138,6 +142,7 @@ def quote_item_view(db: Session, row: QuoteItem, show_purchase: bool = True) -> 
     else:
         value.update(previous_unit_price=None, discount_amount=None, discount_percent=None)
     if not show_purchase:
+        value.pop('offer_details', None)
         value.pop('unit_price', None)
         value.pop('price_source_id', None)
         for key in ('previous_unit_price', 'discount_amount', 'discount_percent'):
@@ -351,6 +356,9 @@ def request_quote_items(
         item['last_calculation'] = calculated.get(item['id'])
         if show_purchase:
             item['unit_price_rub'] = in_rubles(item['unit_price'], item['currency_code'], rates['rates'])
+    from app.crm.restrictions import annotate
+
+    annotate(db, user, entity_id, result)
     result['rates_profile'] = rates['profile']
     return result
 
@@ -483,7 +491,7 @@ def delete_quote_sheet(entity_id: str, body: VersionCommand,
 
 
 def record_quote_sheet(db: Session, user: User, request_id: str, body: QuoteSheetInput,
-                       idempotency_key: str | None = None) -> dict[str, Any]:
+                       idempotency_key: str | None = None, *, offers: list[dict[str, str]] | None = None) -> dict[str, Any]:
     """Validate and save a supplier's quote sheet for the request; table imports use it too."""
     check_request(db, user, request_id, 'quotes.write')
     require_supplier(db, body.supplier_id)
@@ -503,7 +511,7 @@ def record_quote_sheet(db: Session, user: User, request_id: str, body: QuoteShee
         )
         db.add(sheet)
         db.flush()
-        for item in body.items:
+        for index, item in enumerate(body.items):
             nomenclature = require_nomenclature(db, item.nomenclature_id)
             require_packing(db, item.packing_id, nomenclature.id)
             source = db.get(RequestItem, item.source_request_item_id) if item.source_request_item_id else None
@@ -538,6 +546,7 @@ def record_quote_sheet(db: Session, user: User, request_id: str, body: QuoteShee
             if delivery_days is None:
                 raise DomainError('DELIVERY_DAYS_REQUIRED', 'Укажите срок поставки в днях', 422, 'delivery_days')
             row = QuoteItem(
+                offer_details=offers[index] if offers else None,
                 quote_id=sheet.id, supplier_id=body.supplier_id, nomenclature_id=item.nomenclature_id,
                 packing_id=item.packing_id, quantity=item.quantity, unit_price=unit_price,
                 currency_id=currency_id, delivery_days=delivery_days, quoted_at=quoted_at,

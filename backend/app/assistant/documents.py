@@ -388,7 +388,7 @@ def enrich_documents(db: Session, user: User, ref: ConversationRef, question: st
     if documents:
         context.record['документы_диалога'] = [{'имя': row.name, 'статус': row.status} for row in documents]
     published: list[AssistantDocument] = []
-    if ref.scope != 'general' and can(db, user, 'catalog.read'):
+    if (ref.scope != 'general' or context.mode == 'crm') and can(db, user, 'catalog.read'):
         published = list(db.scalars(select(AssistantDocument).options(undefer(AssistantDocument.encrypted_search_index)).where(
             AssistantDocument.published_at.is_not(None), AssistantDocument.outdated.is_(False),
             AssistantDocument.status == 'ready', AssistantDocument.encrypted_fragments.is_not(None))

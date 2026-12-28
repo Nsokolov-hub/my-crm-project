@@ -116,7 +116,8 @@ def setup(title: str, at: datetime, headers: list[str], widths: list[int], conte
     return book, sheet
 
 
-def finish(book: Workbook, sheet: Any, headers: list[str], rows: list[list[Any]]) -> bytes:
+def finish(book: Workbook, sheet: Any, headers: list[str], rows: list[list[Any]], *,
+           link_column: int | None = None) -> bytes:
     for index, values in enumerate(rows, HEAD_ROW + 1):
         height = 28
         for column, value in enumerate(values, 1):
@@ -125,6 +126,15 @@ def finish(book: Workbook, sheet: Any, headers: list[str], rows: list[list[Any]]
             cell.font = Font(name='Arial', size=10, color=INK)
             cell.alignment = Alignment(vertical='center', wrap_text=True,
                                        horizontal='right' if isinstance(value, (int, float, datetime)) else 'left')
+            if column == link_column and value:
+                try:
+                    target = urlsplit(value)
+                    if target.scheme in ('http', 'https') and target.hostname and target.username is None and not (
+                            any(ch.isspace() or ch == chr(92) for ch in value) or CONTROL.search(value)):
+                        cell.hyperlink = value
+                        cell.font = Font(name='Arial', size=10, color='236C47', underline='single')
+                except ValueError:
+                    pass
             if index % 2 == 0:
                 cell.fill = PatternFill('solid', fgColor=PALE)
             width = sheet.column_dimensions[cell.column_letter].width or 20
@@ -168,12 +178,15 @@ def internal_workbook(rows: list[dict[str, Any]], at: datetime, *, mode: str = '
     headers = ['№', 'Наименование', 'Артикул производителя', 'CAS', 'Производитель', 'Чистота',
                'Фасовка каталога', 'Наличие', 'Источник', 'Артикул источника', 'Фасовка источника',
                'Остаток источника', 'Получено, Москва', 'Актуально до, Москва', 'Проверка', 'Ссылка источника']
-    context = '. '.join(value for value in ('На проверке менеджера' if mode == 'review' else 'Проверка наличия',
+    heading = {'review': 'На проверке менеджера', 'recheck': 'История предложений. Наличие не подтверждено'}
+    context = '. '.join(value for value in (heading.get(mode, 'Проверка наличия'),
                                             f'Поиск: {q}' if q else '', f'Производитель: {brand}' if brand else '',
                                             f'Источник: {source}' if source else '') if value)
     book, sheet = setup('Внутренний каталог наличия', at, headers,
                         [6, 45, 25, 17, 23, 20, 22, 18, 24, 24, 22, 24, 23, 23, 36, 48], context,
                         synthetic=synthetic)
+    if mode == 'recheck':
+        literal(sheet.cell(5, 1), 'Только для закупок. Сверьте артикул, фасовку и количество у поставщика.')
     data: list[list[Any]] = []
     for row in rows:
         offers = row.get('offers') or [{}]
@@ -181,27 +194,17 @@ def internal_workbook(rows: list[dict[str, Any]], at: datetime, *, mode: str = '
             until = offer.get('valid_until')
             fresh = row.get('fresh') is not False and until is not None and until > max(at, datetime.now(UTC))
             status = ('Требует сверки. ' + str(row.get('reason') or '')) if mode == 'review' else 'Точная фасовка'
-            if offer and not fresh:
+            if mode == 'recheck':
+                status = 'Срок истёк. Запросите остаток у поставщика'
+            elif offer and not fresh:
                 status = 'Устарело. ' + status
             source_name = offer.get('source_name') or ('Каталог ОГК-ХИМ' if row.get('origin') == 'own' else 'Не указан')
             data.append([len(data) + 1, row['name'], row.get('article') or '', row.get('cas') or '',
                          row.get('manufacturer') or '', row.get('purity') or '', row.get('packaging') or '',
+                         'Не подтверждено' if mode == 'recheck' else
                          'В наличии' if row.get('availability') == 'in_stock' else 'Требует проверки',
                          source_name, offer.get('catalog_number') or '', offer.get('pack') or '',
                          offer.get('quantity') if offer.get('quantity') is not None else 'Не указан',
                          local(offer.get('seen_at') or row.get('checked_at')), local(until), status,
                          offer.get('url') or ''])
-    content = finish(book, sheet, headers, data)
-    # Hyperlinks are created only for the explicit internal source column.
-    # Set them before saving once more; the customer code path never handles URLs.
-    for index, values in enumerate(data, HEAD_ROW + 1):
-        target = values[-1]
-        if target and urlsplit(target).scheme in ('http', 'https'):
-            cell = sheet.cell(index, len(headers))
-            cell.hyperlink = target
-            cell.font = Font(name='Arial', size=10, color='236C47', underline='single')
-    if data:
-        output = io.BytesIO()
-        book.save(output)
-        return output.getvalue()
-    return content
+    return finish(book, sheet, headers, data, link_column=len(headers))

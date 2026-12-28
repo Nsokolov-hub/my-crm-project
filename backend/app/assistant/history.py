@@ -24,9 +24,7 @@ from app.crm.models import Nomenclature
 def history_key(db, user, body):
     if body.scope in ('desk', 'general') and body.context_id != user.id:
         raise DomainError('NOT_FOUND', 'Диалог не найден', 404)
-    # General chats contain no CRM projections, so they survive a change in CRM role.
-    if body.scope == 'general':
-        return digest(json.dumps([body.scope, user.id]))
+    # The unified workspace can resolve general questions against CRM. Scope saved answers to current rights.
     if body.scope == 'request':
         check_request(db, user, body.context_id)
     if body.scope == 'client':

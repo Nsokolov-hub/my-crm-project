@@ -9,10 +9,11 @@ from . import (
     manufacturers,
     quotes,
     requests,
+    restrictions,
     stock_catalog,
     stock_import,
 )
 
 router = APIRouter()
-for domain in (catalogue, manufacturers, counterparties, activities, requests, quotes, stock_catalog, stock_import):
+for domain in (catalogue, manufacturers, counterparties, activities, requests, quotes, restrictions, stock_catalog, stock_import):
     router.include_router(domain.router)

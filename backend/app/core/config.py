@@ -58,7 +58,7 @@ class Settings(BaseSettings):
     crm_ai_chat_timeout: int = 120
     crm_ai_document_max_bytes: int = Field(default=50 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
     crm_ai_document_max_files: int = Field(default=10, ge=1, le=10)
-    crm_ai_chat_parallelism: int = Field(default=1, ge=1, le=5)
+    crm_ai_chat_parallelism: int = Field(default=4, ge=1, le=5)
 
     def verify(self) -> None:
         if self.environment == 'production':

@@ -49,6 +49,7 @@ type Source = {
   last_check?: {
     checked_at?: string | null;
     stock_data_as_of?: string | null;
+    last_seen_at?: string;
     running?: boolean;
     started_at?: string;
     pending_pages?: number;
@@ -71,6 +72,9 @@ type Source = {
       pages?: number;
       offers?: number;
       withdrawn?: number;
+      broken_links?: number;
+      deferred_pages?: number;
+      resumed_pages?: number;
       errors?: number;
       refused?: string | null;
       incomplete?: string | null;
@@ -86,10 +90,11 @@ type StockPage = {
   items: StockRow[];
   next_cursor?: string | null;
   has_more: boolean;
+  total?: number;
   sources: Source[];
   can_review: boolean;
 };
-type StockMode = 'catalog' | 'review';
+type StockMode = 'catalog' | 'review' | 'recheck';
 type Selection = { all: boolean; ids: Set<string> };
 type ImportScope = {
   mode: StockMode;
@@ -148,6 +153,12 @@ const SOURCE_REASON: Record<string, string> = {
   robots_disallow: 'Автоматическая проверка запрещена источником',
   robots_unavailable: 'Не удалось проверить правила доступа источника',
   captcha: 'Источник запросил проверку CAPTCHA',
+  detail_http_404: 'Поставщик убрал карточку. Ссылка скрыта',
+  detail_http_410: 'Поставщик убрал карточку. Ссылка скрыта',
+  stock_marker_changed: 'Для части фасовок поставщик не указал однозначный остаток',
+  invalid_supplier_row: 'Часть строк поставщика не прошла проверку',
+  empty_warehouse_page: 'Пустая страница склада. Предыдущие данные сохранены',
+  no_positive_stock_evidence: 'Источник не подтвердил наличие товаров',
   redirect_requires_review: 'Адрес страницы изменился. Требуется проверка менеджера',
   origin_not_allowed: 'Источник ведёт на неподтверждённый адрес',
   path_not_allowed: 'Источник ведёт на неподтверждённую страницу',
@@ -218,6 +229,14 @@ function SourceCheck({ source }: { source: Source }) {
           {check.pending_review !== undefined ? `. На проверке: ${check.pending_review}` : ''}
         </span>
       )}
+      {check?.last_seen_at && (
+        <span>Последнее предложение получено {date(check.last_seen_at, true)}</span>
+      )}
+      {Boolean(refresh?.broken_links) && (
+        <span className="stock-source-warning">
+          Скрыто недоступных ссылок: {refresh?.broken_links}
+        </span>
+      )}
       {check?.stock_data_as_of && (
         <span>Дата данных поставщика: {date(check.stock_data_as_of, true)}</span>
       )}
@@ -239,6 +258,12 @@ function SourceCheck({ source }: { source: Source }) {
               Перепроверено страниц: {refresh.pages}. Подтверждено предложений:{' '}
               {refresh.offers ?? 0}. Снято подтверждений: {refresh.withdrawn ?? 0}
             </span>
+          )}
+          {Boolean(refresh.deferred_pages) && (
+            <span>На следующую плановую проверку отложено страниц: {refresh.deferred_pages}</span>
+          )}
+          {Boolean(refresh.resumed_pages) && (
+            <span>Возвращено в очередь после восстановления доступа: {refresh.resumed_pages}</span>
           )}
           {(refresh.refused ||
             refresh.incomplete ||
@@ -268,11 +293,23 @@ function SourceCheck({ source }: { source: Source }) {
   );
 }
 
+const SUPPLIER_CATALOGS: Record<string, string> = {
+  chimmed: 'https://chimmed-new.ru/products/storage',
+  diam: 'https://www.dia-m.ru/catalog/reactive/',
+  labteh: 'https://labteh.com/catalog/khimicheskie-reaktivy/',
+  vilax: 'https://vilax.ru/catalog/',
+};
+
 function safeUrl(value?: string | null) {
   if (!value) return undefined;
   try {
     const url = new URL(value);
-    return ['http:', 'https:'].includes(url.protocol) ? url.href : undefined;
+    return ['http:', 'https:'].includes(url.protocol) &&
+      !url.username &&
+      !url.password &&
+      !/[\s\\]/.test(value)
+      ? url.href
+      : undefined;
   } catch {
     return undefined;
   }
@@ -292,6 +329,11 @@ function Evidence({ row, asOf }: { row: StockRow; asOf: string }) {
             offer.valid_until &&
             new Date(offer.valid_until).getTime() > Math.max(new Date(asOf).getTime(), openedAt);
           const href = safeUrl(offer.url);
+          const catalog = SUPPLIER_CATALOGS[offer.source];
+          const direct =
+            href &&
+            href !== catalog &&
+            (!catalog || new URL(href).origin === new URL(catalog).origin);
           return (
             <div className="stock-offer" key={offer.offer_id}>
               <strong>{offer.source_name}</strong>
@@ -307,10 +349,24 @@ function Evidence({ row, asOf }: { row: StockRow; asOf: string }) {
               <span>
                 {offer.match === 'exact_pack' ? 'Фасовка сопоставлена' : 'Фасовку нужно проверить'}
               </span>
-              {href && (
+              {direct && (
                 <a href={href} target="_blank" rel="noopener noreferrer">
                   Открыть источник <ExternalLink size={13} />
                 </a>
+              )}
+              {catalog && (
+                <div>
+                  {!direct && <span>Прямая ссылка недоступна. </span>}
+                  <a href={catalog} target="_blank" rel="noopener noreferrer">
+                    Каталог поставщика <ExternalLink size={13} />
+                  </a>
+                  {offer.catalog_number && (
+                    <span>
+                      {' '}
+                      · Найти по артикулу <b>{offer.catalog_number}</b>
+                    </span>
+                  )}
+                </div>
               )}
             </div>
           );
@@ -431,18 +487,22 @@ function ImportStatus({ batch }: { batch: string }) {
   );
 }
 
+function desktopPageSize() {
+  return Math.max(8, Math.min(50, Math.floor((window.innerHeight - 310) / 36)));
+}
+
 export function StockCatalog() {
   const auth = useAuth();
   const allowed = auth.can('catalog.read');
   const internal = auth.can('clients.read');
   const exportAllowed = auth.can('exports.download');
-  const importAllowed = internal && auth.can('catalog.write');
   const mobile = useMobileViewport();
   const [mode, setMode] = useState<StockMode>('catalog');
+  const importAllowed = internal && mode !== 'recheck' && auth.can('catalog.write');
   const [q, setQ] = useState('');
   const [brand, setBrand] = useState('');
   const [source, setSource] = useState('');
-  const [page, setPage] = useState({ size: 8, cursors: [] as string[] });
+  const [page, setPage] = useState(() => ({ size: desktopPageSize(), cursors: [] as string[] }));
   const [asOf, setAsOf] = useState<string>();
   const [exporting, setExporting] = useState<'client' | 'internal'>();
   const [exportError, setExportError] = useState<unknown>();
@@ -451,7 +511,6 @@ export function StockCatalog() {
   const [importBusy, setImportBusy] = useState(false);
   const importLock = useRef(false);
   const [dialog, setDialog] = useState<'sources' | 'guide' | { row: StockRow; asOf: string }>();
-  const results = useRef<HTMLDivElement>(null);
   const debounced = useDebounced(q);
   const debouncedBrand = useDebounced(brand);
   const filtersPending = q !== debounced || brand !== debouncedBrand;
@@ -469,26 +528,48 @@ export function StockCatalog() {
   const list = useApi<StockPage>(allowed ? `/stock-catalog?${params}` : null);
   const canImport = importAllowed && Boolean(list.data?.can_review);
   const dataReady = !filtersPending && !list.loading && !list.error && Boolean(list.data);
+  const affected =
+    internal && dataReady
+      ? (list.data?.sources.filter((item) => {
+          const check = item.last_check;
+          const latest =
+            check?.refresh &&
+            (check.refresh.checked_at ?? check.refresh.started_at ?? '') >=
+              (check.checked_at ?? check.started_at ?? '')
+              ? check.refresh
+              : check;
+          return (
+            item.stock_enabled !== false &&
+            (!source || item.id === source) &&
+            (latest?.refused ||
+              latest?.errors ||
+              (check?.fresh_offers === 0 &&
+                (check?.refused ||
+                  check?.errors ||
+                  latest?.incomplete === 'no_positive_stock_evidence')))
+          );
+        }) ?? [])
+      : [];
   const actionable = dataReady && Boolean(list.data?.items.length);
   const hasSelection = selection.all || selection.ids.size > 0;
 
   useEffect(() => {
-    const area = results.current;
-    if (!area || mobile || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (window.innerHeight < 540) return;
-      const styles = getComputedStyle(area);
-      const row = Number.parseFloat(styles.getPropertyValue('--stock-row-height')) || 36;
-      const header = Number.parseFloat(styles.getPropertyValue('--stock-header-height')) || 33;
-      const size = Math.max(
-        1,
-        Math.min(50, Math.floor((entry.contentRect.height - header - 2) / row)),
-      );
-      setPage((current) => (current.size === size ? current : { size, cursors: [] }));
-    });
-    observer.observe(area);
-    return () => observer.disconnect();
-  }, [allowed, mobile]);
+    if (mobile) return;
+    let timer: number | undefined;
+    const resize = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const size = desktopPageSize();
+        setPage((current) => (current.size === size ? current : { size, cursors: [] }));
+      }, 250);
+    };
+    resize();
+    window.addEventListener('resize', resize);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('resize', resize);
+    };
+  }, [mobile]);
 
   function firstPage() {
     setPage((current) => (current.cursors.length ? { ...current, cursors: [] } : current));
@@ -535,7 +616,11 @@ export function StockCatalog() {
     try {
       await download(
         `/stock-catalog/export.xlsx?${exportParams}`,
-        audience === 'client' ? 'ОГК-ХИМ Каталог наличия.xlsx' : 'ОГК-ХИМ Внутренний каталог.xlsx',
+        audience === 'client'
+          ? 'ОГК-ХИМ Каталог наличия.xlsx'
+          : mode === 'recheck'
+            ? 'ОГК-ХИМ Перепроверить наличие.xlsx'
+            : 'ОГК-ХИМ Внутренний каталог.xlsx',
       );
     } catch (error) {
       setExportError(error);
@@ -643,7 +728,13 @@ export function StockCatalog() {
       label: 'Наличие',
       render: (row) => (
         <Badge
-          value={row.availability === 'in_stock' ? 'В наличии' : 'Требует проверки'}
+          value={
+            row.availability === 'in_stock'
+              ? 'В наличии'
+              : mode === 'recheck'
+                ? 'Срок истёк'
+                : 'Требует проверки'
+          }
           tone={row.availability === 'in_stock' ? 'green' : 'amber'}
         />
       ),
@@ -719,6 +810,7 @@ export function StockCatalog() {
               {(
                 [
                   ['catalog', 'В наличии'],
+                  ['recheck', 'Перепроверить наличие'],
                   ['review', 'На проверке менеджера'],
                 ] as const
               ).map(([key, label]) => (
@@ -775,6 +867,35 @@ export function StockCatalog() {
             </div>
           )}
         </div>
+        {mode === 'recheck' && internal && (
+          <div className="stock-alert" role="status">
+            Срок подтверждения истёк. Уточните остаток у поставщика перед закупкой. В клиентский
+            Excel эти позиции не входят.
+          </div>
+        )}
+        {mode === 'catalog' && affected.length > 0 && (
+          <div className="stock-alert" role="status">
+            <span>
+              <strong>Неполные данные. </strong>
+              {affected.map((item) => item.name).join(', ')} —{' '}
+              {affected.every((item) => item.last_check?.fresh_offers === 0)
+                ? 'нет свежих подтверждений.'
+                : 'проверка прошла не полностью. Показаны только подтверждённые фасовки.'}
+              {affected.length === 1 && affected[0].last_check?.last_seen_at && (
+                <> Последние данные от {date(affected[0].last_check.last_seen_at, true)}.</>
+              )}
+            </span>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setMode('recheck');
+                firstPage();
+              }}
+            >
+              Показать прежние предложения
+            </Button>
+          </div>
+        )}
         {importAllowed && (
           <div className="stock-selection">
             {canImport && (
@@ -812,7 +933,7 @@ export function StockCatalog() {
             )}
           </div>
         )}
-        <div className="stock-results" ref={results}>
+        <div className="stock-results">
           <ErrorBox
             error={list.error || exportError}
             retry={list.error ? list.refresh : undefined}
@@ -832,7 +953,11 @@ export function StockCatalog() {
                     <Empty
                       compact
                       title={
-                        mode === 'catalog' ? 'Позиций в наличии нет' : 'Предложений на проверке нет'
+                        mode === 'catalog'
+                          ? 'Позиций в наличии нет'
+                          : mode === 'recheck'
+                            ? 'Нет фасовок для перепроверки'
+                            : 'Предложений на проверке нет'
                       }
                       description="Уточните фильтры или обновите список после проверки источников."
                     />
@@ -848,7 +973,7 @@ export function StockCatalog() {
               : list.loading
                 ? 'Загрузка наличия'
                 : list.data?.as_of
-                  ? `Срез: ${date(list.data.as_of, true)} · Москва`
+                  ? `${list.data.total !== undefined ? 'Фасовок: ' + list.data.total + ' · ' : ''}Срез: ${date(list.data.as_of, true)} · Москва`
                   : 'Наличие не загружено'}
           </span>
           {!list.error && !list.loading && list.data && (

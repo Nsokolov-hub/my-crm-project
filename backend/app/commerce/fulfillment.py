@@ -1003,8 +1003,11 @@ def wave_view(db, user, wave: Wave) -> dict:
         value[f"{prefix}_year"] = getattr(wave, f"{prefix}_year") or year
         value[f"{prefix}_week"] = getattr(wave, f"{prefix}_week") or week
     value["financial_summary"] = None
+    value["expenses_tab"] = None
     if all(can(db, user, code) for code in ("finance.purchase.read", "finance.calculations.read")):
         from .financial import wave_financial_summary, wave_selections
+        from .wave_expenses import build_wave_expenses_tab
+        value["expenses_tab"] = build_wave_expenses_tab(db, user, wave)
         peers, _, _ = wave_selections(db, wave.id)
         finance_requests = {row["_request_id"] for row in peers if row.get("_request_id")}
         finance_requests.update(db.scalars(select(Execution.request_id).join(

@@ -43,3 +43,10 @@ def test_records_of_a_request_carry_its_code():
         assert render("inside a request")["requestId"] == "req-42"
     finally:
         correlation_id.reset(token)
+
+
+def test_http_search_query_not_in_logs():
+    record = logging.LogRecord('httpx', logging.INFO, __file__, 1,
+                               'HTTP Request: GET https://example.org/search?q=sensitive "HTTP/1.1 200 OK"', (), None)
+    line = JsonFormatter().format(record)
+    assert 'sensitive' not in line and '200 OK' in line

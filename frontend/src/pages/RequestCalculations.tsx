@@ -1,7 +1,9 @@
+import { blocked, RestrictionReview, type Review } from './calculations/RestrictionReview';
 import { Copy, Flag, Plus, Save, Trash2, Truck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../app/Auth';
 import { Collection } from '../components/Collection';
+import { RequestGroupPicker } from '../components/RequestGroupPicker';
 import { Badge, Button, DataTable, DetailPairs, ErrorBox, Modal } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { commerceColumns, displayCalculationMetrics } from '../lib/calculations';
@@ -237,7 +239,9 @@ function CalculationEditor({
     previousSnapshot.internal_adjustment ||
     {}) as Entity;
   const auth = useAuth();
-  const quotes = useApi<Page>('/requests/' + request.id + '/quote-items?all=true');
+  const quotes = useApi<Page & { restrictions?: Review }>(
+    '/requests/' + request.id + '/quote-items?all=true',
+  );
   const initialQuotes = useApi<Page>(null);
   const profiles = useApi<Page>('/profiles?page_size=100');
   const expenseTypes = useApi<Page>('/expense-types?active=true');
@@ -373,7 +377,11 @@ function CalculationEditor({
   const rows = [...(initialQuotes.data?.items || []), ...(quotes.data?.items || [])].filter(
     (row, index, all) => all.findIndex((candidate) => candidate.id === row.id) === index,
   );
-  const selectedRows = rows.filter((row) => selections[row.id]);
+  const review = quotes.data?.restrictions;
+  const selectable = rows.filter((row) => !blocked(row));
+  const selectedRows = selectable.filter((row) => selections[row.id]);
+  const selectedSources = selectedRows.map((row) => row.source_request_item_id).filter(Boolean);
+  const multipleOffers = new Set(selectedSources).size < selectedSources.length;
   // Business remark of 3 November 2026: quotes the supplier ships by extra freight, among the selected positions.
   const freightNotes = Object.values(
     selectedRows.reduce<Record<string, FreightNote>>((notes, row) => {
@@ -396,6 +404,11 @@ function CalculationEditor({
       let changed = false;
       const next = { ...current };
       for (const row of [...(initialQuotes.data?.items || []), ...(quotes.data?.items || [])]) {
+        if (next[row.id] && blocked(row)) {
+          delete next[row.id];
+          changed = true;
+          continue;
+        }
         if (next[row.id] && next[row.id].quantity === undefined) {
           next[row.id] = {
             ...next[row.id],
@@ -547,16 +560,21 @@ function CalculationEditor({
   function close() {
     if (!dirty || window.confirm('Расчёт не записан. Закрыть форму?')) onClose();
   }
-  function toggle(row: Entity, checked: boolean) {
+  function selectQuotes(ids: string[], checked: boolean, only = false) {
+    const eligible = new Map(selectable.map((row) => [row.id, row]));
     setSelections((current) => {
-      const next = { ...current };
-      if (checked)
-        next[row.id] = {
-          quote_item_id: row.id,
-          quantity: requestedQuantity(row),
-          markup_coefficient: current[row.id]?.markup_coefficient || '1.5',
-        };
-      else delete next[row.id];
+      const next = only ? ({} as Record<string, Selection>) : { ...current };
+      for (const id of ids) {
+        const row = eligible.get(id);
+        if (!row) continue;
+        if (checked) {
+          next[id] = current[id] || {
+            quote_item_id: id,
+            quantity: requestedQuantity(row),
+            markup_coefficient: '1.5',
+          };
+        } else delete next[id];
+      }
       return next;
     });
     invalidate();
@@ -720,7 +738,9 @@ function CalculationEditor({
       <form
         noValidate
         className={
-          freightNotes.length || selectedRows.length ? 'calculation-with-notes' : undefined
+          review || freightNotes.length || selectedRows.length
+            ? 'calculation-with-notes'
+            : undefined
         }
         onSubmit={(event) => {
           event.preventDefault();
@@ -947,6 +967,18 @@ function CalculationEditor({
                 </span>
               )}
             </div>
+            <RequestGroupPicker
+              rows={selectable}
+              selected={(id) => Boolean(selections[id])}
+              onChange={selectQuotes}
+              countLabel="квот"
+            />
+            {multipleOffers && (
+              <p className="info-note">
+                Выбрано несколько квот для одной позиции заявки. Проверьте, какие предложения должны
+                войти в расчёт.
+              </p>
+            )}
             <TransportSummary rows={selectedRows} />
             <DataTable<Entity>
               className="calculation-positions"
@@ -962,25 +994,16 @@ function CalculationEditor({
                         type="checkbox"
                         aria-label="Выбрать все квоты"
                         title="Выбрать все квоты"
+                        disabled={!selectable.length}
                         checked={
-                          rows.length > 0 && rows.every((row) => Boolean(selections[row.id]))
+                          selectable.length > 0 &&
+                          selectable.every((row) => Boolean(selections[row.id]))
                         }
                         onChange={(event) => {
-                          const checked = event.target.checked;
-                          setSelections((current) => {
-                            const next = { ...current };
-                            rows.forEach((row) => {
-                              if (checked)
-                                next[row.id] = current[row.id] || {
-                                  quote_item_id: row.id,
-                                  quantity: current[row.id]?.quantity ?? requestedQuantity(row),
-                                  markup_coefficient: current[row.id]?.markup_coefficient || '1.5',
-                                };
-                              else delete next[row.id];
-                            });
-                            return next;
-                          });
-                          invalidate();
+                          selectQuotes(
+                            selectable.map((row) => row.id),
+                            event.target.checked,
+                          );
                         }}
                       />
                       <span>Выбрать все квоты</span>
@@ -990,8 +1013,10 @@ function CalculationEditor({
                     <input
                       type="checkbox"
                       aria-label={'Выбрать ' + nameOf(row)}
-                      checked={Boolean(selections[row.id])}
-                      onChange={(event) => toggle(row, event.target.checked)}
+                      disabled={blocked(row)}
+                      title={blocked(row) ? 'Запрет по CAS' : undefined}
+                      checked={!blocked(row) && Boolean(selections[row.id])}
+                      onChange={(event) => selectQuotes([row.id], event.target.checked)}
                     />
                   ),
                 },
@@ -1021,6 +1046,7 @@ function CalculationEditor({
                         {String(row.manufacturer || '—')}
                       </span>
                       <small>
+                        {String(row.rfq_group ? 'Группа отправки: ' + row.rfq_group + ' · ' : '')}
                         {String(row.product_group_name || '')} · {String(row.packing_name || '')} ·
                         Арт. {String(row.article || '—')}
                       </small>
@@ -2132,8 +2158,9 @@ function CalculationEditor({
             </section>
           )}
         </div>
-        {(freightNotes.length > 0 || selectedRows.length > 0) && (
+        {(review || freightNotes.length > 0 || selectedRows.length > 0) && (
           <div className="calculation-sidebar">
+            {review && <RestrictionReview review={review} />}
             {selectedRows.length > 0 && (
               <SalePriceHistory
                 requestId={request.id}
@@ -2188,7 +2215,9 @@ export function RequestCalculations({
 }) {
   const auth = useAuth();
   const waves = useApi<Page>('/waves?open=true');
-  const pickerQuotes = useApi<Page>(`/requests/${request.id}/quote-items?all=true`);
+  const pickerQuotes = useApi<Page & { restrictions?: Review }>(
+    `/requests/${request.id}/quote-items?all=true`,
+  );
   const pickerCounterparties = useApi<Page>('/counterparties?kind=supplier&page_size=100');
   const waveCommand = useCommand();
   const [waveId, setWaveId] = useState(String(request.wave_id || ''));
@@ -2343,6 +2372,14 @@ export function RequestCalculations({
             </Button>
           )}
         </div>
+        {!editing && pickerQuotes.data?.restrictions && (
+          <RestrictionReview
+            key={pickerQuotes.data.restrictions.revision}
+            review={pickerQuotes.data.restrictions}
+            requestId={request.id}
+            refresh={pickerQuotes.refresh}
+          />
+        )}
         {waveUnsaved && (
           <p className="field-error" role="status">
             Волна выбрана, но не сохранена в заявке. Нажмите «Сохранить волну» — или она сохранится

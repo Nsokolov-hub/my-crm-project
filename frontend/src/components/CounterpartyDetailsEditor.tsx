@@ -11,6 +11,7 @@ const supplierFields: Record<string, string> = {
   // Business remark of 31 October 2026: requests for quotes go to both addresses.
   rfq_email: 'Общая почта для запросов поставщику',
   rfq_email_manager: 'Почта менеджера поставщика',
+  own_brand: 'Собственный бренд для КП без производителя',
   contract: 'Контракт по умолчанию',
   payment_terms: 'Условия оплаты',
   delivery_terms: 'Условия доставки',

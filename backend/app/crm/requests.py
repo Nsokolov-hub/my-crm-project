@@ -539,6 +539,10 @@ def start_items(entity_id: str, body: StartItemsInput, idempotency_key: str | No
 
 @router.patch('/request-items/{entity_id}')
 def edit_item(entity_id: str, body: ItemPatch, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+    return update_request_item(entity_id, body, user, db)
+
+
+def update_request_item(entity_id: str, body: ItemPatch, user: User, db: Session) -> dict[str, Any]:
     initial = db.get(RequestItem, entity_id)
     if not initial:
         raise DomainError('NOT_FOUND', 'Позиция не найдена', 404)

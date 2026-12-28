@@ -6,9 +6,205 @@ import { useMobileViewport } from '../../lib/useMobileViewport';
 import { AssistantChat } from './AssistantChat';
 import './AssistantDock.scss';
 
+type SectionMeta = {
+  subtitle: string;
+  suggestions?: string[];
+};
+
+const SECTION_HINTS: Array<[string, SectionMeta]> = [
+  [
+    '/waves',
+    {
+      subtitle: 'Контекст раздела «Волны поставок»',
+      suggestions: [
+        'Какие волны поставок сейчас активны и какие даты отправки ближайшие?',
+        'Какие заказы и маршруты в текущих волнах?',
+        'Как распределяются общие расходы волны?',
+      ],
+    },
+  ],
+  [
+    '/supplier-orders',
+    {
+      subtitle: 'Контекст раздела «Заказы поставщикам»',
+      suggestions: [
+        'Какие заказы поставщикам сейчас в работе и какие ожидаются ближайшими?',
+        'Какие заказы поставщикам требуют внимания?',
+        'Как оформить заказ поставщику по согласованным позициям?',
+      ],
+    },
+  ],
+  [
+    '/site-requests',
+    {
+      subtitle: 'Контекст раздела «Заявки с сайта»',
+      suggestions: [
+        'Какие новые заявки с сайта пришли недавно?',
+        'Какие заявки с сайта в работе?',
+        'Какие открытые заявки сейчас горят по срокам?',
+      ],
+    },
+  ],
+  [
+    '/stock-catalog',
+    {
+      subtitle: 'Контекст раздела «Каталог наличия»',
+      suggestions: [
+        'Проверь наличие по артикулу или CAS на сайте',
+        'Как проверяется актуальность наличия на сайте?',
+        'Какие заявки сейчас в работе?',
+      ],
+    },
+  ],
+  [
+    '/restrictions',
+    {
+      subtitle: 'Контекст раздела «Список запретов»',
+      suggestions: [
+        'Какие вещества находятся в списке запретов?',
+        'Проверь вещество по номеру CAS в списке запретов',
+        'Как работает согласование запрещённых позиций?',
+      ],
+    },
+  ],
+  [
+    '/analytics',
+    {
+      subtitle: 'Контекст раздела «Аналитика»',
+      suggestions: [
+        'Дай статистику по продажам среди менеджеров за этот месяц',
+        'Какая конверсия и дебиторская задолженность за текущий месяц?',
+        'Сравни продажи за этот и прошлый месяц',
+      ],
+    },
+  ],
+  [
+    '/documents',
+    {
+      subtitle: 'Контекст раздела «КП и счета»',
+      suggestions: [
+        'Какие последние КП и счета выставлены?',
+        'Какие счета ещё не оплачены?',
+        'Как аннулировать и перевыпустить счёт?',
+      ],
+    },
+  ],
+  [
+    '/payments',
+    {
+      subtitle: 'Контекст раздела «Оплаты»',
+      suggestions: [
+        'Какие последние оплаты поступили?',
+        'Какие оплаты ожидают подтверждения?',
+        'Как распределить платёж по счетам?',
+      ],
+    },
+  ],
+  [
+    '/payment-calendar',
+    {
+      subtitle: 'Контекст раздела «Платёжный календарь»',
+      suggestions: [
+        'Какие ближайшие платежи запланированы в календаре оплат?',
+        'Какие поступления и списания запланированы на эту неделю?',
+        'Какие оплаты уже подтверждены?',
+      ],
+    },
+  ],
+  [
+    '/approvals',
+    {
+      subtitle: 'Контекст раздела «Согласования»',
+      suggestions: [
+        'Какие заявки сейчас на согласовании?',
+        'Кто руководитель по последним согласованиям?',
+        'Как устроен процесс согласования состава?',
+      ],
+    },
+  ],
+  [
+    '/tasks',
+    {
+      subtitle: 'Контекст раздела «Задачи»',
+      suggestions: [
+        'Какие задачи требуют внимания сегодня?',
+        'Сколько открытых и просроченных задач?',
+        'Какие заявки сейчас в работе?',
+      ],
+    },
+  ],
+  [
+    '/clients',
+    {
+      subtitle: 'Контекст раздела «Клиенты»',
+      suggestions: [
+        'Найди информацию по клиенту и его последним заявкам',
+        'Какие задачи требуют внимания сегодня?',
+        'Какие заявки сейчас в работе?',
+      ],
+    },
+  ],
+  [
+    '/contacts',
+    {
+      subtitle: 'Контекст раздела «Контакты»',
+      suggestions: [
+        'Найди контакты компании из базы',
+        'Какие звонки были последними?',
+        'Какие заявки сейчас в работе?',
+      ],
+    },
+  ],
+  [
+    '/calls',
+    {
+      subtitle: 'Контекст раздела «База обзвона»',
+      suggestions: [
+        'Какие последние звонки и результаты обзвона?',
+        'Какие задачи требуют внимания сегодня?',
+        'Какие заявки сейчас в работе?',
+      ],
+    },
+  ],
+  [
+    '/certificates',
+    {
+      subtitle: 'Контекст раздела «Сертификаты»',
+      suggestions: [
+        'Найди сертификат по артикулу',
+        'Какие последние сертификаты загружены?',
+        'Какие заявки сейчас в работе?',
+      ],
+    },
+  ],
+  [
+    '/supplier-quotes',
+    {
+      subtitle: 'Контекст раздела «Разбор КП»',
+      suggestions: [
+        'Как устроен разбор сканов и сопоставление фасовок?',
+        'Какие заявки сейчас на этапе сбора КП?',
+        'Дай статистику по продажам среди менеджеров за этот месяц',
+      ],
+    },
+  ],
+];
+
+function sectionMeta(pathname: string): SectionMeta {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  for (const [prefix, meta] of SECTION_HINTS) {
+    if (clean === prefix || clean.startsWith(prefix + '/')) {
+      return meta;
+    }
+  }
+  return { subtitle: 'Работа с доступными данными CRM' };
+}
+
 function DockSession({
   userId,
   requestId,
+  pagePath,
+  section,
   canRecognizeQuotes,
   canReadCrm,
   canPublishKnowledge,
@@ -16,6 +212,8 @@ function DockSession({
 }: {
   userId: string;
   requestId?: string;
+  pagePath?: string;
+  section: SectionMeta;
   canRecognizeQuotes: boolean;
   canReadCrm: boolean;
   canPublishKnowledge: boolean;
@@ -89,38 +287,44 @@ function DockSession({
           </span>
           <div className="assistant-dock-heading-title">
             <h2 id={titleId}>ИИ-ассистент</h2>
-            <p>
-              {generalActive
-                ? 'Свободный ИИ'
-                : requestActive
-                  ? 'Работа с открытой заявкой'
-                  : 'Работа с доступными данными CRM'}
-            </p>
-            {canUseCustoms && (
+            <p>{requestActive ? 'Работа с открытой заявкой' : section.subtitle}</p>
+            <div className="assistant-dock-heading-links">
               <Link
-                to={
-                  requestActive
-                    ? `/customs-descriptions?source=request&id=${encodeURIComponent(requestId || '')}`
-                    : '/customs-descriptions'
-                }
-                className="assistant-dock-quote-link"
-                onClick={minimize}
-              >
-                <ScanText size={16} aria-hidden="true" /> Таможенные описания
-              </Link>
-            )}
-            {canRecognizeQuotes && (
-              <Link
-                to="/supplier-quotes"
+                to="/ai-chat"
                 className="assistant-dock-quote-link"
                 onClick={(event) => {
                   if (!(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey))
                     minimize();
                 }}
               >
-                <ScanText size={16} aria-hidden="true" /> Разобрать КП
+                <Sparkles size={15} aria-hidden="true" /> ИИ-чат на весь экран
               </Link>
-            )}
+              {canRecognizeQuotes && (
+                <Link
+                  to="/supplier-quotes"
+                  className="assistant-dock-quote-link"
+                  onClick={(event) => {
+                    if (!(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey))
+                      minimize();
+                  }}
+                >
+                  <ScanText size={16} aria-hidden="true" /> Разобрать КП
+                </Link>
+              )}
+              {canUseCustoms && (
+                <Link
+                  to={
+                    requestActive
+                      ? `/customs-descriptions?source=request&id=${encodeURIComponent(requestId || '')}`
+                      : '/customs-descriptions'
+                  }
+                  className="assistant-dock-quote-link"
+                  onClick={minimize}
+                >
+                  <ScanText size={16} aria-hidden="true" /> Таможенные описания
+                </Link>
+              )}
+            </div>
           </div>
           {!mobile && (
             <button
@@ -174,6 +378,9 @@ function DockSession({
           <AssistantChat
             scope="desk"
             contextId={userId}
+            pagePath={pagePath}
+            canPublishKnowledge={canPublishKnowledge}
+            suggestionsOverride={section.suggestions}
             visible={open && !requestActive && !generalActive}
             onNavigate={minimize}
           />
@@ -192,6 +399,7 @@ function DockSession({
             <AssistantChat
               scope="request"
               contextId={requestId}
+              pagePath={pagePath}
               visible={open && requestActive}
               onNavigate={minimize}
             />
@@ -226,12 +434,21 @@ export function AssistantDock({ canRecognizeQuotes }: { canRecognizeQuotes: bool
   const requestId = canReadRequests
     ? location.pathname.match(/^\/requests\/([A-Za-z0-9_-]+)\/?$/)?.[1]
     : undefined;
-  if (!userId) return null;
+  const tab = new URLSearchParams(location.search).get('tab');
+  const candidatePath =
+    tab && /^[A-Za-z0-9_-]{1,32}$/.test(tab)
+      ? `${location.pathname}?tab=${tab}`
+      : location.pathname;
+  const pagePath = /^\/[A-Za-z0-9_./?=&%-]{0,159}$/.test(candidatePath) ? candidatePath : undefined;
+  const section = sectionMeta(location.pathname);
+  if (!userId || location.pathname === '/ai-chat') return null;
   return (
     <DockSession
       key={userId}
       userId={userId}
       requestId={requestId}
+      pagePath={pagePath}
+      section={section}
       canRecognizeQuotes={canRecognizeQuotes}
       canReadCrm={canReadCrm}
       canPublishKnowledge={auth.can?.('ai.manage') ?? false}

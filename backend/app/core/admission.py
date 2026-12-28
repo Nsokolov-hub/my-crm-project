@@ -41,9 +41,11 @@ class Admission:
             # Keep slow AI traffic isolated from ordinary CRM handlers and release DB sessions before model calls.
             # Stock is isolated, while ordinary bursts can wait without consuming a worker thread.
             self._buckets = {
-                'crm': Bucket(12, queue=32, wait=6),
+                'crm': Bucket(30, queue=32, wait=4),
+                'events': Bucket(200),
+                'ai': Bucket(12, queue=8, wait=3),
                 'stock': Bucket(2),
-                'chat': Bucket(5, queue=5, wait=6),
+                'chat': Bucket(10, queue=5, wait=6),
                 'cas': Bucket(2, queue=8, wait=4),
                 'ready': Bucket(1),
             }
@@ -55,6 +57,10 @@ class Admission:
             group = 'chat'
         elif path.startswith('/api/v1/ai/cas/'):
             group = 'cas'
+        elif path.startswith('/api/v1/events'):
+            group = 'events'
+        elif path.startswith('/api/v1/ai/'):
+            group = 'ai'
         else:
             group = 'crm'
         return self._buckets[group]

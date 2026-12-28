@@ -195,7 +195,14 @@ export function DirectorySelect({
   const textOf = useCallback(
     (row: Entity) =>
       directoryLabel(
-        { name: 'pick', label: 'Выбор', type: 'select', formatLabel, labelKey, source: fieldSource },
+        {
+          name: 'pick',
+          label: 'Выбор',
+          type: 'select',
+          formatLabel,
+          labelKey,
+          source: fieldSource,
+        },
         row,
       ),
     [formatLabel, labelKey, fieldSource],
@@ -326,10 +333,7 @@ export function DirectorySelect({
             onClose={() => setCreating(false)}
             onSuccess={(row) => {
               setCreated((current) => [row, ...current]);
-              choose(
-                row.id,
-                textOf(row),
-              );
+              choose(row.id, textOf(row));
               setCreating(false);
             }}
           />,

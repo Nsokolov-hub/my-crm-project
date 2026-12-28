@@ -33,15 +33,17 @@ type AssistantChatProps = {
   contextId: string;
   requestId?: string;
   fileId?: string;
+  pagePath?: string;
+  suggestionsOverride?: string[];
   title?: string;
   visible?: boolean;
   onNavigate?: () => void;
   canPublishKnowledge?: boolean;
 };
 
-const QUESTION_LENGTH = 1200;
-const ANSWER_HISTORY_LENGTH = 4000;
-const HISTORY_LENGTH = 8;
+const QUESTION_LENGTH = 6000;
+const ANSWER_HISTORY_LENGTH = 16000;
+const HISTORY_LENGTH = 36;
 const CHAT_TIMEOUT_MS = 180_000;
 const suggestions = {
   product: [
@@ -131,11 +133,48 @@ function inlineAnswer(text: string) {
   });
 }
 
-// Model output remains escaped React text. Only basic formatting is interpreted.
-function AnswerText({ content }: { content: string }) {
+function renderMarkdownBlock(block: string, blockKey: number) {
+  const lines = block.split('\n');
+  const trimmed = lines.map((line) => line.trim());
+  // Detect simple GitHub-flavored Markdown tables.
+  if (lines.length >= 2 && trimmed[0].includes('|') && /^\|?[\s:-]+\|[\s|:-]+$/.test(trimmed[1])) {
+    const parseCells = (row: string) =>
+      row
+        .trim()
+        .replace(/^\|/, '')
+        .replace(/\|$/, '')
+        .split('|')
+        .map((cell) => cell.trim());
+    const headers = parseCells(lines[0]);
+    const bodyRows = lines.slice(2).filter((line) => line.trim().includes('|'));
+    if (headers.length > 0 && bodyRows.length > 0) {
+      return (
+        <div key={blockKey} className="assistant-chat-table-wrap">
+          <table className="assistant-chat-table">
+            <thead>
+              <tr>
+                {headers.map((header, i) => (
+                  <th key={i}>{inlineAnswer(header)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {bodyRows.map((row, rIndex) => (
+                <tr key={rIndex}>
+                  {parseCells(row).map((cell, cIndex) => (
+                    <td key={cIndex}>{inlineAnswer(cell)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
+  }
   return (
-    <p className="assistant-chat-copy">
-      {content.split('\n').map((line, index) => {
+    <p key={blockKey} className="assistant-chat-copy">
+      {lines.map((line, index) => {
         const heading = line.match(/^#{1,4}\s+(.+)$/);
         const bullet = line.replace(/^\s*[-*]\s+/, '• ');
         return (
@@ -149,7 +188,32 @@ function AnswerText({ content }: { content: string }) {
   );
 }
 
-function MessageBubble({
+export function AnswerText({ content }: { content: string }) {
+  const segments = content.split(/(```[\w-]*\n[\s\S]*?```)/g);
+  return (
+    <div className="assistant-chat-markdown">
+      {segments.map((segment, segIndex) => {
+        if (segment.startsWith('```') && segment.endsWith('```')) {
+          const match = segment.match(/^```([\w-]*)\n([\s\S]*?)```$/);
+          const lang = match?.[1] || '';
+          const code = match?.[2] || segment.slice(3, -3);
+          return (
+            <pre key={segIndex} className="assistant-chat-code">
+              {lang && <span className="assistant-chat-code-lang">{lang}</span>}
+              <code>{code}</code>
+            </pre>
+          );
+        }
+        return segment
+          .split(/\n{2,}/)
+          .filter((block) => block.trim().length > 0)
+          .map((block, bIndex) => renderMarkdownBlock(block, segIndex * 1000 + bIndex));
+      })}
+    </div>
+  );
+}
+
+export function MessageBubble({
   message,
   onNavigate,
   onExport,
@@ -261,13 +325,15 @@ function Conversation({
   contextId,
   requestId,
   fileId,
+  pagePath,
+  suggestionsOverride,
   title,
   visible = true,
   onNavigate,
   canPublishKnowledge = false,
 }: AssistantChatProps) {
   const fieldId = useId();
-  const questionLimit = scope === 'general' ? 6000 : QUESTION_LENGTH;
+  const questionLimit = scope === 'general' ? 12000 : QUESTION_LENGTH;
   type Thread = { id: string; date: string; messages: Message[]; title?: string };
   const [threadId, setThreadId] = useState<string>();
   const [threads, setThreads] = useState<Thread[]>();
@@ -511,6 +577,7 @@ function Conversation({
       context_id: contextId,
       request_id: requestId,
       file_id: fileId,
+      page_path: pagePath,
       messages,
       ...(threadId ? { thread_id: threadId } : {}),
       ...(web
@@ -608,18 +675,20 @@ function Conversation({
             <h3>Чем помочь?</h3>
             <p>Задайте вопрос или воспользуйтесь одним из примеров.</p>
             <div className="assistant-chat-suggestions" aria-label="Примеры вопросов">
-              {suggestions[scope].map((suggestion) => (
-                <button
-                  key={suggestion}
-                  type="button"
-                  onClick={() => {
-                    setDraft(suggestion);
-                    field.current?.focus();
-                  }}
-                >
-                  {suggestion}
-                </button>
-              ))}
+              {(suggestionsOverride?.length ? suggestionsOverride : suggestions[scope]).map(
+                (suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    onClick={() => {
+                      setDraft(suggestion);
+                      field.current?.focus();
+                    }}
+                  >
+                    {suggestion}
+                  </button>
+                ),
+              )}
             </div>
           </div>
         )}

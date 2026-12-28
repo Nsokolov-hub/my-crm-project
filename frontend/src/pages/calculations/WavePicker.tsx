@@ -1,4 +1,4 @@
-import { Building2, MapPin, Ship } from 'lucide-react';
+import { Building2, MapPin, Search, Ship } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Badge, Button, ErrorBox, Modal } from '../../components/ui';
 import { date, decimal, display } from '../../lib/format';
@@ -281,6 +281,8 @@ export function WavePickerDialog({
     ? supplierKey(currentWave.supplier_id, currentWave.supplier_name)
     : '';
   const [supplier, setSupplier] = useState(initialSupplier);
+  const [supplierQuery, setSupplierQuery] = useState('');
+  const [waveQuery, setWaveQuery] = useState('');
   const [draft, setDraft] = useState(value);
   useEffect(() => {
     if (supplier) return;
@@ -296,7 +298,23 @@ export function WavePickerDialog({
           name: text(currentWave.supplier_name) || 'Поставщик',
         }
       : undefined);
-  const supplierWaves = waves.filter((wave) => sameSupplier(wave, selectedSupplier));
+  const supplierNeedle = supplierQuery.trim().toLocaleLowerCase('ru');
+  const shownSuppliers = supplierNeedle
+    ? suppliers.filter(
+        (row) => row.key === supplier || row.name.toLocaleLowerCase('ru').includes(supplierNeedle),
+      )
+    : suppliers;
+  const allSupplierWaves = waves.filter((wave) => sameSupplier(wave, selectedSupplier));
+  const waveNeedle = waveQuery.trim().toLocaleLowerCase('ru');
+  const supplierWaves = waveNeedle
+    ? allSupplierWaves.filter(
+        (wave) =>
+          wave.id === draft ||
+          [wave.number, wave.route, wave.plan_number].some((val) =>
+            text(val).toLocaleLowerCase('ru').includes(waveNeedle),
+          ),
+      )
+    : allSupplierWaves;
   const draftWave = waves.find((wave) => wave.id === draft);
   const close = () => {
     if (!busy) onClose();
@@ -316,68 +334,108 @@ export function WavePickerDialog({
               <h3>Поставщики</h3>
               <Badge value={`${suppliers.length}`} tone="gray" />
             </div>
+            {suppliers.length > 4 && (
+              <div className="search-input wave-picker-search">
+                <Search size={15} />
+                <input
+                  aria-label="Поиск поставщика"
+                  placeholder="Поиск поставщика…"
+                  value={supplierQuery}
+                  onChange={(e) => setSupplierQuery(e.target.value)}
+                />
+              </div>
+            )}
             {loading ? (
               <p className="muted">Загружаем квоты…</p>
-            ) : suppliers.length ? (
+            ) : shownSuppliers.length ? (
               <div className="wave-picker-supplier-list">
-                {suppliers.map((row) => (
-                  <button
-                    type="button"
-                    key={row.key}
-                    className={row.key === supplier ? 'chosen' : ''}
-                    aria-pressed={row.key === supplier}
-                    onClick={() => {
-                      setSupplier(row.key);
-                      if (draftWave && !sameSupplier(draftWave, row)) setDraft('');
-                    }}
-                  >
-                    <Building2 size={15} />
-                    <span>{row.name}</span>
-                  </button>
-                ))}
+                {shownSuppliers.map((row) => {
+                  const waveCount = waves.filter(
+                    (w) => sameSupplier(w, row) && waveSelectable(w),
+                  ).length;
+                  return (
+                    <button
+                      type="button"
+                      key={row.key}
+                      className={row.key === supplier ? 'chosen' : ''}
+                      aria-pressed={row.key === supplier}
+                      onClick={() => {
+                        setSupplier(row.key);
+                        setWaveQuery('');
+                        if (draftWave && !sameSupplier(draftWave, row)) setDraft('');
+                      }}
+                    >
+                      <Building2 size={15} />
+                      <span>{row.name}</span>
+                      {waveCount > 0 && <Badge value={`${waveCount}`} tone="gray" />}
+                    </button>
+                  );
+                })}
               </div>
             ) : (
-              <p className="muted">В заявке пока нет квот с поставщиками.</p>
+              <p className="muted">
+                {suppliers.length
+                  ? 'Поставщик не найден.'
+                  : 'В заявке пока нет квот с поставщиками.'}
+              </p>
             )}
           </section>
           <section className="wave-picker-waves" aria-label="Волны поставщика">
             <div className="wave-picker-column-title">
               <h3>{selectedSupplier ? `Волны · ${selectedSupplier.name}` : 'Волны'}</h3>
+              {selectedSupplier && <Badge value={`${allSupplierWaves.length}`} tone="gray" />}
             </div>
-            <button
-              type="button"
-              className={`wave-picker-none${draft === '' ? ' chosen' : ''}`}
-              aria-pressed={draft === ''}
-              disabled={!canWrite}
-              onClick={() => setDraft('')}
-            >
-              Без волны
-              <small>Для DAP и перепродажи внутри РФ</small>
-            </button>
-            {(['plan', 'work'] as const).map((kind) => {
-              const rows = supplierWaves.filter((wave) => (wave.kind || 'work') === kind);
-              return (
-                <div className="wave-picker-kind" key={kind}>
-                  <h4>{kind === 'plan' ? 'Плановые волны' : 'Рабочие волны'}</h4>
-                  {rows.length ? (
-                    rows.map((wave) => (
-                      <WaveCard
-                        key={wave.id}
-                        wave={wave}
-                        waves={waves}
-                        chosen={draft === wave.id}
-                        disabled={!canWrite}
-                        onChoose={() => setDraft(String(wave.id))}
-                      />
-                    ))
-                  ) : (
-                    <p className="muted">
-                      {selectedSupplier ? 'Нет доступных волн.' : 'Сначала выберите поставщика.'}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
+            {allSupplierWaves.length > 4 && (
+              <div className="search-input wave-picker-search">
+                <Search size={15} />
+                <input
+                  aria-label="Поиск волны поставщика"
+                  placeholder="Номер волны или маршрут…"
+                  value={waveQuery}
+                  onChange={(e) => setWaveQuery(e.target.value)}
+                />
+              </div>
+            )}
+            <div className="wave-picker-waves-scroll">
+              <button
+                type="button"
+                className={`wave-picker-none${draft === '' ? ' chosen' : ''}`}
+                aria-pressed={draft === ''}
+                disabled={!canWrite}
+                onClick={() => setDraft('')}
+              >
+                Без волны
+                <small>Для DAP и перепродажи внутри РФ</small>
+              </button>
+              {(['plan', 'work'] as const).map((kind) => {
+                const rows = supplierWaves.filter((wave) => (wave.kind || 'work') === kind);
+                return (
+                  <div className="wave-picker-kind" key={kind}>
+                    <h4>{kind === 'plan' ? 'Плановые волны' : 'Рабочие волны'}</h4>
+                    {rows.length ? (
+                      rows.map((wave) => (
+                        <WaveCard
+                          key={wave.id}
+                          wave={wave}
+                          waves={waves}
+                          chosen={draft === wave.id}
+                          disabled={!canWrite}
+                          onChoose={() => setDraft(String(wave.id))}
+                        />
+                      ))
+                    ) : (
+                      <p className="muted">
+                        {selectedSupplier
+                          ? waveNeedle
+                            ? 'По запросу волн нет.'
+                            : 'Нет доступных волн.'
+                          : 'Сначала выберите поставщика.'}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </section>
           <SupplierCard supplier={selectedSupplier} />
         </div>

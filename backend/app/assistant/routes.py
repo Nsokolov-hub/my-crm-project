@@ -22,6 +22,7 @@ from app.assistant.chat import (
     ConversationRef,
     ask_model,
     get_chat_context,
+    is_crm_question,
 )
 from app.assistant.data import client_summary, prepare_quote_comparison
 from app.assistant.documents import enrich_documents, owned
@@ -100,18 +101,20 @@ def chat(body: AssistantChatInput, db: DB, user: Actor) -> AssistantChatReply:
     owner = user.id
     has_documents = bool(body.thread_id and db.scalar(owned(db, user, body).limit(1)))
     reply: AssistantChatReply | None = None
+    general_crm = body.scope == 'general' and is_crm_question(body.messages)
+    context_body = body.model_copy(update={'scope': 'desk'}) if general_crm else body
     if not body.web_search and not has_documents:
-        direct = sales_answer(db, user, body.messages) if body.scope in ('request', 'desk') else None
-        reply = direct or (fast_answer(db, user, body) if body.scope != 'general' else None)
+        direct = sales_answer(db, user, body.messages) if context_body.scope in ('request', 'desk') else None
+        reply = direct or (fast_answer(db, user, context_body) if context_body.scope != 'general' else None)
     if reply is None:
-        context = get_chat_context(db, user, body)
+        context = get_chat_context(db, user, context_body)
         question = body.messages[-1].content
         enrich_documents(db, user, body, question, context)
         queries = []
         if body.web_search:
             if body.web_query:
                 queries = [body.web_query]
-            elif body.scope == 'general' and not has_documents:
+            elif context_body.scope == 'general' and not has_documents:
                 queries = [question]
             else:
                 queries = product_queries(context, question)
@@ -141,7 +144,7 @@ def chat(body: AssistantChatInput, db: DB, user: Actor) -> AssistantChatReply:
             if rows:
                 context.tables['результаты_интернета'] = rows[:12]
                 context.sources.extend(sources[:12])
-                if body.scope == 'general':
+                if context_body.scope == 'general':
                     context = type(context)(context.record, context.tables, context.sources, mode='web')
             elif not queries:
                 notice = 'Для внешнего поиска укажите публичный запрос или CAS товара. Продолжаю с доступными данными.\n\n'

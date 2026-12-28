@@ -419,6 +419,7 @@ def _authorize(db: Session, user: User) -> None:
 @router.post('/stock-catalog/import/preview', response_model=Result, response_model_exclude_none=True)
 def preview(body: Selection, user: Actor, db: DB) -> dict[str, Any]:
     _authorize(db, user)
+    db.rollback()
     return _prepare(db, user, body)
 
 

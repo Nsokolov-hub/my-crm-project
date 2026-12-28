@@ -68,6 +68,19 @@
     padding: 5px 12px;
   }
 
+  .stock-alert {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 6px 12px;
+    border-inline-start: 3px solid var(--theme-warning, #9b5b10);
+    background: color-mix(in srgb, var(--theme-warning, #9b5b10) 8%, transparent);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
   .stock-selection {
     min-height: 43px;
     border-top: 1px solid var(--theme-border, #e3e9e5);

@@ -7,6 +7,7 @@ plain text, and records of an HTTP request carry its requestId.
 
 import json
 import logging
+import re
 from datetime import datetime, timezone
 
 from app.core.service import BACKGROUND, correlation_id
@@ -24,6 +25,9 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
         }
         message = record.getMessage()
+        if record.name == "httpx":
+            # Public searches include the employee's query in the URL.
+            message = re.sub(r"(https?://[^?\s]+)\?\S+", r"\1?[redacted]", message)
         try:
             fields = json.loads(message) if message.startswith("{") else None
         except ValueError:

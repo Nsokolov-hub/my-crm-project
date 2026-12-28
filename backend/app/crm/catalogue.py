@@ -128,6 +128,10 @@ def product_groups(q: str = '', active: bool = True, user: User = Depends(curren
 
 @router.post('/product-groups', status_code=201)
 def create_product_group(body: ProductGroupInput, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+    return add_product_group(body, user, db)
+
+
+def add_product_group(body: ProductGroupInput, user: User, db: Session) -> dict[str, Any]:
     require_permission(db, user, 'catalog.write')
     advisory(db, 'catalog.product_groups')
     if db.scalar(select(ProductGroup.id).where(or_(ProductGroup.slug == body.slug, ProductGroup.name == body.name))):
@@ -217,6 +221,10 @@ def nomenclatures(
 
 @router.post('/nomenclatures', status_code=201)
 def create_nomenclature(body: NomenclatureInput, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+    return add_nomenclature(body, user, db)
+
+
+def add_nomenclature(body: NomenclatureInput, user: User, db: Session) -> dict[str, Any]:
     require_catalog_create(db, user)
     advisory(db, 'catalog.article-import')
     group = require_group(db, body.product_group_id)
@@ -287,6 +295,10 @@ def packings(entity_id: str, active: bool = True, user: User = Depends(current_u
 
 @router.post('/nomenclatures/{entity_id}/packings', status_code=201)
 def create_packing(entity_id: str, body: PackingInput, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+    return add_packing(entity_id, body, user, db)
+
+
+def add_packing(entity_id: str, body: PackingInput, user: User, db: Session) -> dict[str, Any]:
     require_catalog_create(db, user)
     advisory(db, 'catalog.article-import')
     require_nomenclature(db, entity_id)

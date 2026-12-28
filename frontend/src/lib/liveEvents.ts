@@ -2,14 +2,21 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 /** What changed for the signed-in user: pages reload it through the usual API calls. */
 export type LiveEvent = {
-  kind: 'notification' | 'chat' | 'file' | 'call' | 'resync';
+  kind: 'notification' | 'chat' | 'file' | 'call' | 'permissions' | 'resync';
   chat?: string;
   file?: string;
   call?: string;
 };
 type Handler = (event: LiveEvent) => void;
 
-const KINDS: LiveEvent['kind'][] = ['notification', 'chat', 'file', 'call', 'resync'];
+const KINDS: LiveEvent['kind'][] = [
+  'notification',
+  'chat',
+  'file',
+  'call',
+  'permissions',
+  'resync',
+];
 const handlers = new Set<Handler>();
 const watchers = new Set<() => void>();
 let source: EventSource | undefined;
@@ -22,6 +29,7 @@ function setLive(value: boolean) {
 }
 
 function emit(event: LiveEvent) {
+  if (event.kind === 'permissions') window.dispatchEvent(new Event('session-permissions-changed'));
   handlers.forEach((handler) => handler(event));
 }
 
@@ -34,8 +42,11 @@ export function connectLiveEvents() {
   if (source || typeof EventSource === 'undefined') return;
   const stream = new EventSource('/api/v1/events');
   source = stream;
+  let reconnect = false;
   stream.onopen = () => {
     if (source !== stream) return;
+    if (reconnect) window.dispatchEvent(new Event('session-resync'));
+    reconnect = true;
     setLive(true);
     emit({ kind: 'resync' });
   };
@@ -48,6 +59,7 @@ export function connectLiveEvents() {
     stream.addEventListener(kind, (message) => {
       if (source !== stream) return;
       try {
+        if (kind === 'resync') window.dispatchEvent(new Event('session-resync'));
         emit(JSON.parse((message as MessageEvent<string>).data) as LiveEvent);
       } catch {
         emit({ kind: 'resync' });

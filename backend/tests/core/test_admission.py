@@ -20,6 +20,21 @@ def test_slow_stock_requests_cannot_starve_crm():
     asyncio.run(scenario())
 
 
+def test_sse_event_streams_and_ai_calls_cannot_starve_crm():
+    async def scenario():
+        from contextlib import AsyncExitStack
+
+        gate = Admission()
+        async with AsyncExitStack() as stack:
+            for _ in range(25):
+                assert await stack.enter_async_context(gate.enter('/api/v1/events'))
+            for _ in range(10):
+                assert await stack.enter_async_context(gate.enter('/api/v1/ai/chat'))
+            assert await stack.enter_async_context(gate.enter('/api/v1/requests/142/wave-expenses'))
+            assert await stack.enter_async_context(gate.enter('/api/v1/auth/me'))
+    asyncio.run(scenario())
+
+
 def test_stock_burst_leaves_authenticated_crm_responsive(crm, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from datetime import UTC, datetime
@@ -30,6 +45,7 @@ def test_stock_burst_leaves_authenticated_crm_responsive(crm, monkeypatch):
 
     login(crm)
     client = crm['client']
+    ready_one = Event()
     ready = Event()
     release = Event()
     lock = Lock()
@@ -39,6 +55,8 @@ def test_stock_burst_leaves_authenticated_crm_responsive(crm, monkeypatch):
         nonlocal calls
         with lock:
             calls += 1
+            if calls == 1:
+                ready_one.set()
             if calls == 2:
                 ready.set()
         assert release.wait(10)
@@ -46,8 +64,11 @@ def test_stock_burst_leaves_authenticated_crm_responsive(crm, monkeypatch):
 
     monkeypatch.setattr(stock_catalog, 'ask', slow_site)
     with ThreadPoolExecutor(max_workers=3) as pool:
-        pending = [pool.submit(client.get, '/api/v1/stock-catalog') for _ in range(2)]
+        first_call = pool.submit(client.get, '/api/v1/stock-catalog')
         try:
+            assert ready_one.wait(5)
+            second_call = pool.submit(client.get, '/api/v1/stock-catalog')
+            pending = [first_call, second_call]
             assert ready.wait(5)
             excess = client.get('/api/v1/stock-catalog')
             assert excess.status_code == 503

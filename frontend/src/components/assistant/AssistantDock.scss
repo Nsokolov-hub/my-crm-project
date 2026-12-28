@@ -84,6 +84,12 @@
   text-decoration: none;
 }
 
+.assistant-dock-heading-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .assistant-dock-quote-link:hover {
   background: var(--theme-tint);
 }

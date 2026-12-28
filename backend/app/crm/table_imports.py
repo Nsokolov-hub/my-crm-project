@@ -90,7 +90,7 @@ ALIASES = {
     "packaging": ["фасовка", "packaging", "packing"],
     "manufacturer": ["производитель", "бренд", "manufacturer", "brand"],
     "rfq_group": ["группа отправки запроса", "группа отправки", "группа запроса", "группа рассылки",
-                  "rfq group", "rfq_group"],
+                  "rfq group", "rfq_group", "группа", "group"],
     "source_row": ["позиция заявки", "номер позиции", "source row"],
     "supplier_code": ["код поставщика", "поставщик (код)", "supplier code"],
     "name": ["наименование", "название", "product name", "product name (english)", "name"],
@@ -218,6 +218,10 @@ def infer_mapping(columns, mapping, kind):
             result[key] = mapping[key]
         else:
             result[key] = next((col for col in columns if " ".join(col.casefold().split()) in ALIASES.get(key, [])), "")
+    if kind == "items" and "rfq_group" not in mapping:
+        explicit = next((col for col in columns if " ".join(col.casefold().split()) in ALIASES["rfq_group"][:-2]), "")
+        if explicit:
+            result["rfq_group"] = explicit
     if kind == "items" and not result.get("description"):
         result["description"] = next((col for col in columns if col != result["rfq_group"]), "")
     if kind == "items" and result["rfq_group"] and any(
