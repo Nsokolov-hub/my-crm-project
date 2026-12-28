@@ -2919,6 +2919,23 @@ textarea[aria-invalid='true']:not(:disabled):hover {
   }
 }
 
+.report-recommendations {
+  display: grid;
+  gap: var(--theme-space-3);
+  padding: 0 var(--theme-space-4) var(--theme-space-4);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+
+  .info-note {
+    margin: 0;
+  }
+
+  > p:last-child {
+    color: var(--theme-muted);
+    font-size: 13px;
+  }
+}
+
 .report-settings {
   display: flex;
   flex-wrap: wrap;

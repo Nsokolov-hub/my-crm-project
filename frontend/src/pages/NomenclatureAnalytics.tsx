@@ -585,31 +585,33 @@ export function NomenclatureAnalytics({
             </Section>
           )}
           <Section title="Рекомендации и качество данных">
-            {data.recommendations.length ? (
-              data.recommendations.map((r, i) => (
-                <div className="info-note" key={i}>
-                  <strong>{String(r.title)}</strong>
-                  <p>
-                    {String(r.evidence)}. {String(r.action)}
-                  </p>
-                  <p>{String(r.confidence)}</p>
-                  <Button
-                    variant="ghost"
-                    onClick={() => select(String(r.title), r.item_ids as string[])}
-                  >
-                    Исходные позиции
-                  </Button>
-                </div>
-              ))
-            ) : (
-              <p>Пока недостаточно подтверждённых данных для рекомендаций.</p>
-            )}
-            <p>
-              Без идентификации: {data.quality.unidentified} · Неизвестный результат:{' '}
-              {data.quality.unknown_result} · Неизвестная причина:{' '}
-              {data.quality.unknown_loss_reason} · Пропуски себестоимости:{' '}
-              {data.quality.unknown_cost} · Несопоставимые цены: {data.quality.uncomparable_price}
-            </p>
+            <div className="report-recommendations">
+              {data.recommendations.length ? (
+                data.recommendations.map((r, i) => (
+                  <div className="info-note" key={i}>
+                    <strong>{String(r.title)}</strong>
+                    <p>
+                      {String(r.evidence)}. {String(r.action)}
+                    </p>
+                    <p>{String(r.confidence)}</p>
+                    <Button
+                      variant="ghost"
+                      onClick={() => select(String(r.title), r.item_ids as string[])}
+                    >
+                      Исходные позиции
+                    </Button>
+                  </div>
+                ))
+              ) : (
+                <p>Пока недостаточно подтверждённых данных для рекомендаций.</p>
+              )}
+              <p>
+                Без идентификации: {data.quality.unidentified} · Неизвестный результат:{' '}
+                {data.quality.unknown_result} · Неизвестная причина:{' '}
+                {data.quality.unknown_loss_reason} · Пропуски себестоимости:{' '}
+                {data.quality.unknown_cost} · Несопоставимые цены: {data.quality.uncomparable_price}
+              </p>
+            </div>
           </Section>
           {selection && (
             <Section
