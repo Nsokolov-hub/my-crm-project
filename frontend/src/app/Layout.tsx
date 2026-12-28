@@ -1,5 +1,9 @@
 import {
   Bell,
+  CalendarDays,
+  Menu,
+  Moon,
+  Sun,
   BookOpen,
   Building2,
   ChartNoAxesCombined,
@@ -31,7 +35,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { useAuth } from './Auth';
 import { ChatCallProvider } from './ChatCalls';
-import { Button, Loading, Modal } from '../components/ui';
+import { Button, ErrorBox, Loading, Modal } from '../components/ui';
 import { api } from '../lib/api';
 import { useApi, usePolling } from '../lib/hooks';
 import { useLiveEvents } from '../lib/liveEvents';
@@ -43,6 +47,7 @@ import { requestInstall, useInstallMode, usesAppleInstallMenu } from '../pwa/ins
 import '../styles/communication-v2.scss';
 import '../styles/business.scss';
 import './mobile-navigation.scss';
+import './restyle-shell.scss';
 
 type NavigationLink = {
   label: string;
@@ -67,6 +72,7 @@ const siteRequestsLink = {
 };
 const mobileShortcuts: NavigationLink[] = [chatsLink, siteRequestsLink];
 const mobileShortcutPaths = new Set(mobileShortcuts.map(({ path }) => path));
+const primaryPaths = new Set(['/', '/requests', '/clients', '/tasks', '/payments', '/approvals']);
 
 const links: NavigationLink[] = [
   {
@@ -181,6 +187,20 @@ function WorkspaceLayout() {
     setInstallHelp(false);
   }
   const [search, setSearch] = useState('');
+  const [themeSaving, setThemeSaving] = useState(false);
+  const [themeError, setThemeError] = useState<unknown>();
+  const darkTheme = auth.session?.appearance_theme === 'custom';
+  async function toggleTheme() {
+    setThemeSaving(true);
+    setThemeError(undefined);
+    try {
+      await auth.saveAppearance(darkTheme ? 'basic' : 'custom');
+    } catch (error) {
+      setThemeError(error);
+    } finally {
+      setThemeSaving(false);
+    }
+  }
   const notifications = useApi<Page>('/notifications?read=false&page_size=1');
   const refreshNotifications = notifications.refresh;
   usePolling(refreshNotifications, 30000);
@@ -218,12 +238,31 @@ function WorkspaceLayout() {
   const dockHasActiveLink = dockLinks.some(
     ({ path }) => location.pathname === path || location.pathname.startsWith(`${path}/`),
   );
-  const moreGroups = [
-    { label: 'Работа', links: availableLinks.filter(({ path }) => !mobileShortcutPaths.has(path)) },
-    { label: 'Операции', links: availableOperations },
-    { label: 'Команда', links: availableTeam.filter(({ path }) => !mobileShortcutPaths.has(path)) },
+  const primaryLinks = [...availableLinks, ...availableOperations].filter(({ path }) =>
+    primaryPaths.has(path),
+  );
+  const navigationGroups = [
+    { label: 'Работа', links: availableLinks.filter(({ path }) => !primaryPaths.has(path)) },
+    { label: 'Операции', links: availableOperations.filter(({ path }) => !primaryPaths.has(path)) },
+    { label: 'Команда', links: availableTeam },
     { label: 'Аккаунт', links: accountLinks, showAccountActions: true },
   ];
+  const moreGroups = [
+    { label: 'Основные разделы', links: primaryLinks, tiles: true, showAccountActions: false },
+    ...navigationGroups.map((group) => ({
+      ...group,
+      links: group.links.filter(({ path }) => !mobileShortcutPaths.has(path)),
+      tiles: false,
+    })),
+  ];
+  const currentLabel =
+    location.pathname === '/notifications'
+      ? 'Уведомления'
+      : [...availableLinks, ...availableOperations, ...availableTeam, ...accountLinks].find(
+          ({ path }) =>
+            location.pathname === path ||
+            (path !== '/' && location.pathname.startsWith(`${path}/`)),
+        )?.label || 'Реактив CRM';
   const canUseChats = auth.can('chats.use');
   const [unreadChats, setUnreadChats] = useState(0);
   const refreshChats = useCallback(() => {
@@ -249,122 +288,154 @@ function WorkspaceLayout() {
       </a>
       {!mobile && (
         <aside className="sidebar">
-          <NavLink to="/" className="brand">
-            <span className="brand-symbol">
-              <FlaskConical size={23} />
+          <NavLink to="/" className="brand workspace-brand">
+            <span className="brand-symbol" aria-hidden="true">
+              R
             </span>
-            <span>
-              реактив<span className="brand-crm"> CRM</span>
-            </span>
-          </NavLink>
-          <nav aria-label="Основная навигация">
-            <span className="nav-label">Работа</span>
-            {availableLinks.map(({ label, path, icon: Icon }) => (
-              <NavLink key={path} to={path} end={path === '/'}>
-                <Icon size={19} />
-                {label}
-              </NavLink>
-            ))}
-            {availableOperations.length > 0 && (
-              <>
-                <span className="nav-label">Операции</span>
-                {availableOperations.map(({ label, path, icon: Icon }) => (
-                  <NavLink key={path} to={path}>
-                    <Icon size={19} />
-                    {label}
-                  </NavLink>
-                ))}
-              </>
-            )}
-            {availableTeam.length > 0 && <span className="nav-label">Команда</span>}
-            {availableTeam.map(({ label, path, icon: Icon }) => (
-              <NavLink key={path} to={path}>
-                <Icon size={19} />
-                {label}
-                {path === '/chats' && unreadChats > 0 && (
-                  <span className="nav-unread-badge" aria-label={`Непрочитанных: ${unreadChats}`}>
-                    {unreadChats > 99 ? '99+' : unreadChats}
-                  </span>
-                )}
-              </NavLink>
-            ))}
-          </nav>
-          <div className="sidebar-bottom">
-            {accountLinks.map(({ label, path, icon: Icon }) => (
-              <NavLink key={path} to={path}>
-                <Icon size={19} />
-                {label}
-              </NavLink>
-            ))}
-          </div>
-        </aside>
-      )}
-      <div className="main-shell">
-        <header className="topbar">
-          <NavLink to="/" className="brand mobile-brand">
-            <span className="brand-symbol">
-              <FlaskConical size={21} />
-            </span>
-            <span>
-              реактив<span className="brand-crm"> CRM</span>
-            </span>
+            <span>Реактив</span>
           </NavLink>
           {auth.can('requests.read') && (
             <form
               className="global-search"
-              onSubmit={(e) => {
-                e.preventDefault();
+              onSubmit={(event) => {
+                event.preventDefault();
                 navigate(`/requests?q=${encodeURIComponent(search)}`);
               }}
             >
-              <Search size={17} />
+              <Search size={16} aria-hidden="true" />
               <input
                 aria-label="Поиск заявок"
                 placeholder="Поиск заявок…"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(event) => setSearch(event.target.value)}
               />
-              <kbd>↵</kbd>
+              <kbd aria-hidden="true">↵</kbd>
             </form>
           )}
+          <nav className="workspace-navigation" aria-label="Основная навигация">
+            <div className="workspace-tiles">
+              {primaryLinks.map(({ label, path, icon: Icon }) => (
+                <NavLink className="workspace-tile" key={path} to={path} end={path === '/'}>
+                  <Icon size={20} aria-hidden="true" />
+                  <span>{label}</span>
+                </NavLink>
+              ))}
+            </div>
+            {navigationGroups
+              .filter((group) => group.links.length > 0)
+              .map((group) => (
+                <section key={group.label} className="workspace-nav-group" aria-label={group.label}>
+                  <h2>{group.label}</h2>
+                  {group.links.map(({ label, path }) => (
+                    <NavLink className="workspace-nav-link" key={path} to={path}>
+                      <span className="workspace-nav-dot" aria-hidden="true" />
+                      <span>{label}</span>
+                      {path === '/chats' && unreadChats > 0 && (
+                        <span
+                          className="nav-unread-badge"
+                          aria-label={`Непрочитанных: ${unreadChats}`}
+                        >
+                          {unreadChats > 99 ? '99+' : unreadChats}
+                        </span>
+                      )}
+                    </NavLink>
+                  ))}
+                </section>
+              ))}
+          </nav>
+          <NavLink
+            className="user-info workspace-account"
+            to="/settings"
+            aria-label={`Мой аккаунт, ${name}`}
+          >
+            <span className="avatar" aria-hidden="true">
+              {name
+                .split(' ')
+                .map((part) => part[0])
+                .slice(0, 2)
+                .join('')}
+            </span>
+            <span>
+              <strong>{name}</strong>
+              <small>Мой аккаунт</small>
+            </span>
+          </NavLink>
+        </aside>
+      )}
+      <div className="main-shell">
+        <header className="topbar workspace-topbar">
+          {mobile && (
+            <button
+              type="button"
+              className="icon-button workspace-menu-button"
+              aria-label="Открыть меню"
+              aria-haspopup="dialog"
+              aria-expanded={more}
+              onClick={() => setMore(true)}
+            >
+              <Menu size={19} aria-hidden="true" />
+            </button>
+          )}
+          <div className="workspace-crumb" aria-label="Текущий раздел">
+            <NavLink to="/" className="workspace-crumb-home" aria-label="Главная">
+              Главная
+            </NavLink>
+            <span className="workspace-crumb-separator" aria-hidden="true">
+              /
+            </span>
+            <strong title={currentLabel}>{currentLabel}</strong>
+          </div>
           <div className="topbar-actions">
-            <NavLink className="icon-button" to="/guide" aria-label="Руководство">
-              <BookOpen size={19} />
+            <button
+              type="button"
+              className="icon-button workspace-theme-button"
+              aria-label={darkTheme ? 'Включить светлую тему' : 'Включить тёмную тему'}
+              title={darkTheme ? 'Светлая тема' : 'Тёмная тема'}
+              aria-busy={themeSaving || undefined}
+              disabled={themeSaving}
+              onClick={() => void toggleTheme()}
+            >
+              {darkTheme ? (
+                <Sun size={18} aria-hidden="true" />
+              ) : (
+                <Moon size={18} aria-hidden="true" />
+              )}
+            </button>
+            <NavLink
+              className="icon-button workspace-calendar"
+              to="/payment-calendar"
+              aria-label="Календарь"
+            >
+              <CalendarDays size={18} aria-hidden="true" />
+            </NavLink>
+            <NavLink className="icon-button workspace-guide" to="/guide" aria-label="Руководство">
+              <BookOpen size={19} aria-hidden="true" />
             </NavLink>
             <NavLink
               className="icon-button notification-button"
               to="/notifications"
               aria-label={`Уведомления, непрочитанных: ${notifications.data?.unread || 0}`}
             >
-              <Bell size={20} />
+              <Bell size={20} aria-hidden="true" />
               {Boolean(notifications.data?.unread) && (
                 <span className="nav-unread-badge">{notifications.data?.unread}</span>
               )}
             </NavLink>
-            <span className="topbar-divider" />
-            <NavLink className="user-info" to="/settings" aria-label={`Мой аккаунт, ${name}`}>
-              <span className="avatar" aria-hidden="true">
-                {name
-                  .split(' ')
-                  .map((v) => v[0])
-                  .slice(0, 2)
-                  .join('')}
-              </span>
-              <span>
-                <strong>{name}</strong>
-                <small>Мой аккаунт</small>
-              </span>
-            </NavLink>
             <button
-              className="icon-button"
+              className="icon-button workspace-logout"
               title="Завершить сеанс"
               aria-label="Выйти"
               onClick={() => void auth.logout()}
             >
-              <LogOut size={17} />
+              <LogOut size={17} aria-hidden="true" />
             </button>
           </div>
         </header>
+        {Boolean(themeError) && (
+          <div className="workspace-theme-error">
+            <ErrorBox error={themeError} retry={() => void toggleTheme()} />
+          </div>
+        )}
         <main id="main-content" className="main-content" tabIndex={-1}>
           <ErrorBoundary resetKey={location.pathname}>
             <Suspense fallback={<Loading />}>
@@ -437,12 +508,30 @@ function WorkspaceLayout() {
             </div>
           ) : (
             <nav className="mobile-more-links" aria-label="Другие разделы">
+              {auth.can('requests.read') && (
+                <form
+                  className="global-search mobile-menu-search"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    closeMore();
+                    navigate(`/requests?q=${encodeURIComponent(search)}`);
+                  }}
+                >
+                  <Search size={17} aria-hidden="true" />
+                  <input
+                    aria-label="Поиск заявок"
+                    placeholder="Поиск заявок…"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                  />
+                </form>
+              )}
               {moreGroups
                 .filter((group) => group.links.length > 0)
                 .map((group) => (
                   <section key={group.label} className="mobile-more-group">
                     <h3>{group.label}</h3>
-                    <div className="mobile-more-grid">
+                    <div className={`mobile-more-grid${group.tiles ? ' mobile-more-tiles' : ''}`}>
                       {group.links.map(({ label, mobileLabel, path, icon: Icon }) => (
                         <NavLink key={path} to={path} end={path === '/'} onClick={closeMore}>
                           <Icon size={18} aria-hidden="true" /> {mobileLabel || label}

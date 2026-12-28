@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Layout } from '../app/Layout';
@@ -11,6 +11,7 @@ vi.mock('../lib/hooks', () => ({
 }));
 
 function renderLayout(permissions: string[]) {
+  const saveAppearance = vi.fn<ReturnType<typeof useAuth>['saveAppearance']>();
   vi.mocked(useAuth).mockReturnValue({
     session: {
       user: {
@@ -35,7 +36,7 @@ function renderLayout(permissions: string[]) {
     loading: false,
     login: vi.fn(),
     logout: vi.fn(),
-    saveAppearance: vi.fn(),
+    saveAppearance,
     can: (code: string) => permissions.includes(code),
   });
   render(
@@ -47,6 +48,7 @@ function renderLayout(permissions: string[]) {
       </Routes>
     </MemoryRouter>,
   );
+  return saveAppearance;
 }
 
 beforeEach(() => vi.clearAllMocks());
@@ -108,4 +110,28 @@ it('keeps all assistant entry points hidden even for a CRM administrator with pr
   expect(
     document.querySelector('[href="/supplier-quotes"],[href="/assistant-access"],.assistant-dock'),
   ).toBeNull();
+});
+
+describe('appearance shortcut', () => {
+  it('saves the next theme through the authenticated preference API', async () => {
+    const saveAppearance = renderLayout([]);
+    saveAppearance.mockResolvedValue(undefined);
+    const toggle = screen.getByRole('button', { name: 'Включить тёмную тему' });
+    fireEvent.click(toggle);
+    expect(saveAppearance).toHaveBeenCalledWith('custom');
+    await waitFor(() => expect(toggle).toBeEnabled());
+  });
+
+  it('reports a failed save and allows another attempt', async () => {
+    const saveAppearance = renderLayout([]);
+    saveAppearance.mockRejectedValueOnce(new Error('Ошибка сохранения темы'));
+    saveAppearance.mockResolvedValueOnce(undefined);
+    const toggle = screen.getByRole('button', { name: 'Включить тёмную тему' });
+    fireEvent.click(toggle);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await waitFor(() => expect(toggle).toBeEnabled());
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(saveAppearance).toHaveBeenCalledTimes(2);
+  });
 });

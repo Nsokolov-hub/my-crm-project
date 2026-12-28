@@ -244,6 +244,7 @@ function DesktopDashboard() {
                 {
                   title: 'Активные заявки',
                   value: data.active_requests,
+                  hint: 'В работе сейчас',
                   icon: ClipboardList,
                   to: '/requests',
                 },
@@ -267,6 +268,7 @@ function DesktopDashboard() {
                   icon: Clock3,
                   to: '/tasks?overdue=true',
                   urgent: data.overdue_tasks > 0,
+                  hint: data.overdue_tasks > 0 ? 'Требуют внимания' : 'Нет просроченных задач',
                 },
               ].map(({ title, value, icon: Icon, to, hint, urgent }) => (
                 <Link key={title} className={`metric-card${urgent ? ' is-urgent' : ''}`} to={to}>
@@ -282,6 +284,60 @@ function DesktopDashboard() {
                 </Link>
               ))}
             </div>
+            <div className="dashboard-columns lower">
+              <Section
+                title="Воронка заявок"
+                description="Текущее состояние заявок, созданных в периоде"
+                action={<TextLink to="/analytics">Аналитика</TextLink>}
+              >
+                <div className="funnel">
+                  {data.stages?.length ? (
+                    data.stages.map((stage) => (
+                      <Link key={stage.stage} to={`/requests?stage=${stage.stage}`}>
+                        <span>{stageLabels[stage.stage] || stage.stage}</span>
+                        <div>
+                          <i
+                            style={{
+                              width: `${data.new_requests ? Math.max(2, (stage.count / data.new_requests) * 100) : 0}%`,
+                            }}
+                          />
+                        </div>
+                        <strong>{stage.count}</strong>
+                      </Link>
+                    ))
+                  ) : (
+                    <Empty compact title="Нет заявок за период" />
+                  )}
+                </div>
+              </Section>
+              {auth.can('finance.calculations.read') && (
+                <Section
+                  title="Расчёты с клиентами"
+                  description="Остатки по подтверждённым распределениям"
+                >
+                  {data.receivables?.length ? (
+                    <div className="balances">
+                      {data.receivables.map((row) => (
+                        <Link to="/payments" key={row.currency}>
+                          <span>
+                            {row.currency}
+                            <small>К оплате</small>
+                          </span>
+                          <strong>{decimal(row.balance)}</strong>
+                          <ArrowUpRight size={17} />
+                        </Link>
+                      ))}
+                    </div>
+                  ) : (
+                    <Empty
+                      compact
+                      title="Открытых сумм пока нет"
+                      description="Здесь появятся остатки по выставленным счетам — отдельно по каждой валюте."
+                    />
+                  )}
+                </Section>
+              )}
+            </div>
             <div className="dashboard-columns">
               <Section
                 title="Заявки в работе"
@@ -296,10 +352,15 @@ function DesktopDashboard() {
                       label: 'Заявка',
                       render: (r) => (
                         <span className="stacked">
-                          <strong>{String(r.title)}</strong>
-                          <small>{String(r.number || r.id.slice(0, 8))}</small>
+                          <strong>{String(r.number || r.id.slice(0, 8))}</strong>
+                          <small>{String(r.title)}</small>
                         </span>
                       ),
+                    },
+                    {
+                      key: 'client_name',
+                      label: 'Клиент',
+                      render: (r) => String(r.client_name || '—'),
                     },
                     {
                       key: 'commercial_stage',
@@ -342,56 +403,6 @@ function DesktopDashboard() {
                   <Empty compact title="Нет задач в выбранном периоде" />
                 )}
               </Section>
-            </div>
-            <div className="dashboard-columns lower">
-              <Section
-                title="Воронка заявок"
-                description="Текущее состояние заявок, созданных в периоде"
-                action={<TextLink to="/analytics">Аналитика</TextLink>}
-              >
-                <div className="funnel">
-                  {data.stages?.map((stage) => (
-                    <Link key={stage.stage} to={`/requests?stage=${stage.stage}`}>
-                      <span>{stageLabels[stage.stage] || stage.stage}</span>
-                      <div>
-                        <i
-                          style={{
-                            width: `${data.new_requests ? Math.max(2, (stage.count / data.new_requests) * 100) : 0}%`,
-                          }}
-                        />
-                      </div>
-                      <strong>{stage.count}</strong>
-                    </Link>
-                  ))}
-                </div>
-              </Section>
-              {auth.can('finance.calculations.read') && (
-                <Section
-                  title="Расчёты с клиентами"
-                  description="Остатки по подтверждённым распределениям"
-                >
-                  {data.receivables?.length ? (
-                    <div className="balances">
-                      {data.receivables.map((row) => (
-                        <Link to="/payments" key={row.currency}>
-                          <span>
-                            {row.currency}
-                            <small>К оплате</small>
-                          </span>
-                          <strong>{decimal(row.balance)}</strong>
-                          <ArrowUpRight size={17} />
-                        </Link>
-                      ))}
-                    </div>
-                  ) : (
-                    <Empty
-                      compact
-                      title="Открытых сумм пока нет"
-                      description="Здесь появятся остатки по выставленным счетам — отдельно по каждой валюте."
-                    />
-                  )}
-                </Section>
-              )}
             </div>
             <p className="report-footnote">
               Период: {date(data.period?.from)} — {date(data.period?.to)} ·{' '}

@@ -43,8 +43,8 @@ export function AppearanceSettings() {
                 setSelection(event.target.value === 'custom' ? 'custom' : 'basic')
               }
             >
-              <option value="basic">Базовый</option>
-              <option value="custom">Кастомный · чёрно-зелёный</option>
+              <option value="basic">Светлая</option>
+              <option value="custom">Тёмная</option>
             </select>
           </label>
           <Button type="submit" disabled={theme === current} busy={busy}>
