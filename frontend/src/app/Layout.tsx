@@ -17,6 +17,7 @@ import {
   MessageSquare,
   Phone,
   ScanText,
+  ShieldCheck,
   Search,
   Settings2,
   Truck,
@@ -108,6 +109,12 @@ const operations: NavigationLink[] = [
     icon: CheckCheck,
     permission: 'approvals.decide',
   },
+  {
+    label: 'Список запретов',
+    path: '/restrictions',
+    icon: FlaskConical,
+    permission: 'catalog.read',
+  },
   { label: 'Номенклатура', path: '/catalog', icon: FlaskConical, permission: 'catalog.read' },
   {
     label: 'Каталог наличия',
@@ -122,6 +129,7 @@ const operations: NavigationLink[] = [
   { label: 'Волны поставок', path: '/waves', icon: Truck, permission: 'requests.read' },
 ];
 const team: NavigationLink[] = [
+  { label: 'Доступ к ИИ', path: '/assistant-access', icon: ShieldCheck, permission: 'ai.manage' },
   {
     label: 'Аналитика',
     path: '/analytics',
@@ -178,10 +186,18 @@ function WorkspaceLayout() {
   const availableLinks = links.filter((link) => allowed(link.permission));
   const availableOperations = operations.filter((link) => allowed(link.permission));
   const canRecognizeQuotes =
+    auth.can('ai.use') &&
     auth.can('requests.read') &&
     auth.can('quotes.write') &&
     auth.can('finance.purchase.read') &&
     auth.can('catalog.read');
+  if (auth.can('ai.use') && auth.can('catalog.read')) {
+    availableOperations.unshift({
+      label: 'Таможенные описания',
+      path: '/customs-descriptions',
+      icon: FileText,
+    });
+  }
   if (canRecognizeQuotes) {
     availableOperations.unshift({
       label: 'Распознавание КП',
@@ -443,7 +459,7 @@ function WorkspaceLayout() {
           )}
         </Modal>
       )}
-      {auth.can('requests.read') && <AssistantDock canRecognizeQuotes={canRecognizeQuotes} />}
+      {auth.can('ai.use') && <AssistantDock canRecognizeQuotes={canRecognizeQuotes} />}
     </div>
   );
 }

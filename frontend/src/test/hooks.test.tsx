@@ -3,7 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useApi, useCommand, useDirtyProtection } from '../lib/hooks';
 import * as apiModule from '../lib/api';
 
-vi.mock('../lib/api', () => ({
+vi.mock('../lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/api')>()),
   api: vi.fn(),
 }));
 

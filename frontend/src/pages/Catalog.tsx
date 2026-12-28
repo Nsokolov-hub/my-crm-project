@@ -1,7 +1,9 @@
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../app/Auth';
 import { Collection } from '../components/Collection';
+import { AssistantChat } from '../components/assistant/AssistantChat';
 import { RecordForm } from '../components/Form';
 import {
   Badge,
@@ -104,6 +106,7 @@ export function Catalog() {
     `/nomenclatures?page=${page}&page_size=25&q=${encodeURIComponent(debounced)}&cas=${encodeURIComponent(cas)}&manufacturer=${encodeURIComponent(maker)}&article=${encodeURIComponent(article)}`,
   );
   const [selected, setSelected] = useState<Nomenclature>();
+  const [assistantProductId, setAssistantProductId] = useState<string>();
   const [creating, setCreating] = useState(false);
   const [addingPacking, setAddingPacking] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -350,6 +353,7 @@ export function Catalog() {
           onClose={() => {
             setAddingPacking(false);
             setSelected(undefined);
+            setAssistantProductId(undefined);
           }}
         >
           <div className="form-body">
@@ -363,6 +367,35 @@ export function Catalog() {
                   <Trash2 size={16} /> Удалить
                 </Button>
               </div>
+            )}
+            {auth.can('ai.use') && (
+              <>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  aria-expanded={assistantProductId === selected.id}
+                  onClick={() =>
+                    setAssistantProductId(
+                      assistantProductId === selected.id ? undefined : selected.id,
+                    )
+                  }
+                >
+                  <Sparkles size={16} /> Спросить ИИ-ассистента
+                </Button>
+                <Link
+                  className="button secondary"
+                  to={`/customs-descriptions?source=product&id=${encodeURIComponent(selected.id)}`}
+                >
+                  Таможенное описание
+                </Link>
+                {assistantProductId === selected.id && (
+                  <AssistantChat
+                    scope="product"
+                    contextId={selected.id}
+                    title="ИИ-ассистент · товар"
+                  />
+                )}
+              </>
             )}
             <DetailPairs
               values={{

@@ -28,6 +28,7 @@ const Requests = lazy(() => import('../pages/Requests').then((m) => ({ default: 
 const RequestDetail = lazy(() =>
   import('../pages/RequestDetail').then((m) => ({ default: m.RequestDetail })),
 );
+const Restrictions = lazy(() => import('../pages/Restrictions'));
 const Catalog = lazy(() => import('../pages/Catalog').then((m) => ({ default: m.Catalog })));
 const Certificates = lazy(() =>
   import('../pages/Certificates').then((m) => ({ default: m.Certificates })),
@@ -53,6 +54,10 @@ const SupplierOrders = lazy(() =>
 const EmployeeAbsences = lazy(() =>
   import('../pages/Business').then((m) => ({ default: m.EmployeeAbsences })),
 );
+const AssistantAccess = lazy(() =>
+  import('../pages/AssistantAccess').then((m) => ({ default: m.AssistantAccess })),
+);
+const CustomsDescriptions = lazy(() => import('../pages/CustomsDescriptions'));
 const QuoteRecognition = lazy(() =>
   import('../pages/QuoteRecognition').then((m) => ({ default: m.QuoteRecognition })),
 );
@@ -75,6 +80,7 @@ function AuthenticatedApp() {
 }
 
 function CrmRoutes() {
+  const auth = useAuth();
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -86,6 +92,7 @@ function CrmRoutes() {
         <Route path="requests" element={<Requests />} />
         <Route path="requests/:id" element={<RequestDetail />} />
         <Route path="site-requests" element={<SiteRequests />} />
+        <Route path="restrictions" element={<Restrictions />} />
         <Route path="catalog" element={<Catalog />} />
         <Route path="certificates" element={<Certificates />} />
         <Route path="stock-catalog" element={<StockCatalog />} />
@@ -94,7 +101,11 @@ function CrmRoutes() {
         <Route path="approvals" element={<Registry kind="approvals" />} />
         <Route path="payment-calendar" element={<PaymentCalendar />} />
         <Route path="supplier-orders" element={<SupplierOrders />} />
-        <Route path="supplier-quotes" element={<QuoteRecognition />} />
+        {auth.can('ai.use') && <Route path="supplier-quotes" element={<QuoteRecognition />} />}
+        {auth.can('ai.use') && auth.can('catalog.read') && (
+          <Route path="customs-descriptions" element={<CustomsDescriptions />} />
+        )}
+        {auth.can('ai.manage') && <Route path="assistant-access" element={<AssistantAccess />} />}
         <Route path="employee-absences" element={<EmployeeAbsences />} />
         <Route path="waves" element={<Waves />} />
         <Route path="analytics" element={<Analytics />} />

@@ -110,9 +110,9 @@ def test_quote_uses_explicit_document_delivery_when_model_leaves_it_empty(monkey
     def days(source: str) -> list:
         return [row['delivery_days'] for row in inference.extract_offer(source.encode(), 'quote.txt')['items']]
 
-    assert days('Условия оплаты: 30 дней\nСрок поставки: 5 дней.') == [5, 8, None, None]
-    assert days('Срок поставки: 5 дней.\nСрок поставки: 12 дней.') == [None, 8, None, None]
-    assert days('Срок поставки: 5–7 дней.') == [None, 8, None, None]
+    assert days('Условия оплаты: 30 дней\nСрок поставки: 5 дней.') == [5, 8, 35, None]
+    assert days('Срок поставки: 5 дней.\nСрок поставки: 12 дней.') == [None, 8, 35, None]
+    assert days('Срок поставки: 5–7 дней.') == [7, 8, 35, None]
 
 
 def test_grouped_prices_and_lead_time_text_stay_readable():
@@ -127,6 +127,27 @@ def test_grouped_prices_and_lead_time_text_stay_readable():
     decimal = line.model_validate({**line.model_dump(), 'unit_price': '120,75'})
     assert western.unit_price == '1335500'
     assert decimal.unit_price == '120.75'
+
+
+def test_quote_source_preserves_multiple_cas_and_flags_disagreeing_commercial_terms(monkeypatch):
+    monkeypatch.setattr(settings, 'crm_ai_base_url', 'http://127.0.0.1:8080/v1')
+    monkeypatch.setattr(settings, 'crm_ai_api_key', SecretStr('test-only'))
+    monkeypatch.setattr(inference, '_read_metadata', lambda client, text: inference.OfferMetadata(
+        supplier=None, payment_terms='45 days', document_delivery_days=None, document_currency='INR'))
+    raw = ('Freight: 0 INR\nValidity: 30 days\n'
+           'Name\tArticle\tCAS\tPack Size\tQty\tUnit Price (INR)\tAmount (INR)\tLead Time\n'
+           'Mixture\t001\t50 - 00 - 0; 64-17-5\t100 mg\t1\t7000\t7000\t2–3 weeks\n'
+           'Terms and Conditions:\nShipping Charges: INR 1000\nValidity: 4 weeks\n')
+    result = inference.extract_offer(raw.encode(), 'quote.txt')
+    item = result['items'][0]
+    assert item['cas'] is None and item['cas_numbers'] == ['50-00-0', '64-17-5']
+    assert item['cas_raw'] == '50 - 00 - 0; 64-17-5' and item['warnings']
+    assert item['lead_time_min_days'] == 14 and item['lead_time_max_days'] == 21
+    assert item['delivery_days'] == 21 and item['line_total'] == '7000'
+    assert result['payment_terms'] == '45 days'
+    assert result['freight'] is None and result['validity'] is None
+    assert any('стоимость доставки' in warning for warning in result['warnings'])
+    assert any('срок действия КП' in warning for warning in result['warnings'])
 
 
 def test_native_table_keeps_exact_values_if_metadata_service_is_unavailable(monkeypatch):

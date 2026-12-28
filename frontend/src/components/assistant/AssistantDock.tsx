@@ -10,10 +10,16 @@ function DockSession({
   userId,
   requestId,
   canRecognizeQuotes,
+  canReadCrm,
+  canPublishKnowledge,
+  canUseCustoms,
 }: {
   userId: string;
   requestId?: string;
   canRecognizeQuotes: boolean;
+  canReadCrm: boolean;
+  canPublishKnowledge: boolean;
+  canUseCustoms: boolean;
 }) {
   const mobile = useMobileViewport();
   const panelId = useId();
@@ -22,8 +28,11 @@ function DockSession({
   const launcherRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [wide, setWide] = useState(false);
-  const [preferredScope, setPreferredScope] = useState<'desk' | 'request'>('request');
+  const [preferredScope, setPreferredScope] = useState<'desk' | 'request' | 'general'>(
+    canReadCrm ? 'request' : 'general',
+  );
   const requestActive = Boolean(requestId && preferredScope === 'request');
+  const generalActive = preferredScope === 'general' || !canReadCrm;
 
   function minimize() {
     setOpen(false);
@@ -80,7 +89,26 @@ function DockSession({
           </span>
           <div className="assistant-dock-heading-title">
             <h2 id={titleId}>ИИ-ассистент</h2>
-            <p>{requestActive ? 'Работа с открытой заявкой' : 'Работа с доступными данными CRM'}</p>
+            <p>
+              {generalActive
+                ? 'Свободный ИИ'
+                : requestActive
+                  ? 'Работа с открытой заявкой'
+                  : 'Работа с доступными данными CRM'}
+            </p>
+            {canUseCustoms && (
+              <Link
+                to={
+                  requestActive
+                    ? `/customs-descriptions?source=request&id=${encodeURIComponent(requestId || '')}`
+                    : '/customs-descriptions'
+                }
+                className="assistant-dock-quote-link"
+                onClick={minimize}
+              >
+                <ScanText size={16} aria-hidden="true" /> Таможенные описания
+              </Link>
+            )}
             {canRecognizeQuotes && (
               <Link
                 to="/supplier-quotes"
@@ -115,30 +143,48 @@ function DockSession({
             <Minus size={20} />
           </button>
         </header>
-        {requestId && (
+        {canReadCrm && (
           <div className="assistant-dock-scopes" role="group" aria-label="Контекст вопроса">
             <button
               type="button"
-              aria-pressed={!requestActive}
+              aria-pressed={!requestActive && !generalActive}
               onClick={() => setPreferredScope('desk')}
             >
               Вся CRM
             </button>
+            {requestId && (
+              <button
+                type="button"
+                aria-pressed={requestActive}
+                onClick={() => setPreferredScope('request')}
+              >
+                Текущая заявка
+              </button>
+            )}
             <button
               type="button"
-              aria-pressed={requestActive}
-              onClick={() => setPreferredScope('request')}
+              aria-pressed={generalActive}
+              onClick={() => setPreferredScope('general')}
             >
-              Текущая заявка
+              Свободный ИИ
             </button>
           </div>
         )}
-        <div className="assistant-dock-conversation" hidden={requestActive}>
+        <div className="assistant-dock-conversation" hidden={requestActive || generalActive}>
           <AssistantChat
             scope="desk"
             contextId={userId}
-            visible={open && !requestActive}
+            visible={open && !requestActive && !generalActive}
             onNavigate={minimize}
+          />
+        </div>
+        <div className="assistant-dock-conversation" hidden={!generalActive}>
+          <AssistantChat
+            scope="general"
+            contextId={userId}
+            visible={open && generalActive}
+            onNavigate={minimize}
+            canPublishKnowledge={canPublishKnowledge}
           />
         </div>
         {requestId && (
@@ -171,7 +217,15 @@ export function AssistantDock({ canRecognizeQuotes }: { canRecognizeQuotes: bool
   const auth = useAuth();
   const location = useLocation();
   const userId = auth.session?.user.id;
-  const requestId = location.pathname.match(/^\/requests\/([A-Za-z0-9_-]+)\/?$/)?.[1];
+  const canReadRequests = auth.can?.('requests.read') ?? true;
+  const canReadCrm =
+    canReadRequests ||
+    ['catalog.read', 'clients.read', 'tasks.read', 'analytics.read', 'site_requests.read'].some(
+      (code) => auth.can?.(code),
+    );
+  const requestId = canReadRequests
+    ? location.pathname.match(/^\/requests\/([A-Za-z0-9_-]+)\/?$/)?.[1]
+    : undefined;
   if (!userId) return null;
   return (
     <DockSession
@@ -179,6 +233,9 @@ export function AssistantDock({ canRecognizeQuotes }: { canRecognizeQuotes: bool
       userId={userId}
       requestId={requestId}
       canRecognizeQuotes={canRecognizeQuotes}
+      canReadCrm={canReadCrm}
+      canPublishKnowledge={auth.can?.('ai.manage') ?? false}
+      canUseCustoms={auth.can?.('catalog.read') ?? false}
     />
   );
 }

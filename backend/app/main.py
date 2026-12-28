@@ -14,7 +14,9 @@ from fastapi.responses import JSONResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
+from app.core.admission import Admission
 from app.core.config import settings
 from app.core.db import SessionLocal
 from app.core.errors import DomainError
@@ -24,6 +26,7 @@ from app.core.service import correlation_id
 
 logger = logging.getLogger('crm')
 configure_logging()
+admission = Admission()
 REQUESTS = Counter('crm_http_requests_total', 'HTTP requests', ['method', 'route', 'status'])
 LATENCY = Histogram('crm_http_duration_seconds', 'API latency', ['method', 'route'])
 
@@ -54,21 +57,30 @@ async def context(request: Request, call_next):
     token = correlation_id.set(correlation)
     request.state.request_id = correlation
     start = time.perf_counter()
+    allowed = True
     try:
-        response = await call_next(request)
+        async with admission.enter(request.url.path) as allowed:
+            if allowed:
+                response = await call_next(request)
+            else:
+                response = JSONResponse(
+                    {'code': 'CRM_BUSY', 'message': 'CRM временно занята. Повторите через несколько секунд.',
+                     'field': None, 'requestId': correlation},
+                    status_code=503, headers={'Retry-After': '5'},
+                )
     except Exception:
         # The traceback is required to investigate a 500; the client only receives the request code.
         logger.exception(json.dumps({'event': 'unhandled_error', 'requestId': correlation,
                                      'method': request.method, 'path': request.url.path}))
         response = JSONResponse({'code': 'INTERNAL_ERROR', 'message': 'Операция не выполнена. Передайте код ошибки ответственному за сопровождение.', 'field': None, 'requestId': correlation}, status_code=500)
     duration = time.perf_counter() - start
-    route = getattr(request.scope.get('route'), 'path', 'unmatched')
+    route = getattr(request.scope.get('route'), 'path', 'overloaded' if not allowed else 'unmatched')
     REQUESTS.labels(request.method, route, response.status_code).inc()
     LATENCY.labels(request.method, route).observe(duration)
     response.headers.update({'X-Request-ID': correlation, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Cache-Control': 'no-store'})
     if settings.environment == 'production':
         response.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'
-    logger.info(json.dumps({'event': 'http_request', 'requestId': correlation, 'method': request.method, 'route': route, 'status': response.status_code, 'duration_ms': round(duration * 1000, 2)}))
+    logger.info(json.dumps({'event': 'http_request', 'requestId': correlation, 'method': request.method, 'route': route, **({'path': request.url.path} if not allowed else {}), 'status': response.status_code, 'duration_ms': round(duration * 1000, 2)}))
     correlation_id.reset(token)
     return response
 
@@ -92,8 +104,9 @@ async def constraint_error(request: Request, exc: IntegrityError):
     return JSONResponse({'code': 'DATA_CONFLICT', 'message': 'Данные уже существуют или нарушают ограничения. Обновите запись и проверьте связанные объекты.', 'field': None, 'requestId': request.state.request_id}, status_code=409)
 
 
+@app.exception_handler(PoolTimeout)
 @app.exception_handler(OperationalError)
-async def transaction_error(request: Request, exc: OperationalError):
+async def transaction_error(request: Request, exc: OperationalError | PoolTimeout):
     logger.error(json.dumps({'event': 'database_unavailable', 'requestId': request.state.request_id}), exc_info=exc)
     return JSONResponse({'code': 'TRANSACTION_RETRY', 'message': 'Операция временно недоступна. Повторите её с тем же ключом.', 'field': None, 'requestId': request.state.request_id}, status_code=503)
 
@@ -121,7 +134,7 @@ def metrics(request: Request):
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
-for module in ['core.routes', 'audit.routes', 'crm.routes', 'crm.imports', 'crm.table_imports', 'analytics.routes', 'commerce.routes', 'commerce.proposal_mail', 'communication.routes', 'communication.call_routes', 'communication.push_routes', 'communication.certificates', 'business.routes', 'integrations.routes', 'assistant.routes']:
+for module in ['core.routes', 'audit.routes', 'crm.routes', 'crm.imports', 'crm.table_imports', 'analytics.routes', 'commerce.routes', 'commerce.proposal_mail', 'communication.routes', 'communication.call_routes', 'communication.push_routes', 'communication.certificates', 'business.routes', 'integrations.routes', 'assistant.routes', 'customs.routes']:
     app.include_router(import_module(f'app.{module}').router, prefix='/api/v1')
 
 _route_openapi = app.openapi

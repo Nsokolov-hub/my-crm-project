@@ -111,3 +111,55 @@ it('offers the quote recognition shortcut to staff with procurement access', () 
   fireEvent.click(link);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
+
+it('restores a private conversation and preserves chat history with a separate public query', async () => {
+  vi.mocked(api).mockImplementation(async (path) =>
+    path === '/ai/chat/documents/list'
+      ? { items: [] }
+      : path === '/ai/history'
+        ? {
+            items: [
+              {
+                id: 'thread',
+                date: '2026-12-20T10:00:00Z',
+                messages: [
+                  { role: 'user', content: 'Первый вопрос' },
+                  { role: 'assistant', content: 'Данные CRM' },
+                ],
+              },
+            ],
+          }
+        : {
+            answer: 'Поиск завершён',
+            sources: [
+              { label: 'Открытый источник', href: 'https://example.org/info', external: true },
+            ],
+          },
+  );
+  openDock();
+  fireEvent.click(screen.getByRole('button', { name: 'История' }));
+  fireEvent.click(await screen.findByText('Первый вопрос'));
+  expect(screen.getByText('Данные CRM')).toBeVisible();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Вопрос ИИ-ассистенту' }), {
+    target: { value: 'Найди в интернете официальный реестр' },
+  });
+  fireEvent.change(
+    screen.getByRole('textbox', { name: 'Публичный поисковый запрос (необязательно)' }),
+    { target: { value: 'официальный реестр' } },
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+  expect(await screen.findByText('Открытый источник')).toHaveAttribute(
+    'href',
+    'https://example.org/info',
+  );
+  expect(vi.mocked(api).mock.calls.at(-1)?.[1]?.body).toMatchObject({
+    thread_id: 'thread',
+    web_search: true,
+    web_query: 'официальный реестр',
+    messages: [
+      { role: 'user', content: 'Первый вопрос' },
+      { role: 'assistant', content: 'Данные CRM' },
+      { role: 'user', content: 'Найди в интернете официальный реестр' },
+    ],
+  });
+});

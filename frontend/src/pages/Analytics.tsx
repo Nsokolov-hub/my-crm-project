@@ -35,6 +35,7 @@ import type { DashboardData } from './Dashboard';
 import { ManufacturerReport } from './Manufacturers';
 import { SiteAnalyticsReport } from './SiteAnalytics';
 import { SupplierPricesReport } from './SupplierPrices';
+import { NomenclatureAnalytics } from './NomenclatureAnalytics';
 import { SupplierReport } from './SupplierResponses';
 
 type Settings = { preset: string; from: string; to: string; charts: boolean };
@@ -220,6 +221,17 @@ function Activity({ from, to, charts }: ReportProps) {
 }
 
 const REPORTS: Report[] = [
+  {
+    id: 'nomenclature',
+    title: 'Аналитика номенклатуры',
+    description:
+      'Спрос, продажи по позициям, причины отказов, сравнение поставщиков и ежемесячные отчёты.',
+    icon: Tags,
+    permission: 'analytics.reports',
+    charts: true,
+    defaultPreset: 'month',
+    render: (props) => <NomenclatureAnalytics {...props} />,
+  },
   {
     id: 'sales-managers',
     title: 'Продажи по менеджерам',

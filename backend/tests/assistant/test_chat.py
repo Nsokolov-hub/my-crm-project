@@ -21,6 +21,7 @@ QUESTION = [{'role': 'user', 'content': 'Что известно по этой �
 def cards(crm):
     owner, manager = crm['admin'], crm['manager']
     with crm['sessions'].begin() as db:
+        db.merge(manager).ai_enabled = True
         client = Counterparty(kind='client', name='Покупатель', owner_id=manager.id)
         db.add(client)
         db.flush()
@@ -250,3 +251,75 @@ def test_chat_exposes_only_complete_final_answers(monkeypatch):
     ):
         with pytest.raises(DomainError, match='ИИ-ассистент не вернул текст ответа'):
             chat.ask_model(context, messages)
+
+
+def test_sales_and_private_history(crm, cards, model_calls):
+    from app.assistant.models import AssistantTurn
+
+    client = crm['client']
+    login(crm)
+    ref = {'scope': 'desk', 'context_id': crm['admin'].id}
+    question = 'Дай статистику по продажам среди менеджеров за ноябрь 2026'
+    answer = client.post(PATH, json={**ref, 'messages': [{'role': 'user', 'content': question}]}).json()
+    assert '01.11.2026' in answer['answer'] and not model_calls
+    with crm['sessions']() as db:
+        assert question not in db.query(AssistantTurn).one().encrypted
+    history = '/api/v1/ai/history'
+    assert client.post(history, json=ref).json()['items'][0]['messages'][1]['content'] == answer['answer']
+    login(crm, 'manager@example.com')
+    assert client.post(history, json=ref).status_code == 404
+    manager = {'scope': 'desk', 'context_id': crm['manager'].id}
+    assert not client.post(history, json=manager).json()['items']
+    denied = client.post(PATH, json={**manager, 'messages': [{'role': 'user', 'content': question}]}).json()
+    assert 'требуется право' in denied['answer']
+    login(crm)
+    assert client.post(history+'/delete', json={**ref, 'thread_id': answer['thread_id']}).status_code == 200
+    assert not client.post(history, json=ref).json()['items']
+
+
+def test_web_search_combines_crm_and_history_without_exporting_private_data(crm, cards, model_calls, monkeypatch):
+    from app.assistant import web_search
+
+    seen = []
+    def sample(q):
+        seen.append(q)
+        return [('https://example.org/info', (1, 'Факт', 'Фрагмент', 'example.org'))]
+
+    monkeypatch.setattr(web_search, 'results', sample)
+    login(crm)
+    reply = crm['client'].post(PATH, json={'scope': 'request', 'context_id': cards[1], 'web_search': True,
+        'web_query': 'реестр',
+        'messages': [{'role': 'user', 'content': 'Частные данные'}, {'role': 'assistant', 'content': 'Секрет'},
+                     {'role': 'user', 'content': 'Найди реестр в интернете'}]})
+    assert reply.status_code == 200, reply.text
+    assert seen == ['реестр']
+    assert any(source.get('external') for source in reply.json()['sources'])
+    assert 'Покупатель' in model_calls[-1] and 'Фрагмент' in model_calls[-1]
+    assert 'Частные данные' not in seen[0] and 'Секрет' not in seen[0]
+
+
+def test_sections_read_their_registries(crm, cards, model_calls):
+    login(crm)
+    q = ('Статистика конверсии, контакты, уведомления, звонки, настройки, сертификаты, запреты, '
+         'чаты, отсутствия, согласования, документы, заказы поставщикам, волны, оплаты, платёжный календарь')
+    response = crm['client'].post(PATH, json={'scope': 'desk', 'context_id': crm['admin'].id,
+                                            'messages': [{'role': 'user', 'content': q}]})
+    assert response.status_code == 200
+    links = {r['href'] for r in response.json()['sources']}
+    assert {'/analytics', '/restrictions', '/documents', '/contacts', '/payments', '/waves', '/chats'} <= links
+
+
+def test_sales_answer_matches_confirmed_positions(crm):
+    from tests.support.business import cmd, release, structured
+
+    req, data, _, _ = structured(crm)
+    saved = cmd(crm, f"/requests/{req['id']}/calculations", data)
+    release(crm, req, saved, '1')
+    with crm['sessions'].begin() as db:
+        row = db.get(Request, req['id'])
+        row.is_test = False
+        row.sale_confirmed_at = utcnow()
+    answer = crm['client'].post(PATH, json={'scope': 'desk', 'context_id': crm['admin'].id,
+        'messages': [{'role': 'user', 'content': 'Дай статистику продаж среди менеджеров за сегодня'}]}).json()
+    assert '1,500.00 / 500.00 RUB' in answer['answer']
+    assert crm['admin'].name in answer['answer']

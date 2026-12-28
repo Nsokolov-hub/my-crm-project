@@ -13,14 +13,15 @@ def test_explicit_tabular_fields_keep_real_quantities_and_currency():
     items = explicit_table_items(text, page=2)
     assert items is not None and len(items) == 2
     assert all(set(item) == {'name', 'article', 'cas', 'manufacturer', 'packaging', 'quantity', 'quantity_basis',
-                             'unit_price', 'price_basis', 'currency', 'delivery_days', 'lead_time', 'page'}
+                             'unit_price', 'line_total', 'price_basis', 'currency', 'delivery_days', 'lead_time', 'page'}
                for item in items)
     first, second = items
     assert first['article'] == '00042' and first['cas'] == '50-00-0' and first['manufacturer'] is None
     assert first['quantity'] == '3' and first['unit_price'] == '1250'
+    assert first['line_total'] == '3750'
     assert first['quantity_basis'] == first['price_basis'] == 'package'
     assert first['currency'] == 'INR' and first['page'] == 2
-    assert first['delivery_days'] is None and first['lead_time'] == '2-3 weeks'
+    assert first['delivery_days'] == 21 and first['lead_time'] == '2-3 weeks'
     assert second['article'] is None and second['cas'] == '532-32-1'
     assert second['delivery_days'] == 5
 
@@ -76,6 +77,7 @@ def test_actual_supplier_workbook_layout_with_leading_zero_and_refusal():
     items = explicit_workbook_items(stream.getvalue())
     assert items is not None and len(items) == 2
     assert items[0]['article'] == '00042' and items[0]['quantity'] is None
+    assert items[0]['sheet'] == 'Offer' and items[0]['row'] == 3
     assert items[0]['manufacturer'] == 'Manufacturer A'
     assert items[0]['unit_price'] == '660' and items[0]['currency'] == 'INR'
     assert items[0]['price_basis'] is None

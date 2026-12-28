@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     login_ip_attempts: int = 50
     allowed_origins: str = 'http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080'
     company_timezone: str = 'Europe/Moscow'
+    procurement_report_enabled: bool = True
+    procurement_report_day: int = Field(default=1, ge=1, le=28)
+    procurement_report_hour: int = Field(default=9, ge=0, le=23)
     clamav_host: str = '127.0.0.1'
     clamav_port: int = 3310
     require_mfa: bool = False
@@ -48,10 +51,14 @@ class Settings(BaseSettings):
     site_events_url: str = ''
     site_events_secret: str = ''
     # Private OpenAI-compatible inference service for the procurement assistant.
+    crm_ai_manager_ids: str = ''
     crm_ai_base_url: str = ''
     crm_ai_api_key: SecretStr = SecretStr('')
     crm_ai_model: str = 'qwen-vl'
     crm_ai_chat_timeout: int = 120
+    crm_ai_document_max_bytes: int = Field(default=50 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
+    crm_ai_document_max_files: int = Field(default=10, ge=1, le=10)
+    crm_ai_chat_parallelism: int = Field(default=1, ge=1, le=5)
 
     def verify(self) -> None:
         if self.environment == 'production':

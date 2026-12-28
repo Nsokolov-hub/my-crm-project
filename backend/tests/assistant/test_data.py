@@ -141,3 +141,31 @@ def test_quote_comparison_matches_same_pack_and_rejects_conflicting_identifiers(
     with pytest.raises(DomainError) as error:
         prepare_quote_comparison(db, manager, requests[0].id, documents)
     assert error.value.status == 403
+
+
+def test_quote_identity_and_demand_checks_require_corroborating_fields(history):
+    db, owner, _, _, supplier, _, product, pack, requests, items, _ = history
+    product.manufacturer = 'Maker A'
+    product.purity = '99%'
+    product.storage_temperature = '2-8'
+    db.flush()
+    raw = {'name': product.name, 'article': product.article, 'cas': product.cas, 'manufacturer': 'Maker A',
+           'packaging': '1 l', 'quantity': '1', 'quantity_basis': 'package', 'unit_price': '100',
+           'price_basis': 'package', 'currency': 'RUB', 'lead_time': '2–3 weeks'}
+    document = {'file_id': 'source', 'supplier': supplier.name, 'items': [
+        raw, {**raw, 'article': None}, {**raw, 'manufacturer': 'Maker B'},
+        {**raw, 'purity': '20%'}, {**raw, 'packaging': '100 ml'}, {**raw, 'storage_temperature': '-20'},
+    ]}
+    exact, analogue, maker, purity, smaller, critical = prepare_quote_comparison(
+        db, owner, requests[1].id, [document],
+    )['documents'][0]['items']
+    assert exact['nomenclature_id'] == product.id and exact['packing_id'] == pack.id
+    assert exact['source_request_item_id'] == items[1].id and any('не полностью' in w for w in exact['warnings'])
+    assert exact['lead_time_min_days'] == 14 and exact['lead_time_max_days'] == 21
+    assert analogue['nomenclature_id'] is None and analogue['candidates'][0]['nomenclature_id'] == product.id
+    assert maker['nomenclature_id'] is None and any('Производитель' in w for w in maker['match_conflicts'])
+    assert purity['nomenclature_id'] is None and any('Чистота' in w for w in purity['match_conflicts'])
+    assert smaller['source_request_item_id'] is None and any('отличается от заявки' in w for w in smaller['warnings'])
+    assert any('не полностью' in w for w in smaller['warnings'])
+    assert critical['field_evidence']['storage_temperature']['status'] == 'conflict'
+    assert critical['field_evidence']['storage_temperature']['suggested_value'] is None

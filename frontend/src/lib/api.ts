@@ -163,8 +163,8 @@ export async function authenticate(email: string, password: string, otp?: string
   });
 }
 
-export async function download(path: string, filename: string) {
-  const blob = await request(path, {}, (response) => response.blob());
+export async function download(path: string, filename: string, options: ApiOptions = {}) {
+  const blob = await request(path, options, (response) => response.blob());
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -179,4 +179,15 @@ export function errorMessage(error: unknown) {
   return error instanceof Error
     ? error.message
     : 'Не удалось выполнить операцию. Повторите попытку.';
+}
+
+export async function quotePreview(fileId: string, page: number, signal: AbortSignal) {
+  return request(
+    '/ai/quotes/' + encodeURIComponent(fileId) + '/preview?page=' + page,
+    { signal },
+    async (response) => ({
+      blob: await response.blob(),
+      pages: Number(response.headers.get('X-Page-Count')) || 1,
+    }),
+  );
 }

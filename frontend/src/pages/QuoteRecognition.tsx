@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Plus, Upload } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../app/Auth';
@@ -24,7 +24,7 @@ type InboxJob = AssistantQuoteJob & {
   supplier_name: string | null;
 };
 
-type Inbox = { enabled: boolean; items: InboxJob[] };
+type Inbox = { has_more?: boolean; enabled: boolean; items: InboxJob[] };
 
 const MAX_FILES = 8;
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -39,18 +39,30 @@ const statuses = {
 export function QuoteRecognition() {
   const auth = useAuth();
   const canUpload = auth.can('files.upload');
-  const jobs = useApi<Inbox>('/ai/quotes');
+  const [draftsOnly, setDraftsOnly] = useState(false);
+  const [page, setPage] = useState(1);
+  const jobs = useApi<Inbox>(
+    !draftsOnly && page === 1 ? '/ai/quotes' : '/ai/quotes?drafts=' + draftsOnly + '&page=' + page,
+  );
   const [creating, setCreating] = useState(false);
   const [requestId, setRequestId] = useState('');
   const [supplierId, setSupplierId] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [validation, setValidation] = useState<unknown>();
+  const viewer = useRef<HTMLElement>(null);
   const [selectedId, setSelectedId] = useState<string>();
   const [draft, setDraft] = useState<{ requestId: string; document: AssistantQuoteDocument }>();
   const inputRef = useRef<HTMLInputElement>(null);
   const operation = useCommand();
   const items = jobs.error ? [] : jobs.data?.items || [];
-  const selected = items.find((job) => job.id === selectedId) || items[0];
+  const { refresh } = jobs;
+  const running = items.some((item) => isActiveAssistantJob(item.status));
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(refresh, 3500);
+    return () => clearInterval(timer);
+  }, [running, refresh]);
+  const selected = items.find((job) => job.id === selectedId);
   const path = selected
     ? `/ai/requests/${encodeURIComponent(selected.request_id)}/jobs/${encodeURIComponent(selected.id)}`
     : null;
@@ -65,6 +77,9 @@ export function QuoteRecognition() {
     queryClient,
   );
   const job = detail.data;
+  useEffect(() => {
+    if (selectedId && job?.result) viewer.current?.scrollIntoView?.({ block: 'start' });
+  }, [selectedId, job?.result]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -80,6 +95,8 @@ export function QuoteRecognition() {
     try {
       const created = await operation.run<InboxJob>('/ai/quotes', body);
       if (!created) return;
+      setPage(1);
+      setDraftsOnly(false);
       setSelectedId(created.id);
       setCreating(false);
       setFiles([]);
@@ -106,6 +123,59 @@ export function QuoteRecognition() {
           ) : undefined
         }
       />
+      <div className="inline-actions">
+        <Button
+          type="button"
+          variant={draftsOnly ? 'secondary' : 'primary'}
+          aria-pressed={!draftsOnly}
+          onClick={() => {
+            setPage(1);
+            setDraftsOnly(false);
+            setSelectedId(undefined);
+          }}
+        >
+          Все КП
+        </Button>
+        <Button
+          type="button"
+          variant={draftsOnly ? 'primary' : 'secondary'}
+          aria-pressed={draftsOnly}
+          onClick={() => {
+            setPage(1);
+            setDraftsOnly(true);
+            setSelectedId(undefined);
+          }}
+        >
+          Черновики
+        </Button>
+        {(page > 1 || jobs.data?.has_more) && (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={page === 1}
+              onClick={() => {
+                setPage(page - 1);
+                setSelectedId(undefined);
+              }}
+            >
+              Назад
+            </Button>
+            <span>Страница {page}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={!jobs.data?.has_more}
+              onClick={() => {
+                setPage(page + 1);
+                setSelectedId(undefined);
+              }}
+            >
+              Далее
+            </Button>
+          </>
+        )}
+      </div>
       {jobs.loading && <Loading />}
       <ErrorBox error={jobs.error} retry={jobs.refresh} />
       {jobs.data?.enabled === false && (
@@ -113,12 +183,53 @@ export function QuoteRecognition() {
       )}
       {jobs.data && items.length === 0 && (
         <Empty
-          title="Пока нет разборов"
-          description="Нажмите «Создать», выберите заявку и поставщика и приложите скрин КП."
+          title={draftsOnly ? 'Нет незавершённых черновиков' : 'Пока нет разборов'}
+          description={
+            draftsOnly
+              ? 'В разделе «Все КП» можно открыть исходные распознавания.'
+              : 'Нажмите «Создать», выберите заявку и поставщика и приложите скрин КП.'
+          }
         />
       )}
-      {selected && (
+      {items.length > 0 && (
         <section className="panel assistant-panel">
+          <h2>Очередь распознавания · {items.length}</h2>
+          <div className="job-list">
+            {items.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={selectedId === item.id}
+                onClick={() => setSelectedId(selectedId === item.id ? undefined : item.id)}
+              >
+                <span>{date(item.created_at, true)}</span>
+                <strong>
+                  {item.request_number} · {item.supplier_name} ·{' '}
+                  {item.files.map((f) => f.name).join(', ')}
+                </strong>
+                <Badge
+                  value={
+                    item.files.some((f) => f.review_status === 'draft')
+                      ? 'Черновик'
+                      : item.files.every((f) => f.review_status === 'posted') && item.files.length
+                        ? 'Проведено'
+                        : statuses[item.status]
+                  }
+                  tone={
+                    item.status === 'failed'
+                      ? 'red'
+                      : item.status === 'completed'
+                        ? 'green'
+                        : 'amber'
+                  }
+                />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+      {selected && (
+        <section ref={viewer} style={{ scrollMarginTop: 80 }} className="panel assistant-panel">
           <div className="section-heading">
             <div>
               <h2>Разбор</h2>
@@ -131,24 +242,13 @@ export function QuoteRecognition() {
               </p>
             </div>
           </div>
-          <label className="field">
-            Сохранённые разборы
-            <select
-              value={selected.id}
-              onChange={(event) => {
-                setSelectedId(event.target.value);
-                setDraft(undefined);
-              }}
-            >
-              {items.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {date(item.created_at, true)} · {item.request_number}
-                  {item.supplier_name ? ` · ${item.supplier_name}` : ''} ·{' '}
-                  {item.files.map((file) => file.name).join(', ')}
-                </option>
-              ))}
-            </select>
-          </label>
+          {job?.files.map((file) =>
+            file.error ? (
+              <p key={file.id} className="field-error">
+                {file.name} · {file.error}
+              </p>
+            ) : null,
+          )}
           {job && (
             <div className="inline-actions" role="status">
               <Badge
@@ -244,7 +344,11 @@ export function QuoteRecognition() {
           requestId={draft.requestId}
           initialDraft={draft.document}
           onClose={() => setDraft(undefined)}
-          onSaved={() => setDraft(undefined)}
+          onSaved={() => {
+            setDraft(undefined);
+            jobs.refresh();
+            void detail.refetch();
+          }}
         />
       )}
     </>

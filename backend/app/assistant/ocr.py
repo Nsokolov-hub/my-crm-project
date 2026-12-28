@@ -3,9 +3,11 @@
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from app.assistant.observability import OCR_SECONDS
 from app.core.errors import DomainError
 
 PAGE_IMAGE_SIZE = 2400
@@ -15,9 +17,13 @@ PROCESS_TIMEOUT = 30
 def _run(args: list[str], *, data: bytes | None = None) -> bytes:
     # Keep database credentials and the model key out of the parser's environment.
     env = {'PATH': os.environ.get('PATH', os.defpath), 'LC_ALL': 'C', 'OMP_THREAD_LIMIT': '1'}
+    started = time.monotonic()
+    status = 'error'
     try:
-        return subprocess.run(args, input=data, capture_output=True, check=True, env=env,
-                              timeout=PROCESS_TIMEOUT).stdout
+        output = subprocess.run(args, input=data, capture_output=True, check=True, env=env,
+                                timeout=PROCESS_TIMEOUT).stdout
+        status = 'ok'
+        return output
     except FileNotFoundError:
         raise DomainError('AI_OCR_RUNTIME', 'На сервере CRM не установлен обработчик документов', 503) from None
     except subprocess.TimeoutExpired:
@@ -25,6 +31,8 @@ def _run(args: list[str], *, data: bytes | None = None) -> bytes:
                           422) from None
     except (subprocess.CalledProcessError, OSError):
         raise DomainError('AI_OCR_FAILED', 'Не удалось прочитать документ. Проверьте файл и защиту паролем', 422) from None
+    finally:
+        OCR_SECONDS.labels(status).observe(time.monotonic() - started)
 
 
 def pdf_page_count(path: Path) -> int:

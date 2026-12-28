@@ -215,6 +215,10 @@ def dispatch(db: Session, event: OutboxEvent) -> None:
         from app.crm.imports import process_import
         process_import(db, payload)
         return
+    if event.kind == 'analytics.procurement_report':
+        from app.analytics.procurement import perform_scheduled
+        perform_scheduled(db, event)
+        return
     if event.kind == 'site.event':
         # Flow F2: a signed event to the site (app.integrations.site_events).
         from app.integrations.site_events import deliver

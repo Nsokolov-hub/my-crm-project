@@ -1,0 +1,139 @@
+.customs-layout {
+  align-items: start;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(190px, 260px) minmax(0, 1fr);
+}
+
+.customs-batches,
+.customs-form,
+.customs-dossier,
+.customs-main {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.customs-batch {
+  place-items: start start;
+  background: transparent;
+  border: 1px solid currentcolor;
+  border-radius: 10px;
+  color: inherit;
+  cursor: pointer;
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  text-align: left;
+  width: 100%;
+
+  &.active {
+    border-color: #3e9aa4;
+    box-shadow: inset 0 0 0 1px #3e9aa4;
+  }
+}
+
+.customs-dossier-title,
+.customs-actions,
+.customs-filters {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.customs-stats {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+
+  > div {
+    border: 1px solid currentcolor;
+    border-radius: 10px;
+    display: grid;
+    gap: 4px;
+    padding: 12px;
+  }
+
+  strong {
+    font-size: 1.5rem;
+  }
+}
+
+.customs-table {
+  overflow-x: auto;
+}
+
+.customs-table table {
+  border-collapse: collapse;
+  min-width: 850px;
+  width: 100%;
+}
+
+.customs-table th,
+.customs-table td {
+  border-bottom: 1px solid currentcolor;
+  padding: 10px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.customs-fields {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+}
+
+.customs-check {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+
+.customs-source-options {
+  display: grid;
+  gap: 8px;
+  max-height: 260px;
+  overflow: auto;
+}
+
+.customs-notes,
+.customs-suggestion {
+  display: grid;
+  gap: 8px;
+}
+
+.customs-suggestion {
+  border: 1px solid currentcolor;
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.customs-form dd {
+  margin-inline-start: 0;
+  overflow-wrap: anywhere;
+}
+
+.customs-form dt {
+  font-weight: 600;
+}
+
+.customs-form p {
+  overflow-wrap: anywhere;
+}
+
+@media (width < 850px) {
+  .customs-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.customs-image-preview {
+  display: block;
+  width: auto;
+  max-width: min(200px, 100%);
+  max-height: 180px;
+  object-fit: contain;
+  border-radius: 6px;
+}

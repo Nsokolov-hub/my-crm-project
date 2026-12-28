@@ -24,6 +24,8 @@ def reminders(db, now=None):
 
     now = now or utcnow()
     today = local_date(now)
+    from app.analytics.procurement import schedule_monthly
+    schedule_monthly(db, now)
     leaders = managers(db)
     # Due before yesterday began in company time, i.e. overdue by at least two calendar days.
     overdue_before = datetime.combine(today - timedelta(days=1), datetime.min.time(),

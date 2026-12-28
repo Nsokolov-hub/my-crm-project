@@ -14,7 +14,7 @@ from app.core.config import settings
 from app.core.errors import DomainError
 
 TYPES = {'.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
-         '.gif': 'image/gif', '.txt': 'text/plain', '.csv': 'text/csv',
+         '.gif': 'image/gif', '.webp': 'image/webp', '.txt': 'text/plain', '.csv': 'text/csv',
          '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
          '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
          '.zip': 'application/zip'}
@@ -78,6 +78,8 @@ def validate_upload(
         valid = content.startswith(b'\x89PNG\r\n\x1a\n')
     elif extension in ('.jpg', '.jpeg'):
         valid = content.startswith(b'\xff\xd8\xff') and content.endswith(b'\xff\xd9')
+    elif extension == '.webp':
+        valid = len(content) >= 16 and content[:4] == b'RIFF' and content[8:12] == b'WEBP'
     elif extension == '.gif':
         valid = content.startswith((b'GIF87a', b'GIF89a'))
     elif extension in ('.txt', '.csv'):

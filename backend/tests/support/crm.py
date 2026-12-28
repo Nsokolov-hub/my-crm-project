@@ -22,7 +22,7 @@ def crm(tmp_path, monkeypatch, database_with_foreign_keys):
     monkeypatch.setattr(settings, "require_mfa", False)
     with sessions.begin() as db:
         admin = User(
-            email="owner@example.com", name="Владелец теста", password_hash=password_hasher.hash(PASSWORD)
+            email="owner@example.com", ai_enabled=True, name="Владелец теста", password_hash=password_hasher.hash(PASSWORD)
         )
         manager = User(email="manager@example.com", name="Менеджер теста", password_hash=admin.password_hash)
         db.add_all([admin, manager])

@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import defer, sessionmaker
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 from alembic import command as migrations
@@ -97,7 +97,10 @@ def postgres_commerce(tmp_path, monkeypatch):
                                  cas="64-17-5", quantity=Decimal("10"), unit="pcs", purity="99%",
                                  packaging="1 штука", allow_analogue=False)
         with sessions() as db:
-            owner = db.get(User, owner_id)
+            # The deliberately pre-upgrade fixture has no assistant access column yet.
+            columns = {column['name'] for column in sa.inspect(db.connection()).get_columns('users')}
+            options = [] if 'ai_enabled' in columns else [defer(User.ai_enabled)]
+            owner = db.get(User, owner_id, options=options)
         state = {
             "owner_id": owner_id,
             "seller_id": seller_id,

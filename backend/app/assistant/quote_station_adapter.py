@@ -18,6 +18,8 @@ from defusedxml.common import DefusedXmlException
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
+from app.assistant.lead_time import lead_days
+from app.assistant.quote_evidence import single_cas
 from app.crm.imports import string_value
 
 _HEADER_FIELDS = {
@@ -25,19 +27,26 @@ _HEADER_FIELDS = {
              'material description', 'наименование', 'название', 'товар'),
     'article': ('article', 'cat no', 'cat num', 'cat number', 'cat code', 'catalog no', 'catalogue no',
                 'catalog number', 'catalogue number', 'item code', 'sku', 'артикул'),
+    'supplier_article': ('supplier article', 'supplier catalogue no', 'артикул поставщика'),
+    'name_ru': ('name in russian', 'русское название', 'наименование на русском'),
+    'purity': ('purity', 'concentration', 'чистота', 'концентрация'),
+    'notes': ('remarks', 'comment', 'notes', 'примечания', 'примечание'),
     'cas': ('cas', 'cas no', 'cas number', 'cas номер'),
     'manufacturer': ('make', 'manufacturer', 'brand', 'produce', 'mfg', 'производитель', 'бренд'),
+    'product_group': ('product group', 'группа', 'товарная группа', 'группа товара', 'категория'),
+    'storage_temperature': ('storage temperature', 'температура хранения', 'температурный режим', 'температура'),
+    'transport_hazard': ('transport hazard', 'UN', 'UN number', 'UN No.', 'опасность', 'UN (опасность)', 'номер ООН'),
     'article_or_cas': ('cas cat', 'cat cas', 'cas no cat no', 'cat no cas no', 'art cas', 'cas art',
                        'cat code cas no', 'cas no cat code'),
-    'packaging': ('pack', 'packing', 'pack size', 'packaging', 'pkng', 'pkng size', 'packaging mg', 'фасовка'),
+    'packaging': ('pack', 'packing', 'pack size', 'packaging', 'pkng', 'pkng size', 'packaging mg', 'фасовка', 'значение фасовки', 'размер фасовки'),
     'packing_unit': ('packing unit', 'единица фасовки'),
-    'quantity': ('qty', 'quantity', 'количество', 'кол-во'),
-    'unit_price': ('unit price', 'price per unit', 'rate', 'unit rate', 'цена за единицу'),
+    'quantity': ('qty', 'quantity', 'количество', 'кол-во', 'количество фасовок', 'кол-во фасовок'),
+    'unit_price': ('unit price', 'price per unit', 'rate', 'unit rate', 'цена за единицу', 'цена за фасовку', 'цена за уп.'),
     'price': ('price', 'цена'),
     'total': ('total', 'total price', 'total amount', 'amount', 'итоговая сумма', 'сумма', 'стоимость всего'),
     'currency': ('currency', 'валюта'),
     'lead_time': ('lead time', 'time line', 'timeline', 'delivery', 'delivery time', 'delivery days',
-                  'срок поставки', 'срок поставки дней', 'срок доставки', 'срок доставки дней'),
+                  'срок поставки', 'срок дней', 'срок поставки дней', 'срок доставки', 'срок доставки дней'),
 }
 _CURRENCIES = {'INR', 'RUB', 'USD', 'EUR', 'GBP', 'CNY', 'JPY', 'HKD', 'AED', 'CAD', 'AUD', 'SGD', 'CHF',
                'KZT', 'TRY', 'BYN', 'KRW', 'PKR', 'LKR', 'NPR', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'RMB'}
@@ -45,7 +54,7 @@ _CURRENCY_PATTERN = re.compile(r'(?<![A-Z])(' + '|'.join(sorted(_CURRENCIES)) + 
 _CURRENCY_SIGNS = {'₹': 'INR', '€': 'EUR', '£': 'GBP', '₽': 'RUB'}
 _MASS = r'mg|mcg|g|kg|µg|μg|ug|мг|г|кг'
 _VOLUME = r'ml|l|ltr|litre|liter|мл|л'
-_PACKAGE = r'pcs?\.?|packs?|packages?|vials?|bottles?|шт\.?|уп\.?|упаковок|упаковку|упаковка|флакон'
+_PACKAGE = r'pcs?\.?|packs?|packages?|vials?|bottles?|шт\.?|уп\.?|фасовок|фасовку|упаковок|упаковку|упаковка|флакон'
 _BASIS_UNITS = re.compile(r'(?<!\w)(' + '|'.join((_MASS, _VOLUME, _PACKAGE)) + r')(?!\w)', re.I)
 _CAS = re.compile(r'(?<!\d)\d{2,7}-\d{2}-\d(?!\d)')
 _EXPLICIT_CAS = re.compile(r'^\s*CAS\s*(?:No\.?|#|:)?[\s:-]*(\d{2,7}-\d{2}-\d)\s*$', re.I)
@@ -57,7 +66,6 @@ _TERMS = re.compile(r'^(?:terms(?: and conditions)?|payment terms|terms of payme
                     r'|условия поставки|примечание|notes?|remarks?)\b', re.I)
 _GROUPED = re.compile(r'^\d{1,3}(?:,\d{2})*,\d{3}(?:\.\d+)?$|^\d{1,3}(?:,\d{3})+(?:\.\d+)?$')
 _NUMBER = re.compile(r'^\d{1,15}(?:\.\d{1,8})?$')
-_DELIVERY = re.compile(r'^\s*([1-9]\d{0,3})\s*(?:days?|день|дня|дней)\s*\.?\s*$', re.I)
 _PRICE_HEADER_HINT = re.compile(r'^(?:unitprice|price(?:in|per)?|rate|unitamount|rateper|цена|стоимость|тариф)')
 
 
@@ -116,6 +124,9 @@ def _header(cells: Sequence[str]) -> dict[str, int] | None:
         return {}
     if duplicates or {'price', 'unit_price'} <= columns.keys():
         return None
+    if 'price' in columns and {'кодпоставщика', 'позициязаявки', 'единицафасовки', 'валюта'} <= {_normalize(c) for c in cells}:
+        # The CRM quote workbook uses «Цена» for the price of one package.
+        columns['unit_price'] = columns.pop('price')
     return columns
 
 
@@ -152,24 +163,13 @@ def _numeric_field(raw: str) -> str | None:
 
 
 def _cas(value: str) -> str | None:
-    matches = set(_CAS.findall(value.replace('–', '-').replace('—', '-')))
-    if len(matches) != 1:
-        return None
-    result = next(iter(matches))
-    digits = result.replace('-', '')
-    checksum = sum(int(digit) * index for index, digit in enumerate(reversed(digits[:-1]), start=1)) % 10
-    return result if checksum == int(digits[-1]) else None
+    return single_cas(value)
 
 
 def _days(value: str, heading: str) -> int | None:
-    match = _DELIVERY.fullmatch(value)
-    if match:
-        days = int(match.group(1))
-    elif _normalize(heading) in ('deliverydays', 'срокпоставкидней', 'срокдоставкидней') and value.isdigit():
-        days = int(value)
-    else:
-        return None
-    return days if 1 <= days <= 3660 else None
+    if _normalize(heading) in ('deliverydays', 'срокдней', 'срокпоставкидней', 'срокдоставкидней') and re.fullmatch(r'[0-9]{1,4}', value):
+        return int(value) if 1 <= int(value) <= 3660 else None
+    return lead_days(value)
 
 
 def _make_item(cells: Sequence[str], header: Sequence[str], columns: dict[str, int],
@@ -183,7 +183,8 @@ def _make_item(cells: Sequence[str], header: Sequence[str], columns: dict[str, i
 
     name = _text(cell('name'))
     article = _text(cell('article'))
-    cas = _cas(cell('cas'))
+    cas_raw = _text(cell('cas'))
+    cas = _cas(cas_raw or '')
     if combined := _text(cell('article_or_cas')):
         combined_is_cas = bool(_CAS.fullmatch(combined) or _EXPLICIT_CAS.fullmatch(combined))
         if combined_is_cas and (combined_cas := _cas(combined)):
@@ -241,11 +242,26 @@ def _make_item(cells: Sequence[str], header: Sequence[str], columns: dict[str, i
     packaging = _text(cell('packaging'))
     if packaging and (unit := _text(cell('packing_unit'))):
         packaging = f'{packaging} {unit}'
+    elif packaging and _normalize(heading('packaging')) == 'packagingmg' and _number(packaging):
+        packaging += ' mg'
+    if packaging and quantity and all(b in (None, 'package') for b in
+                                      (quantity_basis, value_quantity_basis, price_basis, value_price_basis)):
+        # Pack Size + a whole Qty + a validated unit price, no conflicting unit in either column.
+        if (Decimal(quantity) == Decimal(quantity).to_integral_value()
+                and (quantity_basis == 'package' or _normalize(heading('quantity')) in {'qty', 'quantity', 'количество', 'колво'})
+                and re.fullmatch(r'\d+(?:[.,]\d+)?\s*(?:mg|gm?|kg|ml|l|pcs|мг|г|кг|мл|л|шт)\.?', packaging, re.I)):
+            quantity_basis = 'package'
+            if price:
+                price_basis = 'package'
     lead = _text(cell('lead_time'))
     if not any((packaging, quantity, price, lead)) and not _NO_OFFER.fullmatch(price_raw.strip()):
         return None
     item = {
         'name': name, 'article': article, 'cas': cas, 'manufacturer': _text(cell('manufacturer')),
+        **{key: _text(cell(key)) for key in ('product_group', 'storage_temperature', 'transport_hazard',
+                                            'supplier_article', 'name_ru', 'purity', 'notes') if key in columns},
+        **({'cas_raw': cas_raw} if cas_raw and cas_raw != cas else {}),
+        **({'line_total': _numeric_field(cell('total'))} if 'total' in columns else {}),
         'packaging': packaging,
         'quantity': quantity, 'quantity_basis': quantity_basis or value_quantity_basis,
         'unit_price': price, 'price_basis': price_basis or value_price_basis,
@@ -253,17 +269,18 @@ def _make_item(cells: Sequence[str], header: Sequence[str], columns: dict[str, i
         'lead_time': lead, 'page': page,
     }
     # Match the schema limits before any result is used downstream.
-    if any(len(value) > (700 if field == 'name' else 240)
+    if any(len(value) > (700 if field in ('name', 'name_ru', 'notes', 'cas_raw') else 240)
            for field, value in item.items() if isinstance(value, str)):
         return None
     return item
 
 
-def _matrix_items(matrix: Sequence[Sequence[str]], *, page: int | None = None) -> list[dict[str, Any]] | None:
+def _matrix_items(matrix: Sequence[Sequence[str]], *, page: int | None = None,
+                  sheet: str | None = None, include_locator: bool = False) -> list[dict[str, Any]] | None:
     items: list[dict[str, Any]] = []
     columns: dict[str, int] = {}
     header: Sequence[str] = []
-    for original in matrix:
+    for row_number, original in enumerate(matrix, start=1):
         cells = [value.strip() for value in original]
         if not any(cells):
             continue
@@ -296,12 +313,16 @@ def _matrix_items(matrix: Sequence[Sequence[str]], *, page: int | None = None) -
             # In particular, keep the model responsible for alternative offers
             # whose price is present but product identity isn't clear.
             return None
+        if sheet is not None:
+            item['sheet'] = sheet
+        if include_locator or sheet is not None:
+            item['row'] = row_number
         items.append(item)
     return items
 
 
 def explicit_table_items(text: str, *, numbered_rows: bool = False,
-                         page: int | None = None) -> list[dict[str, Any]] | None:
+                         page: int | None = None, include_locator: bool = False) -> list[dict[str, Any]] | None:
     """Recognize a native tab/CSV table with intact columns, or defer to the model."""
     lines = text.splitlines()
     if numbered_rows:
@@ -313,7 +334,7 @@ def explicit_table_items(text: str, *, numbered_rows: bool = False,
             matrix = list(csv.reader(io.StringIO('\n'.join(lines)), delimiter=delimiter, strict=True))
         except csv.Error:
             continue
-        items = _matrix_items(matrix, page=page)
+        items = _matrix_items(matrix, page=page, include_locator=include_locator)
         if items:
             return items
         if items is None:
@@ -342,7 +363,7 @@ def explicit_workbook_items(data: bytes) -> list[dict[str, Any]] | None:
                     if number > 1000 or len(cells) > 100:
                         return None
                     matrix.append([string_value(cell) for cell in cells])
-                result = _matrix_items(matrix)
+                result = _matrix_items(matrix, sheet=sheet.title)
                 if result is None:
                     return None
                 items.extend(result)

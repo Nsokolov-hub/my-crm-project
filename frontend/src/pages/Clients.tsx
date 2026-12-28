@@ -131,9 +131,13 @@ export function Clients() {
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const canSummarize =
+    auth.can('ai.use') &&
     !selected?.merged_into_id &&
     ['client', 'both'].includes(String(selected?.kind)) &&
     auth.can('requests.read');
+  const canChat =
+    canSummarize ||
+    (auth.can('ai.use') && selected?.kind === 'supplier' && auth.can('clients.read'));
   const [form, setForm] = useState<'edit' | 'call' | 'archive' | 'merge'>();
   const [notice, setNotice] = useState('');
   const [archive, setArchive] = useState(false);
@@ -295,16 +299,18 @@ export function Clients() {
                   Заявки клиента
                 </Link>
               )}
-              {canSummarize && (
+              {canChat && (
                 <>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    aria-expanded={summaryOpen}
-                    onClick={() => setSummaryOpen((current) => !current)}
-                  >
-                    Сводка по клиенту
-                  </Button>
+                  {canSummarize && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      aria-expanded={summaryOpen}
+                      onClick={() => setSummaryOpen((current) => !current)}
+                    >
+                      Сводка по клиенту
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="secondary"
@@ -332,9 +338,9 @@ export function Clients() {
             {canSummarize && summaryOpen && (
               <ClientSummary clientId={selected.id} onNavigate={() => open(undefined)} />
             )}
-            {canSummarize && chatOpen && (
+            {canChat && chatOpen && (
               <AssistantChat
-                scope="client"
+                scope={selected.kind === 'supplier' ? 'supplier' : 'client'}
                 contextId={selected.id}
                 title="ИИ-ассистент · клиент"
                 onNavigate={() => open(undefined)}

@@ -3,14 +3,14 @@
 import logging
 import signal
 from datetime import timedelta
-from threading import Event
+from threading import Event, Thread
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 import app.models  # noqa: F401
-from app.assistant.access import check_procurement
+from app.assistant.access import check_procurement, require_assistant
 from app.assistant.inference import configured, extract_offer
 from app.assistant.models import QuoteAnalysis, QuoteAnalysisFile
 from app.communication.files import verified_content
@@ -64,6 +64,7 @@ def read_source(session_factory: sessionmaker[Session], job_id: str, file_id: st
         user = db.get(User, job.author_id)
         if user is None or not user.active:
             raise DomainError('AI_ACCESS_REVOKED', 'Доступ к закупке отозван', 403)
+        require_assistant(user)
         check_procurement(db, user, job.request_id)
         if source.status != 'clean':
             raise DomainError('AI_SOURCE_UNSAFE', 'Файл не прошёл антивирусную проверку', 422)
@@ -127,13 +128,31 @@ def main() -> None:
 
     for event in (signal.SIGINT, signal.SIGTERM):
         signal.signal(event, request_stop)
-    while not stop.is_set():
-        try:
-            if configured() and run_one():
-                continue
-        except Exception as exc:
-            logger.warning('Assistant queue unavailable (%s)', type(exc).__name__)
-        stop.wait(3)
+    from app.assistant.documents import run_one as run_document
+    from app.customs.worker import run_one as run_customs
+
+    def loop(jobs):
+        while not stop.is_set():
+            worked = False
+            for job in jobs:
+                if stop.is_set():
+                    break
+                try:
+                    worked = job() or worked
+                except Exception as exc:
+                    logger.warning('Assistant queue unavailable (%s)', type(exc).__name__)
+            if not worked:
+                stop.wait(3)
+
+    # Local OCR and public customs lookups can proceed even without the model.
+    # Keep one quote inference worker and one bounded local/background lane.
+    background = Thread(target=loop, args=([run_document, run_customs],), name='assistant-documents')
+    background.start()
+    try:
+        loop([lambda: configured() and run_one()])
+    finally:
+        stop.set()
+        background.join()
 
 
 if __name__ == '__main__':

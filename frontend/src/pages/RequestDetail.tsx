@@ -86,7 +86,7 @@ export function RequestDetail() {
   const [revision, setRevision] = useState(0);
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
   const [rfqItemIds, setRfqItemIds] = useState<string[]>([]);
-  const [mailItemIds, setMailItemIds] = useState<string[]>([]);
+  const [mailItemIds, setMailItemIds] = useState<string[]>();
   const [quoteItemIds, setQuoteItemIds] = useState<string[]>([]);
   const [reductionQuoteItemIds, setReductionQuoteItemIds] = useState<string[]>([]);
   const reductions = useApi<Page>(
@@ -166,10 +166,20 @@ export function RequestDetail() {
         actions={
           <>
             <Badge value={row.commercial_stage} />
-            <Button type="button" variant="secondary" onClick={() => setChatRequestId(id)}>
-              <Sparkles size={16} />
-              Спросить ИИ-ассистента
-            </Button>
+            {auth.can('ai.use') && (
+              <Button type="button" variant="secondary" onClick={() => setChatRequestId(id)}>
+                <Sparkles size={16} />
+                Спросить ИИ-ассистента
+              </Button>
+            )}
+            {auth.can('ai.use') && auth.can('catalog.read') && (
+              <Link
+                className="button secondary"
+                to={`/customs-descriptions?source=request&id=${encodeURIComponent(id)}`}
+              >
+                Таможенное описание
+              </Link>
+            )}
             <RequestCertificatesButton requestId={id} refreshKey={revision} />
             <Button variant="secondary" onClick={() => setFilesOpen(true)}>
               <Paperclip size={16} />
@@ -284,7 +294,7 @@ export function RequestDetail() {
           />
         </Modal>
       )}
-      {chatRequestId === id && (
+      {auth.can('ai.use') && chatRequestId === id && (
         <Modal title="ИИ-ассистент · заявка" onClose={() => setChatRequestId(undefined)}>
           <div className="form-body">
             <AssistantChat
@@ -345,8 +355,7 @@ export function RequestDetail() {
               </Button>
               <Button
                 variant="secondary"
-                disabled={selectedItemIds.size === 0}
-                title={selectedItemIds.size ? undefined : 'Сначала выберите позиции заявки'}
+                disabled={!auth.can('quotes.write')}
                 onClick={() => {
                   setMailItemIds([...selectedItemIds]);
                   selectTab('rfqs');
@@ -464,7 +473,7 @@ export function RequestDetail() {
           launchItemIds={rfqItemIds}
           onLaunchConsumed={() => setRfqItemIds([])}
           launchMailItemIds={mailItemIds}
-          onLaunchMailConsumed={() => setMailItemIds([])}
+          onLaunchMailConsumed={() => setMailItemIds(undefined)}
         />
       )}
       {tab === 'quotes' && (

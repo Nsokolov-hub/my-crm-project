@@ -1,3 +1,4 @@
+import { PositionOutcomeEditor } from './NomenclatureAnalytics';
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
 import { DirectorySelect } from '../components/Form';
@@ -397,6 +398,11 @@ export function RequestItemEditor({
             )}
           </div>
         </div>
+        {initial && !initial.archived && (
+          <div className="form-body">
+            <PositionOutcomeEditor itemId={initial.id} />
+          </div>
+        )}
         <div className="modal-footer">
           <Button type="button" variant="secondary" onClick={close}>
             Отмена
