@@ -119,6 +119,11 @@ test('shows vertically stacked cards without lateral scrolling on phones', async
   test.skip(!isMobile);
   await mockStock(page);
   await page.goto('/stock-catalog');
+  for (const label of ['Поиск по наличию', 'Производитель', 'Источник наличия']) {
+    const field = page.getByLabel(label, { exact: true });
+    await expect(field).toHaveCSS('font-size', '16px');
+    await expect(field).toHaveCSS('min-height', '44px');
+  }
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 740 });
     await expect(page.getByRole('button', { name: /^Тестовый стандарт 0:/ })).toBeVisible();

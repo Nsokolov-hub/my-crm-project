@@ -326,6 +326,15 @@
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
+    .stock-filters :is(input, select, .search-input) {
+      min-height: var(--theme-touch-height);
+      font-size: 1rem;
+    }
+
+    .button {
+      min-height: var(--theme-touch-height);
+    }
+
     .stock-filters .search-input {
       grid-column: 1 / -1;
     }

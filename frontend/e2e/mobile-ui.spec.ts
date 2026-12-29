@@ -22,7 +22,7 @@ const requests = Array.from({ length: 35 }, (_, index) => ({
   version: 1,
 }));
 
-async function mockWorkspace(page: Page) {
+async function mockWorkspace(page: Page, theme?: 'basic' | 'custom') {
   await page.route('**/api/v1/**', async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/auth/me')) {
@@ -31,6 +31,7 @@ async function mockWorkspace(page: Page) {
           session: 'test',
           csrf_token: 'test',
           permissions,
+          appearance_theme: theme,
           user: { id: 'mobile-test', name: 'Тестовый сотрудник' },
         },
       });
@@ -66,6 +67,38 @@ async function expectNoPageOverflow(page: Page) {
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
     .toBeLessThanOrEqual(1);
 }
+
+test('search inputs show a single visible focus outline in both themes', async ({ page }) => {
+  for (const theme of ['basic', 'custom'] as const) {
+    await mockWorkspace(page, theme);
+    for (const { route, label } of [
+      { route: '/contacts', label: 'Поиск: Контактные лица' },
+      { route: '/requests', label: 'Поиск по заявкам' },
+    ]) {
+      await page.goto(route);
+      const input = page.getByRole('textbox', { name: label });
+      const search = input.locator('..');
+      const focusColor = theme === 'custom' ? 'rgb(62, 224, 160)' : 'rgb(8, 116, 77)';
+      await expect(input).toBeVisible();
+      await expect(search).toHaveCSS('outline-style', 'none');
+
+      await input.focus();
+      await expect(input).toBeFocused();
+      expect(await input.evaluate((element) => element.matches(':focus-visible'))).toBe(true);
+      await expect(input).toHaveCSS('outline-style', 'none');
+      await expect(search).toHaveCSS('outline-style', 'solid');
+      await expect(search).toHaveCSS('outline-width', '2px');
+      await expect(search).toHaveCSS('outline-offset', '-2px');
+      await expect(search).toHaveCSS('outline-color', focusColor);
+
+      await input.pressSequentially('test');
+      await expect(input).toHaveValue('test');
+      await input.blur();
+      await expect(search).toHaveCSS('outline-style', 'none');
+    }
+    await page.unroute('**/api/v1/**');
+  }
+});
 
 test('mobile requests and the edit form fit supported phone widths', async ({ page }, info) => {
   test.skip(!info.project.name.startsWith('mobile-'));

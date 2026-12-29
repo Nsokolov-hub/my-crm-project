@@ -113,6 +113,9 @@ test('opens a vertical list on phones and keeps filtering, sorting and wave acti
   await expect(views.getByRole('button', { name: 'Таблица' })).toHaveCount(0);
   const list = page.getByRole('region', { name: 'Список волн' });
   const entries = list.getByRole('listitem');
+  const supplierFilter = page.getByRole('combobox', { name: 'Фильтр доски: поставщик' });
+  await expect(supplierFilter).toHaveCSS('font-size', '16px');
+  await expect(supplierFilter).toHaveCSS('min-height', '44px');
   await expect(entries).toHaveCount(3);
   await expect(entries.first()).toContainText(early.number);
   await expect(entries.first()).toContainText('Прибытие: 14 декабря 2026');

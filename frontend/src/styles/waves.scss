@@ -941,6 +941,11 @@
     padding-left: 0;
   }
 
+  .wave-board-filters .search-select > input {
+    min-height: var(--theme-touch-height);
+    font-size: 1rem;
+  }
+
   .wave-supplier-group-cards {
     grid-template-columns: minmax(0, 1fr);
   }
