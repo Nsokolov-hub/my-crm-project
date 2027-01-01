@@ -423,6 +423,55 @@ function Evidence({ row, asOf }: { row: StockRow; asOf: string }) {
   );
 }
 
+type StockMatchSuggestion = {
+  product_id: string;
+  article: string;
+  name: string;
+  score: number;
+  pack_match: boolean;
+  packaging: string[];
+};
+
+function MatchSuggestionList({ id }: { id: string }) {
+  const result = useApi<{ items: StockMatchSuggestion[] }>(
+    `/stock-catalog/match-suggestions?offer_id=${encodeURIComponent(id)}`,
+  );
+  return (
+    <section className="stock-evidence" aria-label="Возможные совпадения">
+      <ErrorBox error={result.error} retry={result.refresh} />
+      {result.loading && <Loading />}
+      {result.data && (
+        <>
+          <p className="muted">
+            Баллы сходства помогают провести ручную проверку артикула и фасовки.
+          </p>
+          {!result.data.items?.length && <p>Подходящих кандидатов не найдено.</p>}
+          {result.data.items?.map((item) => (
+            <div className="stock-offer" key={item.product_id}>
+              <strong>{item.name}</strong>
+              <span>
+                {item.article} · сходство {Math.round(item.score * 100)}%
+              </span>
+              <span>{item.pack_match ? item.packaging.join(', ') : 'Фасовку нужно проверить'}</span>
+            </div>
+          ))}
+        </>
+      )}
+    </section>
+  );
+}
+
+function MatchReview({ id }: { id: string }) {
+  const [requested, setRequested] = useState(false);
+  return requested ? (
+    <MatchSuggestionList id={id} />
+  ) : (
+    <Button variant="secondary" onClick={() => setRequested(true)}>
+      Найти похожие карточки
+    </Button>
+  );
+}
+
 function StockDetails({ row, asOf, internal }: { row: StockRow; asOf: string; internal: boolean }) {
   const product = safeUrl(row.product_url);
   return (
@@ -459,6 +508,9 @@ function StockDetails({ row, asOf, internal }: { row: StockRow; asOf: string; in
         </a>
       )}
       {internal && <Evidence row={row} asOf={asOf} />}
+      {internal && row.availability === 'unknown' && !row.id.includes(':') && (
+        <MatchReview id={row.id} />
+      )}
     </div>
   );
 }

@@ -1421,6 +1421,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stock-catalog/match-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Match Suggestions */
+        get: operations["match_suggestions_api_v1_stock_catalog_match_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stock-catalog/export.xlsx": {
         parameters: {
             query?: never;
@@ -8725,6 +8742,36 @@ export interface components {
             import_candidate?: {
                 [key: string]: unknown;
             } | null;
+            /** Match Suggestions */
+            match_suggestions?: components["schemas"]["StockMatchSuggestion"][];
+        };
+        /** StockMatchPage */
+        StockMatchPage: {
+            /** Items */
+            items: components["schemas"]["StockMatchSuggestion"][];
+        };
+        /** StockMatchSuggestion */
+        StockMatchSuggestion: {
+            /** Product Id */
+            product_id: string;
+            /** Article */
+            article: string;
+            /** Name */
+            name: string;
+            /** Cas */
+            cas: string;
+            /** Score */
+            score: number;
+            /** Pack Match */
+            pack_match: boolean;
+            /** Packaging */
+            packaging?: string[];
+            /**
+             * Requires Review
+             * @default true
+             * @constant
+             */
+            requires_review: true;
         };
         /** StockOffer */
         StockOffer: {
@@ -15138,6 +15185,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StockCatalogPage"];
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    match_suggestions_api_v1_stock_catalog_match_suggestions_get: {
+        parameters: {
+            query: {
+                offer_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockMatchPage"];
                 };
             };
             /** @description Сеанс отсутствует или отозван */

@@ -46,6 +46,17 @@ class StockOffer(BaseModel):
     url: str | None = None
 
 
+class StockMatchSuggestion(BaseModel):
+    product_id: str
+    article: str
+    name: str
+    cas: str
+    score: float = Field(ge=0, le=1)
+    pack_match: bool
+    packaging: list[str] = Field(default_factory=list, max_length=3)
+    requires_review: Literal[True] = True
+
+
 class StockItem(BaseModel):
     id: str
     product_id: str | None = None
@@ -64,6 +75,7 @@ class StockItem(BaseModel):
     fresh: bool | None = None
     reason: str | None = None
     import_candidate: dict[str, Any] | None = None
+    match_suggestions: list[StockMatchSuggestion] = Field(default_factory=list, max_length=5)
 
 
 class StockSource(BaseModel):
@@ -91,6 +103,10 @@ class SiteStockPage(BaseModel):
 
 class StockCatalogPage(SiteStockPage):
     can_review: bool
+
+
+class StockMatchPage(BaseModel):
+    items: list[StockMatchSuggestion] = Field(max_length=5)
 
 
 def url() -> str:
@@ -205,6 +221,16 @@ def listing(
     if audience == 'client' and mode == 'catalog':
         page = page.model_copy(update={'items': [public_item(row) for row in page.items], 'sources': []})
     return StockCatalogPage(**page.model_dump(), can_review=can_review)
+
+
+@router.get('/stock-catalog/match-suggestions', response_model=StockMatchPage)
+def match_suggestions(user: Actor, db: DB,
+                      offer_id: str = Query(..., pattern=r'^[A-Za-z0-9_-]{1,36}$')) -> StockMatchPage:
+    authorize(db, user, 'internal', 'review', '')
+    db.rollback()
+    page = ask(mode='review', selected_ids=[offer_id], limit=1, include_sources=False, include_suggestions=True)
+    row = next((item for item in page.items if item.id == offer_id), None)
+    return StockMatchPage(items=row.match_suggestions if row else [])
 
 
 @router.get('/stock-catalog/export.xlsx')

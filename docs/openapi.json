@@ -6535,6 +6535,51 @@
         }
       }
     },
+    "/api/v1/stock-catalog/match-suggestions": {
+      "get": {
+        "tags": [
+          "Каталог наличия"
+        ],
+        "summary": "Match Suggestions",
+        "operationId": "match_suggestions_api_v1_stock_catalog_match_suggestions_get",
+        "parameters": [
+          {
+            "name": "offer_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,36}$",
+              "title": "Offer Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockMatchPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
     "/api/v1/stock-catalog/export.xlsx": {
       "get": {
         "tags": [
@@ -31070,6 +31115,14 @@
               }
             ],
             "title": "Import Candidate"
+          },
+          "match_suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/StockMatchSuggestion"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Match Suggestions"
           }
         },
         "type": "object",
@@ -31079,6 +31132,77 @@
           "availability"
         ],
         "title": "StockItem"
+      },
+      "StockMatchPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StockMatchSuggestion"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "StockMatchPage"
+      },
+      "StockMatchSuggestion": {
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "title": "Product Id"
+          },
+          "article": {
+            "type": "string",
+            "title": "Article"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "cas": {
+            "type": "string",
+            "title": "Cas"
+          },
+          "score": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Score"
+          },
+          "pack_match": {
+            "type": "boolean",
+            "title": "Pack Match"
+          },
+          "packaging": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "title": "Packaging"
+          },
+          "requires_review": {
+            "type": "boolean",
+            "const": true,
+            "title": "Requires Review",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "product_id",
+          "article",
+          "name",
+          "cas",
+          "score",
+          "pack_match"
+        ],
+        "title": "StockMatchSuggestion"
       },
       "StockOffer": {
         "properties": {

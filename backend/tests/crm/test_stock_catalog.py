@@ -240,3 +240,18 @@ def test_validated_procurement_fields_are_internal_only(crm, fake):
     export = client.get('/api/v1/stock-catalog/export.xlsx', params={'audience': 'internal'})
     assert export.status_code == 200, export.text
     assert load_workbook(io.BytesIO(export.content)).active['Q8'].value == 12.34
+
+
+def test_match_suggestions_are_private_and_limited_to_selected_offer(crm, fake):
+    client = crm['client']
+    login(crm)
+    proposal = {'product_id': 'candidate1', 'article': 'SKU-123', 'name': 'Possible match', 'cas': '50-00-0',
+                'score': 0.91, 'pack_match': True, 'packaging': ['5 g'], 'requires_review': True}
+    fake.answer = httpx.Response(200, json={'as_of': AT.isoformat(), 'has_more': False,
+        'items': [item(id='offer-id', match_suggestions=[proposal])]})
+    answer = client.get('/api/v1/stock-catalog/match-suggestions', params={'offer_id': 'offer-id'})
+    assert answer.status_code == 200, answer.text
+    assert answer.json()['items'] == [proposal]
+    assert fake.bodies[-1]['selected_ids'] == ['offer-id'] and fake.bodies[-1]['include_suggestions'] is True
+    public = client.get('/api/v1/stock-catalog')
+    assert public.json()['items'][0]['match_suggestions'] == []
