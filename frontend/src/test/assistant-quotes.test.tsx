@@ -221,7 +221,9 @@ it('keeps package amounts in a reviewed draft and requires verification for othe
   });
   job.result!.documents[0] = {
     ...document,
-    items: [{ ...document.items[0], manufacturer: 'New supplier brand', catalog_temperature: '2-8' }],
+    items: [
+      { ...document.items[0], manufacturer: 'New supplier brand', catalog_temperature: '2-8' },
+    ],
   };
   fireEvent.click(screen.getByRole('button', { name: 'Перепроверить все позиции' }));
   await waitFor(() => expect(screen.getByLabelText('t °C, строка 1')).toHaveValue('2-8'));

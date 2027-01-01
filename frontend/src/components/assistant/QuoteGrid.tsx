@@ -142,14 +142,26 @@ export function QuoteGrid({
   const empty = rows.filter((r) => !r.details.manufacturer.trim()).length;
   const needs = rows.filter(rowProblem).length;
   const pending = rows.filter((r) => r.catalog_action).length;
-  const conflicts = rows.filter((r) => Boolean(r.original?.match_conflicts?.length) ||
-    Object.values(r.original?.field_evidence || {}).some((field) => field.status === 'conflict')).length;
-  const needsReview = rows.reduce((total, row) => total + Object.values(row.original?.field_evidence || {})
-    .filter((field) => field.status === 'requires_document' || field.status === 'conflict').length, 0);
-  const eligible = rows.filter((row) =>
-    !row.catalog_action && Boolean(applyCataloguePlan(row, canCreate, true).catalog_action),
+  const conflicts = rows.filter(
+    (r) =>
+      Boolean(r.original?.match_conflicts?.length) ||
+      Object.values(r.original?.field_evidence || {}).some((field) => field.status === 'conflict'),
+  ).length;
+  const needsReview = rows.reduce(
+    (total, row) =>
+      total +
+      Object.values(row.original?.field_evidence || {}).filter(
+        (field) => field.status === 'requires_document' || field.status === 'conflict',
+      ).length,
+    0,
   );
-  const autoPending = rows.filter((row) => row.catalog_action && row.catalog_manual === false).length;
+  const eligible = rows.filter(
+    (row) =>
+      !row.catalog_action && Boolean(applyCataloguePlan(row, canCreate, true).catalog_action),
+  );
+  const autoPending = rows.filter(
+    (row) => row.catalog_action && row.catalog_manual === false,
+  ).length;
   return (
     <div className="review-grid">
       <div className="review-tools">
@@ -162,16 +174,27 @@ export function QuoteGrid({
         >
           Незаполненные · {needs}
         </button>
-        <button className="review-toggle" type="button" disabled={rechecking}
-          onClick={() => void onRecheck(undefined, true)}>
+        <button
+          className="review-toggle"
+          type="button"
+          disabled={rechecking}
+          onClick={() => void onRecheck(undefined, true)}
+        >
           {rechecking ? 'Проверяем…' : 'Дозаполнить все позиции'}
         </button>
-        <button className="review-toggle" type="button" disabled={rechecking}
-          onClick={() => void onRecheck()}>
+        <button
+          className="review-toggle"
+          type="button"
+          disabled={rechecking}
+          onClick={() => void onRecheck()}
+        >
           Перепроверить все позиции
         </button>
-        <button className="review-toggle" type="button"
-          onClick={() => setRows((current) => current.map(rejectInferred))}>
+        <button
+          className="review-toggle"
+          type="button"
+          onClick={() => setRows((current) => current.map(rejectInferred))}
+        >
           Отменить предложенные изменения ИИ
         </button>
         <button
@@ -189,22 +212,27 @@ export function QuoteGrid({
             onClick={() => {
               const keys = new Set(eligible.map((r) => r.key));
               setRows((current) =>
-                current.map((r) => keys.has(r.key) ? applyCataloguePlan(r, canCreate, true) : r),
+                current.map((r) => (keys.has(r.key) ? applyCataloguePlan(r, canCreate, true) : r)),
               );
               setFilter(false);
             }}
           >
-              Принять подтверждённые предложения каталога · {eligible.length}
+            Принять подтверждённые предложения каталога · {eligible.length}
           </button>
         )}
         {autoPending > 0 && (
           <button
             type="button"
             className="review-toggle"
-            onClick={() => setRows((current) => current.map((r) =>
-              r.catalog_action && r.catalog_manual === false
-                ? { ...r, catalog_action: '', catalog_manual: true } : r
-            ))}
+            onClick={() =>
+              setRows((current) =>
+                current.map((r) =>
+                  r.catalog_action && r.catalog_manual === false
+                    ? { ...r, catalog_action: '', catalog_manual: true }
+                    : r,
+                ),
+              )
+            }
           >
             Отменить автосоздание · {autoPending}
           </button>
@@ -227,7 +255,12 @@ export function QuoteGrid({
           </button>
         )}
       </div>
-      <p className="muted">Заполнено основных полей · {rows.length - needs} из {rows.length}. Новых товаров · {rows.filter((r) => r.catalog_action === 'product').length}; новых фасовок · {rows.filter((r) => r.catalog_action === 'packing').length}; конфликтующих позиций · {conflicts}; критических полей на проверке · {needsReview}.</p>
+      <p className="muted">
+        Заполнено основных полей · {rows.length - needs} из {rows.length}. Новых товаров ·{' '}
+        {rows.filter((r) => r.catalog_action === 'product').length}; новых фасовок ·{' '}
+        {rows.filter((r) => r.catalog_action === 'packing').length}; конфликтующих позиций ·{' '}
+        {conflicts}; критических полей на проверке · {needsReview}.
+      </p>
       {batch && (
         <div className="review-tools">
           <input
@@ -246,8 +279,13 @@ export function QuoteGrid({
                 list.map((r) =>
                   r.details.manufacturer.trim()
                     ? r
-                    : { ...r, details: { ...r.details, manufacturer: brand.trim() },
-                        manual_fields: [...new Set([...(r.manual_fields || []), 'details.manufacturer'])] },
+                    : {
+                        ...r,
+                        details: { ...r.details, manufacturer: brand.trim() },
+                        manual_fields: [
+                          ...new Set([...(r.manual_fields || []), 'details.manufacturer']),
+                        ],
+                      },
                 ),
               );
               setBatch(false);
@@ -260,8 +298,8 @@ export function QuoteGrid({
       <ErrorBox error={choices.error} retry={choices.refresh} />
       {!!pending && (
         <p className="info-note">
-          Запланировано новых товаров и фасовок · {pending}.
-          Проверьте строки перед проведением квоты. Каталог изменится только при проведении.
+          Запланировано новых товаров и фасовок · {pending}. Проверьте строки перед проведением
+          квоты. Каталог изменится только при проведении.
         </p>
       )}
       <div className="review-line review-head">
@@ -308,22 +346,41 @@ export function QuoteGrid({
                     ? { nomenclature_id: '', packing_id: '', catalog_action: '' as const }
                     : {}),
                 }),
-                ...(key === 'manufacturer' && row.catalog_action === 'packing' &&
-                  row.catalog_manual === false && { catalog_manual: true, catalog_action: '' as const }),
+                ...(key === 'manufacturer' &&
+                  row.catalog_action === 'packing' &&
+                  row.catalog_manual === false && {
+                    catalog_manual: true,
+                    catalog_action: '' as const,
+                  }),
               })
             }
           />
         );
         const selectProduct = (value: string) => {
           const details = { ...row.details };
-          for (const key of ['manufacturer', 'product_group', 'storage_temperature', 'transport_hazard'] as const) {
+          for (const key of [
+            'manufacturer',
+            'product_group',
+            'storage_temperature',
+            'transport_hazard',
+          ] as const) {
             const evidence = original?.field_evidence?.[key];
-            if (value !== row.nomenclature_id && evidence?.source === 'catalog' &&
-                details[key] === String(evidence.suggested_value ?? '') && !row.manual_fields?.includes(`details.${key}`)) {
+            if (
+              value !== row.nomenclature_id &&
+              evidence?.source === 'catalog' &&
+              details[key] === String(evidence.suggested_value ?? '') &&
+              !row.manual_fields?.includes(`details.${key}`)
+            ) {
               details[key] = '';
             }
           }
-          update({ details, nomenclature_id: value, packing_id: '', catalog_action: '', catalog_manual: true });
+          update({
+            details,
+            nomenclature_id: value,
+            packing_id: '',
+            catalog_action: '',
+            catalog_manual: true,
+          });
         };
         const action = row.nomenclature_id ? 'packing' : 'product';
         const choice = (key: ChoiceKey) => (
@@ -447,7 +504,10 @@ export function QuoteGrid({
                   type="button"
                   aria-pressed={!!row.catalog_action}
                   onClick={() => {
-                    update({ catalog_action: row.catalog_action ? '' : action, catalog_manual: true });
+                    update({
+                      catalog_action: row.catalog_action ? '' : action,
+                      catalog_manual: true,
+                    });
                     if (!row.catalog_action) expand(row.key);
                   }}
                 >
@@ -465,14 +525,20 @@ export function QuoteGrid({
                 </strong>
               )}
               {row.packing_id && <span>Фасовка выбрана</span>}
-              {!row.catalog_action && !row.packing_id && original?.catalog_review_reason &&
-                <span>{original.catalog_review_reason}</span>}
-              {!row.catalog_action && !row.nomenclature_id && Boolean(original?.candidates.length) &&
-                <span>Проверьте совпадения в каталоге</span>}
+              {!row.catalog_action && !row.packing_id && original?.catalog_review_reason && (
+                <span>{original.catalog_review_reason}</span>
+              )}
+              {!row.catalog_action &&
+                !row.nomenclature_id &&
+                Boolean(original?.candidates.length) && (
+                  <span>Проверьте совпадения в каталоге</span>
+                )}
               {original?.manufacturer_source === 'supplier' &&
                 row.details.manufacturer === original.manufacturer && <span>Бренд поставщика</span>}
               {original?.lead_time && <span>Срок по КП {original.lead_time}</span>}
-              {!!original?.warnings?.length && <span className="field-error">{original.warnings.join(' ')}</span>}
+              {!!original?.warnings?.length && (
+                <span className="field-error">{original.warnings.join(' ')}</span>
+              )}
               {row.source_version && <span>При проведении заполним позицию заявки</span>}
             </div>
             <CasHint
@@ -515,28 +581,82 @@ export function QuoteGrid({
                       <span>Цена по КП {quoteSourcePrice(original)}</span>
                     )}
                     {original.packaging && <span>Фасовка по КП {original.packaging}</span>}
-                    {original.sheet && <span>Лист {original.sheet}{original.row ? `, строка ${original.row}` : ''}</span>}
-                    {original.cas_raw && original.cas_raw !== original.cas && <span>CAS в КП: {original.cas_raw}</span>}
+                    {original.sheet && (
+                      <span>
+                        Лист {original.sheet}
+                        {original.row ? `, строка ${original.row}` : ''}
+                      </span>
+                    )}
+                    {original.cas_raw && original.cas_raw !== original.cas && (
+                      <span>CAS в КП: {original.cas_raw}</span>
+                    )}
                     {original.purity && <span>Чистота / концентрация: {original.purity}</span>}
                     {original.name_ru && <span>Перевод ИИ: {original.name_ru}</span>}
-                    {original.supplier_article && <span>Артикул поставщика: {original.supplier_article}</span>}
+                    {original.supplier_article && (
+                      <span>Артикул поставщика: {original.supplier_article}</span>
+                    )}
                     {original.brand && <span>Бренд: {original.brand}</span>}
-                    {original.line_total && <span>Сумма по КП: {original.line_total} {original.currency || ''}</span>}
+                    {original.line_total && (
+                      <span>
+                        Сумма по КП: {original.line_total} {original.currency || ''}
+                      </span>
+                    )}
                     {original.notes && <span>Примечание: {original.notes}</span>}
                     {(Object.keys(labels) as (keyof OfferDetails)[]).map((field) => {
                       const evidence = original.field_evidence?.[field];
                       if (!evidence) return null;
-                      if (evidence.status === 'conflict') return <span key={field} className="field-error">{labels[field]}: по КП {evidence.original_value}, в каталоге {evidence.catalog_value}. Требуется проверка.</span>;
-                      if (evidence.status === 'requires_document') return <span key={field}>{labels[field]}: требуется документация товара</span>;
-                      return evidence.source && <span key={field}>{labels[field]}: {evidence.source === 'catalog' ? 'из каталога' : evidence.source === 'supplier' ? 'собственный бренд поставщика' : evidence.source === 'model' ? 'предложено ИИ' : 'из КП'}</span>;
+                      if (evidence.status === 'conflict')
+                        return (
+                          <span key={field} className="field-error">
+                            {labels[field]}: по КП {evidence.original_value}, в каталоге{' '}
+                            {evidence.catalog_value}. Требуется проверка.
+                          </span>
+                        );
+                      if (evidence.status === 'requires_document')
+                        return (
+                          <span key={field}>{labels[field]}: требуется документация товара</span>
+                        );
+                      return (
+                        evidence.source && (
+                          <span key={field}>
+                            {labels[field]}:{' '}
+                            {evidence.source === 'catalog'
+                              ? 'из каталога'
+                              : evidence.source === 'supplier'
+                                ? 'собственный бренд поставщика'
+                                : evidence.source === 'model'
+                                  ? 'предложено ИИ'
+                                  : 'из КП'}
+                          </span>
+                        )
+                      );
                     })}
-                    <button className="review-toggle" type="button" disabled={rechecking} onClick={() => void onRecheck(row.key)}>Перепроверить позицию</button>
-                    <button className="review-toggle" type="button" onClick={() => setRows((current) => current.map((r) => r.key === row.key ? rejectInferred(r) : r))}>Отклонить подсказки ИИ</button>
+                    <button
+                      className="review-toggle"
+                      type="button"
+                      disabled={rechecking}
+                      onClick={() => void onRecheck(row.key)}
+                    >
+                      Перепроверить позицию
+                    </button>
+                    <button
+                      className="review-toggle"
+                      type="button"
+                      onClick={() =>
+                        setRows((current) =>
+                          current.map((r) => (r.key === row.key ? rejectInferred(r) : r)),
+                        )
+                      }
+                    >
+                      Отклонить подсказки ИИ
+                    </button>
                   </div>
                 )}
                 <label className="field double">Название{field('name')}</label>
                 <label className="field double">Название на русском{field('name_ru')}</label>
-                <label className="field double">Артикул поставщика{field('supplier_article')}</label>
+                <label className="field double">
+                  Артикул поставщика{field('supplier_article')}
+                </label>
                 <label className="field double">Чистота / концентрация{field('purity')}</label>
                 <label className="field double">Примечания{field('notes')}</label>
                 <label className="field double">CAS{field('cas')}</label>
@@ -586,7 +706,16 @@ export function QuoteGrid({
                       </option>
                     ))}
                   </select>
-                  {!!original?.request_candidates?.length && <span className="muted">Возможные позиции заявки: {original.request_candidates.map((candidate) => [candidate.description, candidate.packaging].filter(Boolean).join(' · ')).join('; ')}</span>}
+                  {!!original?.request_candidates?.length && (
+                    <span className="muted">
+                      Возможные позиции заявки:{' '}
+                      {original.request_candidates
+                        .map((candidate) =>
+                          [candidate.description, candidate.packaging].filter(Boolean).join(' · '),
+                        )
+                        .join('; ')}
+                    </span>
+                  )}
                 </label>
                 <div className="field double">
                   <label htmlFor={'field-assistant-nomenclature-' + row.key}>
@@ -612,7 +741,9 @@ export function QuoteGrid({
                       <option value="">Найденные совпадения</option>
                       {original?.candidates.map((c) => (
                         <option key={c.nomenclature_id} value={c.nomenclature_id}>
-                          {[c.name, c.article, c.cas, c.manufacturer, c.purity].filter(Boolean).join(' · ')}
+                          {[c.name, c.article, c.cas, c.manufacturer, c.purity]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </option>
                       ))}
                     </select>

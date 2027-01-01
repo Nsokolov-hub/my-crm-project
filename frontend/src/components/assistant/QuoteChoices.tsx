@@ -214,7 +214,10 @@ export function CasHint({
                 + {text}
               </button>
             ) : (
-              <span key={key}>{text}{key !== 'product_group' ? ' (аналог, требуется SDS именно товара)' : ''}</span>
+              <span key={key}>
+                {text}
+                {key !== 'product_group' ? ' (аналог, требуется SDS именно товара)' : ''}
+              </span>
             );
           })}
           {facts?.conflicts?.length && !details.transport_hazard ? (

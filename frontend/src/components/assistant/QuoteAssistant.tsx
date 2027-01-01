@@ -62,8 +62,17 @@ export function quoteSourcePrice(item: AssistantQuoteRow) {
   return `${offerPrice(item)} · ${unit || 'единица цены неясна'}`;
 }
 
-export function quoteLead(item: { delivery_days?: number | null; lead_time?: string | null; lead_time_min_days?: number | null; lead_time_max_days?: number | null }) {
-  if (item.lead_time_min_days != null && item.lead_time_max_days != null && item.lead_time_min_days !== item.lead_time_max_days)
+export function quoteLead(item: {
+  delivery_days?: number | null;
+  lead_time?: string | null;
+  lead_time_min_days?: number | null;
+  lead_time_max_days?: number | null;
+}) {
+  if (
+    item.lead_time_min_days != null &&
+    item.lead_time_max_days != null &&
+    item.lead_time_min_days !== item.lead_time_max_days
+  )
     return `${item.lead_time_min_days}–${item.lead_time_max_days} дн. (по КП: ${item.lead_time || ''})`;
   if (item.delivery_days != null) return `${item.delivery_days} дн.`;
   return item.lead_time?.trim() || '—';
@@ -269,7 +278,12 @@ export function QuoteResult({
             {document.supplier && ` · ${document.supplier}`}
             {document.payment_terms && ` · Оплата ${document.payment_terms}`}
           </p>
-          {(document.quotation_number || document.quotation_date || document.validity || document.delivery_terms || document.freight || document.total_amount) && (
+          {(document.quotation_number ||
+            document.quotation_date ||
+            document.validity ||
+            document.delivery_terms ||
+            document.freight ||
+            document.total_amount) && (
             <p className="muted">
               {[
                 document.quotation_number && `КП № ${document.quotation_number}`,
@@ -278,7 +292,9 @@ export function QuoteResult({
                 document.delivery_terms && `Поставка ${document.delivery_terms}`,
                 document.freight && `Доставка по КП ${document.freight}`,
                 document.total_amount && `Итого по КП ${document.total_amount}`,
-              ].filter(Boolean).join(' · ')}
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </p>
           )}
           {Boolean(document.warnings?.length) && (
