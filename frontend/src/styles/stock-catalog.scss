@@ -344,3 +344,52 @@
     }
   }
 }
+
+.stock-management {
+  display: grid;
+  gap: 14px;
+
+  .stock-management-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .stock-management-form,
+  .stock-management-entry {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--theme-border);
+    border-radius: var(--theme-radius-small);
+    margin-block: 8px;
+  }
+
+  .stock-management-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+    gap: 8px;
+  }
+
+  .stock-management-fields label,
+  .stock-management-source {
+    display: grid;
+    gap: 5px;
+  }
+
+  .stock-management-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .stock-management-entry pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+  }
+
+  summary {
+    cursor: pointer;
+  }
+}

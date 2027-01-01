@@ -6647,6 +6647,117 @@
         }
       }
     },
+    "/api/v1/stock-catalog/management": {
+      "get": {
+        "tags": [
+          "Каталог наличия"
+        ],
+        "summary": "Supplier Management",
+        "operationId": "supplier_management_api_v1_stock_catalog_management_get",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 30
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierManagementPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Каталог наличия"
+        ],
+        "summary": "Supplier Command",
+        "operationId": "supplier_command_api_v1_stock_catalog_management_post",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierCommandResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Сеанс отсутствует или отозван"
+          },
+          "403": {
+            "description": "Недостаточно прав"
+          },
+          "409": {
+            "description": "Конфликт версии или повторяемости"
+          },
+          "422": {
+            "description": "Ошибка предметной валидации"
+          }
+        }
+      }
+    },
     "/api/v1/stock-catalog/import/preview": {
       "post": {
         "tags": [
@@ -27667,6 +27778,43 @@
         ],
         "title": "PushStatus"
       },
+      "QualityPolicy": {
+        "properties": {
+          "quality_min_rows": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 2.0,
+            "title": "Quality Min Rows"
+          },
+          "quality_loss_ratio": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.05,
+            "title": "Quality Loss Ratio"
+          },
+          "quality_price_ratio": {
+            "type": "number",
+            "maximum": 10.0,
+            "minimum": 0.05,
+            "title": "Quality Price Ratio"
+          },
+          "quality_quantity_ratio": {
+            "type": "number",
+            "maximum": 1000.0,
+            "minimum": 2.0,
+            "title": "Quality Quantity Ratio",
+            "default": 10
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "quality_min_rows",
+          "quality_loss_ratio",
+          "quality_price_ratio"
+        ],
+        "title": "QualityPolicy"
+      },
       "QuoteIn": {
         "properties": {
           "idempotency_key": {
@@ -30611,6 +30759,65 @@
         "title": "SiteTouch",
         "type": "object"
       },
+      "SourcePolicy": {
+        "properties": {
+          "pause_seconds": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 60.0,
+                "minimum": 2.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pause Seconds"
+          },
+          "every_days": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 30.0,
+                "minimum": 0.25
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Every Days"
+          },
+          "refresh_hours": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 24.0,
+                "minimum": 0.5
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Hours"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SourcePolicy"
+      },
       "StartItemsInput": {
         "properties": {
           "item_ids": {
@@ -30974,6 +31181,77 @@
             ],
             "title": "Quantity"
           },
+          "last_quantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Quantity"
+          },
+          "last_quantity_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Quantity At"
+          },
+          "price_amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Amount"
+          },
+          "price_currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Currency"
+          },
+          "price_label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 60
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Label"
+          },
+          "price_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price At"
+          },
           "url": {
             "anyOf": [
               {
@@ -31046,6 +31324,51 @@
               }
             ],
             "title": "Stock Enabled"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "integration": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Integration"
+          },
+          "feed_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feed Enabled"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule"
           }
         },
         "type": "object",
@@ -31055,6 +31378,139 @@
           "status"
         ],
         "title": "StockSource"
+      },
+      "SupplierCommand": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "configure",
+              "run",
+              "cancel",
+              "quality",
+              "review"
+            ],
+            "title": "Action"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 30
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "lane": {
+            "type": "string",
+            "enum": [
+              "discovery",
+              "refresh"
+            ],
+            "title": "Lane",
+            "default": "discovery"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "feed_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feed Enabled"
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourcePolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QualityPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "issue_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 36,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue Id"
+          },
+          "approve": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approve"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "title": "SupplierCommand"
+      },
+      "SupplierCommandResult": {
+        "properties": {
+          "changed": {
+            "type": "boolean",
+            "title": "Changed"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review"
+          }
+        },
+        "type": "object",
+        "required": [
+          "changed"
+        ],
+        "title": "SupplierCommandResult"
       },
       "SupplierFavoriteInput": {
         "properties": {
@@ -31069,6 +31525,132 @@
           "favorite"
         ],
         "title": "SupplierFavoriteInput"
+      },
+      "SupplierManagementPage": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "settings": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Settings"
+          },
+          "sources": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Sources"
+          },
+          "sourceState": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Sourcestate"
+          },
+          "runHistory": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Runhistory"
+          },
+          "running": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Running"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last"
+          },
+          "refresh": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Refresh"
+          },
+          "refreshSources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Refreshsources"
+          },
+          "configurableSources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Configurablesources"
+          },
+          "commands": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Commands"
+          },
+          "changes": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Changes"
+          },
+          "issues": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Issues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "settings",
+          "sources",
+          "sourceState",
+          "runHistory",
+          "refresh",
+          "refreshSources",
+          "configurableSources",
+          "commands",
+          "changes",
+          "issues"
+        ],
+        "title": "SupplierManagementPage"
       },
       "TaskInput": {
         "properties": {

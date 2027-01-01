@@ -224,3 +224,19 @@ def test_disabled_and_refused_site_are_explained(crm, fake, monkeypatch):
     assert client.get('/api/v1/stock-catalog').json()['code'] == 'SITE_STOCK_INVALID'
     monkeypatch.setattr(settings, 'site_events_secret', '')
     assert client.get('/api/v1/stock-catalog').json()['code'] == 'SITE_LINK_DISABLED'
+
+
+def test_validated_procurement_fields_are_internal_only(crm, fake):
+    login(crm)
+    row = item()
+    row['offers'][0].update(price_amount='12.34', price_currency='RUB', price_at=AT.isoformat(),
+                           last_quantity=7, last_quantity_at=AT.isoformat())
+    fake.answer = httpx.Response(200, json={'as_of': AT.isoformat(), 'items': [row], 'has_more': False})
+    client = crm['client']
+    assert client.get('/api/v1/stock-catalog').json()['items'][0]['offers'] == []
+    evidence = client.get('/api/v1/stock-catalog', params={'audience': 'internal'}).json()['items'][0]['offers'][0]
+    assert evidence['price_amount'] == '12.34' and evidence['price_currency'] == 'RUB'
+    assert evidence['last_quantity'] == 7
+    export = client.get('/api/v1/stock-catalog/export.xlsx', params={'audience': 'internal'})
+    assert export.status_code == 200, export.text
+    assert load_workbook(io.BytesIO(export.content)).active['Q8'].value == 12.34

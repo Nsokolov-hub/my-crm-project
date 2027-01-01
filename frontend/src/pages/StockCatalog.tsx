@@ -11,6 +11,7 @@ import { createRequestKey } from '../lib/requestKey';
 import type { Column, Entity } from '../lib/types';
 import { useMobileViewport } from '../lib/useMobileViewport';
 import '../styles/stock-catalog.scss';
+import { StockSourceManagement } from './StockSourceManagement';
 
 type Offer = {
   source: string;
@@ -19,6 +20,12 @@ type Offer = {
   catalog_number?: string | null;
   pack?: string | null;
   quantity?: number | string | null;
+  last_quantity?: number | null;
+  last_quantity_at?: string | null;
+  price_amount?: string | number | null;
+  price_currency?: string | null;
+  price_label?: string | null;
+  price_at?: string | null;
   seen_at?: string | null;
   valid_until?: string | null;
   url?: string | null;
@@ -46,6 +53,16 @@ type Source = {
   reason: string;
   stock_mode?: 'active' | 'review_only' | 'catalog_only' | 'paused' | 'disabled';
   stock_enabled?: boolean;
+  url?: string;
+  integration?: string;
+  feed_enabled?: boolean;
+  schedule?: {
+    manual_required?: boolean;
+    retry_at?: string;
+    reason?: string;
+    next_discovery_at?: string;
+    next_refresh_at?: string;
+  };
   last_check?: {
     checked_at?: string | null;
     stock_data_as_of?: string | null;
@@ -187,6 +204,24 @@ function SourceCheck({ source }: { source: Source }) {
       <strong>{source.name}</strong>
       <span>{SOURCE_STATUS[source.stock_mode || source.status] || 'Статус уточняется'}</span>
       {reason && <span>{reason}</span>}
+      {source.integration && (
+        <span>{source.integration === 'pdf' ? 'Публичный PDF' : 'Публичный веб-источник'}</span>
+      )}
+      {source.feed_enabled && <span>Разрешён импорт авторизованных выгрузок</span>}
+      {safeUrl(source.url) && (
+        <a href={safeUrl(source.url)} target="_blank" rel="noreferrer">
+          Открыть источник
+        </a>
+      )}
+      {source.schedule?.manual_required && (
+        <span className="stock-source-warning">Требуется ручная проверка доступа</span>
+      )}
+      {source.schedule?.retry_at && (
+        <span>Повтор после {date(source.schedule.retry_at, true)}</span>
+      )}
+      {source.schedule?.next_discovery_at && (
+        <span>Следующий обход: {date(source.schedule.next_discovery_at, true)}</span>
+      )}
       {active && check?.refused && (
         <span className="stock-source-warning">
           Доступ ограничен: {sourceReason(check.refused)}
@@ -341,6 +376,18 @@ function Evidence({ row, asOf }: { row: StockRow; asOf: string }) {
                 {offer.catalog_number || 'Артикул не указан'} · {offer.pack || 'Фасовка не указана'}
               </span>
               <span>Остаток источника: {offer.quantity ?? 'не указан'}</span>
+              {offer.quantity == null && offer.last_quantity != null && (
+                <span>
+                  Последнее точное количество: {offer.last_quantity} (
+                  {date(offer.last_quantity_at, true)})
+                </span>
+              )}
+              {(offer.price_amount != null || offer.price_label) && (
+                <span>
+                  Закупочная цена источника: {offer.price_amount ?? offer.price_label}{' '}
+                  {offer.price_currency || ''} · получена {date(offer.price_at, true)}
+                </span>
+              )}
               <span>Получено: {date(offer.seen_at, true)}</span>
               <span>
                 {fresh ? 'Актуально до' : 'Срок актуальности истёк'}:{' '}
@@ -504,6 +551,7 @@ export function StockCatalog() {
   const auth = useAuth();
   const allowed = auth.can('catalog.read');
   const internal = auth.can('clients.read');
+  const managementAllowed = internal && auth.can('admin.settings');
   const exportAllowed = auth.can('exports.download');
   const mobile = useMobileViewport();
   const [mode, setMode] = useState<StockMode>('catalog');
@@ -520,7 +568,9 @@ export function StockCatalog() {
   const [importBusy, setImportBusy] = useState(false);
   const importLock = useRef(false);
   const resultsRef = useRef<HTMLDivElement>(null);
-  const [dialog, setDialog] = useState<'sources' | 'guide' | { row: StockRow; asOf: string }>();
+  const [dialog, setDialog] = useState<
+    'sources' | 'guide' | 'management' | { row: StockRow; asOf: string }
+  >();
   const debounced = useDebounced(q);
   const debouncedBrand = useDebounced(brand);
   const filtersPending = q !== debounced || brand !== debouncedBrand;
@@ -769,6 +819,11 @@ export function StockCatalog() {
           {internal && !list.error && !list.loading && Boolean(list.data?.sources.length) && (
             <Button variant="ghost" onClick={() => setDialog('sources')}>
               Состояние источников
+            </Button>
+          )}
+          {managementAllowed && (
+            <Button variant="ghost" onClick={() => setDialog('management')}>
+              Управление поставщиками
             </Button>
           )}
           <Button variant="secondary" onClick={refresh}>
@@ -1027,6 +1082,13 @@ export function StockCatalog() {
                 <SourceCheck key={item.id} source={item} />
               ))}
             </ul>
+          </div>
+        </Modal>
+      )}
+      {dialog === 'management' && managementAllowed && (
+        <Modal title="Управление проверками поставщиков" wide onClose={() => setDialog(undefined)}>
+          <div className="stock-dialog-content">
+            <StockSourceManagement onChange={list.refresh} />
           </div>
         </Modal>
       )}

@@ -1438,6 +1438,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stock-catalog/management": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Supplier Management */
+        get: operations["supplier_management_api_v1_stock_catalog_management_get"];
+        put?: never;
+        /** Supplier Command */
+        post: operations["supplier_command_api_v1_stock_catalog_management_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stock-catalog/import/preview": {
         parameters: {
             query?: never;
@@ -7523,6 +7541,20 @@ export interface components {
             /** Subscription Fingerprint */
             subscription_fingerprint?: string | null;
         };
+        /** QualityPolicy */
+        QualityPolicy: {
+            /** Quality Min Rows */
+            quality_min_rows: number;
+            /** Quality Loss Ratio */
+            quality_loss_ratio: number;
+            /** Quality Price Ratio */
+            quality_price_ratio: number;
+            /**
+             * Quality Quantity Ratio
+             * @default 10
+             */
+            quality_quantity_ratio: number;
+        };
         /** QuoteIn */
         QuoteIn: {
             /** Idempotency Key */
@@ -8608,6 +8640,17 @@ export interface components {
              */
             at: string | null;
         };
+        /** SourcePolicy */
+        SourcePolicy: {
+            /** Pause Seconds */
+            pause_seconds?: number | null;
+            /** Every Days */
+            every_days?: number | null;
+            /** Refresh Hours */
+            refresh_hours?: number | null;
+            /** Priority */
+            priority?: number | null;
+        };
         /** StartItemsInput */
         StartItemsInput: {
             /** Item Ids */
@@ -8710,6 +8753,18 @@ export interface components {
             valid_until?: string | null;
             /** Quantity */
             quantity?: number | string | null;
+            /** Last Quantity */
+            last_quantity?: number | null;
+            /** Last Quantity At */
+            last_quantity_at?: string | null;
+            /** Price Amount */
+            price_amount?: string | null;
+            /** Price Currency */
+            price_currency?: string | null;
+            /** Price Label */
+            price_label?: string | null;
+            /** Price At */
+            price_at?: string | null;
             /** Url */
             url?: string | null;
         };
@@ -8734,11 +8789,111 @@ export interface components {
             stock_mode?: string | null;
             /** Stock Enabled */
             stock_enabled?: boolean | null;
+            /** Url */
+            url?: string | null;
+            /** Integration */
+            integration?: string | null;
+            /** Feed Enabled */
+            feed_enabled?: boolean | null;
+            /** Schedule */
+            schedule?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** SupplierCommand */
+        SupplierCommand: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "configure" | "run" | "cancel" | "quality" | "review";
+            /** Source */
+            source?: string | null;
+            /**
+             * Lane
+             * @default discovery
+             * @enum {string}
+             */
+            lane: "discovery" | "refresh";
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Feed Enabled */
+            feed_enabled?: boolean | null;
+            policy?: components["schemas"]["SourcePolicy"] | null;
+            quality?: components["schemas"]["QualityPolicy"] | null;
+            /** Issue Id */
+            issue_id?: string | null;
+            /** Approve */
+            approve?: boolean | null;
+        };
+        /** SupplierCommandResult */
+        SupplierCommandResult: {
+            /** Changed */
+            changed: boolean;
+            /** Review */
+            review?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** SupplierFavoriteInput */
         SupplierFavoriteInput: {
             /** Favorite */
             favorite: boolean;
+        };
+        /** SupplierManagementPage */
+        SupplierManagementPage: {
+            /** Enabled */
+            enabled: boolean;
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Sources */
+            sources: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Sourcestate */
+            sourceState: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Runhistory */
+            runHistory: {
+                [key: string]: unknown;
+            }[];
+            /** Running */
+            running?: {
+                [key: string]: unknown;
+            } | null;
+            /** Last */
+            last?: {
+                [key: string]: unknown;
+            } | null;
+            /** Refresh */
+            refresh: {
+                [key: string]: unknown;
+            };
+            /** Refreshsources */
+            refreshSources: string[];
+            /** Configurablesources */
+            configurableSources: string[];
+            /** Commands */
+            commands: {
+                [key: string]: {
+                    [key: string]: string[];
+                };
+            };
+            /** Changes */
+            changes: {
+                [key: string]: unknown;
+            }[];
+            /** Issues */
+            issues: {
+                [key: string]: unknown;
+            }[];
         };
         /** TaskInput */
         TaskInput: {
@@ -15038,6 +15193,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    supplier_management_api_v1_stock_catalog_management_get: {
+        parameters: {
+            query?: {
+                source?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierManagementPage"];
+                };
+            };
+            /** @description Сеанс отсутствует или отозван */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Недостаточно прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Конфликт версии или повторяемости */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка предметной валидации */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    supplier_command_api_v1_stock_catalog_management_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierCommandResult"];
                 };
             };
             /** @description Сеанс отсутствует или отозван */

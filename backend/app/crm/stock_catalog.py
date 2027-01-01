@@ -1,19 +1,21 @@
 """Stock catalogue over the site's existing signed CRM channel."""
 
+import hashlib
 import json
 import time
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, Literal
 
 import httpx
-from fastapi import APIRouter, Query, Response
-from pydantic import BaseModel, Field, ValidationError
+from fastapi import APIRouter, Header, Query, Response
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.core.config import settings
 from app.core.db import DB, as_utc
 from app.core.errors import DomainError
 from app.core.security import Actor, can, require_permission
-from app.core.service import audit
+from app.core.service import audit, idem
 from app.integrations import site_events
 
 from .stock_catalog_exports import ClientCatalogRow, client_workbook, internal_workbook
@@ -35,6 +37,12 @@ class StockOffer(BaseModel):
     seen_at: datetime | None = None
     valid_until: datetime | None = None
     quantity: int | str | None = None
+    last_quantity: int | None = None
+    last_quantity_at: datetime | None = None
+    price_amount: Decimal | None = Field(default=None, gt=0)
+    price_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    price_label: str | None = Field(default=None, max_length=60)
+    price_at: datetime | None = None
     url: str | None = None
 
 
@@ -66,6 +74,10 @@ class StockSource(BaseModel):
     last_check: dict[str, Any] | None = None
     stock_mode: str | None = None
     stock_enabled: bool | None = None
+    url: str | None = None
+    integration: str | None = None
+    feed_enabled: bool | None = None
+    schedule: dict[str, Any] | None = None
 
 
 class SiteStockPage(BaseModel):
@@ -90,7 +102,7 @@ def http_client() -> httpx.Client:
     return httpx.Client(timeout=httpx.Timeout(20, connect=3))
 
 
-def ask(**fields: Any) -> SiteStockPage:
+def ask_json(endpoint: str, **fields: Any) -> Any:
     if not site_events.enabled():
         raise DomainError('SITE_LINK_DISABLED', 'Связь с сайтом не настроена (SITE_EVENTS_URL и SITE_EVENTS_SECRET)',
                           503)
@@ -100,7 +112,7 @@ def ask(**fields: Any) -> SiteStockPage:
                'X-CRM-Signature': site_events.sign(stamp, body)}
     try:
         with http_client() as client:
-            response = client.post(url(), content=body, headers=headers)
+            response = client.post(endpoint, content=body, headers=headers)
     except httpx.HTTPError:
         raise DomainError('SITE_UNREACHABLE', 'Сайт не отвечает. Повторите загрузку каталога', 503) from None
     try:
@@ -116,8 +128,12 @@ def ask(**fields: Any) -> SiteStockPage:
                           str(detail.get('message') or 'Каталог сайта временно недоступен'),
                           response.status_code if response.status_code in (409, 422) else 503,
                           detail.get('field'))
+    return data
+
+
+def ask(**fields: Any) -> SiteStockPage:
     try:
-        return SiteStockPage.model_validate(data)
+        return SiteStockPage.model_validate(ask_json(url(), **fields))
     except ValidationError:
         raise DomainError('SITE_STOCK_INVALID', 'Сайт вернул неполный каталог. Повторите загрузку', 503) from None
 
@@ -223,3 +239,85 @@ def export(
     name = f'ogk-stock-{audience}-{at.date().isoformat()}.xlsx'
     return Response(content, media_type=XLSX,
                     headers={'Content-Disposition': f'attachment; filename="{name}"', 'Cache-Control': 'no-store'})
+
+
+class SourcePolicy(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    pause_seconds: float | None = Field(default=None, ge=2, le=60, strict=True, allow_inf_nan=False)
+    every_days: float | None = Field(default=None, ge=0.25, le=30, strict=True, allow_inf_nan=False)
+    refresh_hours: float | None = Field(default=None, ge=0.5, le=24, strict=True, allow_inf_nan=False)
+    priority: int | None = Field(default=None, ge=0, le=10, strict=True)
+
+
+class QualityPolicy(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    quality_min_rows: int = Field(ge=2, le=10_000, strict=True)
+    quality_loss_ratio: float = Field(ge=0.05, le=1, strict=True, allow_inf_nan=False)
+    quality_price_ratio: float = Field(ge=0.05, le=10, strict=True, allow_inf_nan=False)
+    quality_quantity_ratio: float = Field(default=10, ge=2, le=1000, strict=True, allow_inf_nan=False)
+
+
+class SupplierCommand(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    action: Literal['configure', 'run', 'cancel', 'quality', 'review']
+    source: str | None = Field(default=None, max_length=30)
+    lane: Literal['discovery', 'refresh'] = 'discovery'
+    enabled: bool | None = None
+    feed_enabled: bool | None = None
+    policy: SourcePolicy | None = None
+    quality: QualityPolicy | None = None
+    issue_id: str | None = Field(default=None, min_length=1, max_length=36)
+    approve: bool | None = None
+
+
+class SupplierManagementPage(BaseModel):
+    enabled: bool
+    settings: dict[str, Any]
+    sources: dict[str, dict[str, Any]]
+    sourceState: dict[str, dict[str, Any]]
+    runHistory: list[dict[str, Any]]
+    running: dict[str, Any] | None = None
+    last: dict[str, Any] | None = None
+    refresh: dict[str, Any]
+    refreshSources: list[str]
+    configurableSources: list[str]
+    commands: dict[str, dict[str, list[str]]]
+    changes: list[dict[str, Any]] = Field(max_length=50)
+    issues: list[dict[str, Any]] = Field(max_length=50)
+
+
+class SupplierCommandResult(BaseModel):
+    changed: bool
+    review: dict[str, Any] | None = None
+
+
+@router.get('/stock-catalog/management', response_model=SupplierManagementPage)
+def supplier_management(user: Actor, db: DB, source: str | None = Query(None, max_length=30)) -> SupplierManagementPage:
+    authorize(db, user, 'internal', 'catalog', '')
+    require_permission(db, user, 'admin.settings')
+    db.rollback()
+    try:
+        return SupplierManagementPage.model_validate(ask_json(url() + '-management', source=source))
+    except ValidationError:
+        raise DomainError('SITE_STOCK_INVALID', 'Сайт вернул неполные данные управления источниками', 503) from None
+
+
+@router.post('/stock-catalog/management', response_model=SupplierCommandResult)
+def supplier_command(body: SupplierCommand, user: Actor, db: DB,
+                     idempotency_key: str | None = Header(default=None)) -> dict[str, Any]:
+    authorize(db, user, 'internal', 'catalog', '')
+    require_permission(db, user, 'admin.settings')
+    payload = body.model_dump(mode='json', exclude_unset=True)
+
+    def operation() -> dict[str, Any]:
+        request_id = hashlib.sha256(f'supplier-management:{user.id}:{idempotency_key}'.encode()).hexdigest()
+        answer = ask_json(url() + '-management', command=payload, actor=user.id, request_id=request_id)
+        try:
+            result = SupplierCommandResult.model_validate(answer).model_dump(mode='json')
+        except ValidationError:
+            raise DomainError('SITE_STOCK_INVALID', 'Сайт не подтвердил операцию', 503) from None
+        audit(db, user, 'supplier_parser', body.source or body.issue_id or 'all', body.action,
+              after={'command': payload, 'changed': result['changed']})
+        return result
+
+    return idem(db, user, idempotency_key, 'supplier-management', payload, operation)
