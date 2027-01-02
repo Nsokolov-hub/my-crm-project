@@ -1,6 +1,11 @@
 import { QuotePreview } from '../components/assistant/QuotePreview';
 import { QuoteGrid, rowProblem } from '../components/assistant/QuoteGrid';
-import { applyCataloguePlan, applyRecheck, legacyManualFields, suggestedDetails } from '../components/assistant/quoteTypes';
+import {
+  applyCataloguePlan,
+  applyRecheck,
+  legacyManualFields,
+  suggestedDetails,
+} from '../components/assistant/quoteTypes';
 import { queryClient } from '../lib/queryClient';
 import { blocked } from './calculations/RestrictionReview';
 import { Download, Plus, Search, Sparkles, Trash2, Upload } from 'lucide-react';
@@ -356,7 +361,11 @@ export function freightLabel(freight: Entity | null | undefined): string {
   return [amount, String(freight.comment || '')].filter(Boolean).join(' · ');
 }
 
-function quoteRowsFromAssistant(document: AssistantQuoteDocument, canCreate: boolean, applyPlan = true): QuoteDraft[] {
+function quoteRowsFromAssistant(
+  document: AssistantQuoteDocument,
+  canCreate: boolean,
+  applyPlan = true,
+): QuoteDraft[] {
   if (document.review) {
     const { draft } = document.review;
     return draft.rows.map((row, key) => {
@@ -382,19 +391,24 @@ function quoteRowsFromAssistant(document: AssistantQuoteDocument, canCreate: boo
       return applyPlan ? applyCataloguePlan(restored, canCreate) : restored;
     });
   }
-  return document.items.map((row, key) => applyCataloguePlan({
-    key,
-    source_index: key,
-    details: suggestedDetails(row),
-    source_request_item_id: row.source_request_item_id || '',
-    nomenclature_id: row.nomenclature_id || '',
-    packing_id: row.packing_id || '',
-    quantity: row.quantity_basis === 'package' ? (row.draft_quantity ?? '') : '',
-    unit_price: row.price_basis === 'package' ? (row.draft_unit_price ?? '') : '',
-    currency_id: row.currency_id || '',
-    delivery_days: String(row.delivery_days ?? ''),
-    original: row,
-  }, canCreate));
+  return document.items.map((row, key) =>
+    applyCataloguePlan(
+      {
+        key,
+        source_index: key,
+        details: suggestedDetails(row),
+        source_request_item_id: row.source_request_item_id || '',
+        nomenclature_id: row.nomenclature_id || '',
+        packing_id: row.packing_id || '',
+        quantity: row.quantity_basis === 'package' ? (row.draft_quantity ?? '') : '',
+        unit_price: row.price_basis === 'package' ? (row.draft_unit_price ?? '') : '',
+        currency_id: row.currency_id || '',
+        delivery_days: String(row.delivery_days ?? ''),
+        original: row,
+      },
+      canCreate,
+    ),
+  );
 }
 function reviewBody(
   rows: QuoteDraft[],
@@ -472,11 +486,20 @@ export function QuoteSheetEditor({
   const [rechecking, setRechecking] = useState(false);
   const [rowErrors, setRowErrors] = useState<Record<number, string>>({});
   // Business remark of 3 November 2026: the supplier ships this quote by extra freight.
-  const [freight, setFreight] = useState<FreightDraft>(restored?.freight ?? initialDraft?.freight_suggested ?? blankFreight);
+  const [freight, setFreight] = useState<FreightDraft>(
+    restored?.freight ?? initialDraft?.freight_suggested ?? blankFreight,
+  );
   const snapshot = initialDraft ? JSON.stringify(reviewBody(rows, supplierId, rfqId, freight)) : '';
   const [baseline, setBaseline] = useState(() =>
     initialDraft && restored
-      ? JSON.stringify(reviewBody(quoteRowsFromAssistant(initialDraft, canCreate, false), supplierId, rfqId, freight))
+      ? JSON.stringify(
+          reviewBody(
+            quoteRowsFromAssistant(initialDraft, canCreate, false),
+            supplierId,
+            rfqId,
+            freight,
+          ),
+        )
       : snapshot,
   );
   const dirty = initialDraft
@@ -497,13 +520,21 @@ export function QuoteSheetEditor({
         if (row.key !== key) return row;
         const manual = new Set(row.manual_fields || []);
         if (initialDraft) {
-          for (const field of ['source_request_item_id', 'nomenclature_id', 'packing_id', 'quantity', 'unit_price',
-            'currency_id', 'delivery_days'] as const) {
+          for (const field of [
+            'source_request_item_id',
+            'nomenclature_id',
+            'packing_id',
+            'quantity',
+            'unit_price',
+            'currency_id',
+            'delivery_days',
+          ] as const) {
             if (field in values && values[field] !== row[field]) manual.add(field);
           }
-          if (values.details) for (const field of Object.keys(row.details) as (keyof typeof row.details)[]) {
-            if (values.details[field] !== row.details[field]) manual.add(`details.${field}`);
-          }
+          if (values.details)
+            for (const field of Object.keys(row.details) as (keyof typeof row.details)[]) {
+              if (values.details[field] !== row.details[field]) manual.add(`details.${field}`);
+            }
         }
         return { ...row, ...values, manual_fields: [...manual], historyHint: values.historyHint };
       }),
@@ -518,14 +549,18 @@ export function QuoteSheetEditor({
     try {
       const path = `/ai/requests/${encodeURIComponent(requestId)}/jobs/${encodeURIComponent(initialDraft.job_id)}`;
       const analysis = await api<AssistantQuoteJob>(path);
-      const document = analysis.result?.documents.find((file) => file.file_id === initialDraft.file_id);
+      const document = analysis.result?.documents.find(
+        (file) => file.file_id === initialDraft.file_id,
+      );
       if (!document) throw new Error('Исходник КП больше недоступен.');
       const suggestions = quoteRowsFromAssistant({ ...document, review: null }, canCreate);
-      setRows((current) => current.map((row) => {
-        if ((key !== undefined && row.key !== key) || row.source_index == null) return row;
-        const proposed = suggestions[row.source_index];
-        return proposed ? applyRecheck(row, proposed, canCreate, fillOnly) : row;
-      }));
+      setRows((current) =>
+        current.map((row) => {
+          if ((key !== undefined && row.key !== key) || row.source_index == null) return row;
+          const proposed = suggestions[row.source_index];
+          return proposed ? applyRecheck(row, proposed, canCreate, fillOnly) : row;
+        }),
+      );
       setFilter(false);
     } catch (error) {
       setLocalError(error);
@@ -777,17 +812,27 @@ export function QuoteSheetEditor({
               подставляются при выборе фасовки.
             </p>
           )}
-          {initialDraft && (initialDraft.validity || initialDraft.delivery_terms || initialDraft.freight || initialDraft.total_amount) && (
-            <p className="muted">{[
-              initialDraft.validity && `Срок действия ${initialDraft.validity}`,
-              initialDraft.delivery_terms && `Поставка ${initialDraft.delivery_terms}`,
-              initialDraft.freight && `Доставка по КП ${initialDraft.freight}`,
-              initialDraft.total_amount && `Итого по КП ${initialDraft.total_amount}`,
-            ].filter(Boolean).join(' · ')}</p>
-          )}
+          {initialDraft &&
+            (initialDraft.validity ||
+              initialDraft.delivery_terms ||
+              initialDraft.freight ||
+              initialDraft.total_amount) && (
+              <p className="muted">
+                {[
+                  initialDraft.validity && `Срок действия ${initialDraft.validity}`,
+                  initialDraft.delivery_terms && `Поставка ${initialDraft.delivery_terms}`,
+                  initialDraft.freight && `Доставка по КП ${initialDraft.freight}`,
+                  initialDraft.total_amount && `Итого по КП ${initialDraft.total_amount}`,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            )}
           {!!initialDraft?.warnings?.length && (
             <ul className="assistant-quote-warnings" aria-label="Замечания к распознаванию">
-              {initialDraft.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+              {initialDraft.warnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
             </ul>
           )}
           {initialDraft?.items.some(
@@ -834,8 +879,13 @@ export function QuoteSheetEditor({
                             nextSupplier !== supplierId &&
                             row.original?.manufacturer_source === 'supplier' &&
                             row.details.manufacturer === row.original.manufacturer
-                          ? { ...row, details: { ...row.details, manufacturer: '' },
-                              manual_fields: [...new Set([...(row.manual_fields || []), 'details.manufacturer'])] }
+                          ? {
+                              ...row,
+                              details: { ...row.details, manufacturer: '' },
+                              manual_fields: [
+                                ...new Set([...(row.manual_fields || []), 'details.manufacturer']),
+                              ],
+                            }
                           : row,
                     ),
                   );

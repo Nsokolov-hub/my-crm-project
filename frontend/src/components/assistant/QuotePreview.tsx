@@ -169,8 +169,13 @@ export function OfferRows({
                 item.quantity,
                 item.unit_price ?? 'Нет цены',
                 item.currency,
-                item.lead_time_min_days != null && item.lead_time_max_days != null && item.lead_time_min_days !== item.lead_time_max_days
-                  ? `${item.lead_time_min_days}–${item.lead_time_max_days} дн.` : item.delivery_days != null ? item.delivery_days + ' дн.' : item.lead_time,
+                item.lead_time_min_days != null &&
+                item.lead_time_max_days != null &&
+                item.lead_time_min_days !== item.lead_time_max_days
+                  ? `${item.lead_time_min_days}–${item.lead_time_max_days} дн.`
+                  : item.delivery_days != null
+                    ? item.delivery_days + ' дн.'
+                    : item.lead_time,
                 item.product_group || item.catalog_group,
                 temperature(item),
                 item.transport_hazard || item.catalog_hazard,
@@ -189,7 +194,13 @@ export function OfferRows({
               {[item.name, item.cas, item.packaging, item.page ? 'стр. ' + item.page : null]
                 .filter(Boolean)
                 .join(' · ')}
-              {item.sheet && <span> · Лист {item.sheet}{item.row ? `, строка ${item.row}` : ''}</span>}
+              {item.sheet && (
+                <span>
+                  {' '}
+                  · Лист {item.sheet}
+                  {item.row ? `, строка ${item.row}` : ''}
+                </span>
+              )}
               <br />
               <span>{price(item)}</span>
               {item.lead_time && <span> · Срок по КП {item.lead_time}</span>}
@@ -197,13 +208,26 @@ export function OfferRows({
                 <span> · Собственный бренд поставщика</span>
               )}
               {item.manufacturer_source === 'catalog' && <span> · Производитель из каталога</span>}
-              {item.cas_raw && item.cas_raw !== item.cas && <span> · CAS в исходнике: {item.cas_raw}</span>}
+              {item.cas_raw && item.cas_raw !== item.cas && (
+                <span> · CAS в исходнике: {item.cas_raw}</span>
+              )}
               {item.name_ru && <span> · Перевод: {item.name_ru}</span>}
               {item.purity && <span> · Чистота / концентрация: {item.purity}</span>}
               {item.supplier_article && <span> · Артикул поставщика: {item.supplier_article}</span>}
-              {item.line_total && <span> · Сумма по КП: {item.line_total} {item.currency || ''}</span>}
+              {item.line_total && (
+                <span>
+                  {' '}
+                  · Сумма по КП: {item.line_total} {item.currency || ''}
+                </span>
+              )}
               {item.notes && <span> · {item.notes}</span>}
-              {!!item.warnings?.length && <ul className="assistant-quote-warnings">{item.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
+              {!!item.warnings?.length && (
+                <ul className="assistant-quote-warnings">
+                  {item.warnings.map((warning) => (
+                    <li key={warning}>{warning}</li>
+                  ))}
+                </ul>
+              )}
               <CasHint
                 cas={item.cas || ''}
                 details={{

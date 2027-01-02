@@ -124,6 +124,44 @@ function details() {
 }
 
 describe('stock catalogue', () => {
+  it('loads similarity suggestions only on demand for a disputed internal offer', async () => {
+    const listMock = vi.mocked(useApi).getMockImplementation()!;
+    vi.mocked(useApi).mockImplementation((path) => {
+      if (path === '/stock-catalog/match-suggestions?offer_id=unresolved') {
+        return {
+          loading: false,
+          error: undefined,
+          refresh,
+          data: {
+            items: [
+              {
+                product_id: 'candidate',
+                article: 'A1234',
+                name: 'Возможная карточка',
+                score: 0.91,
+                pack_match: true,
+                packaging: ['5 g'],
+              },
+            ],
+          },
+        };
+      }
+      const state = listMock(path);
+      if (path?.includes('mode=review')) {
+        const data = state.data as { items: (typeof publicRow)[] };
+        return { ...state, data: { ...data, items: [{ ...data.items[0], id: 'unresolved' }] } };
+      }
+      return state;
+    });
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'На проверке менеджера' }));
+    const dialog = details();
+    fireEvent.click(dialog.getByRole('button', { name: 'Найти похожие карточки' }));
+    expect(await dialog.findByText('Возможная карточка')).toBeVisible();
+    expect(dialog.getByText('A1234 · сходство 91%')).toBeVisible();
+    expect(api).not.toHaveBeenCalled();
+  });
+
   it('shows exact packaging and internal source evidence without prices', () => {
     open();
     expect(screen.getByRole('heading', { name: 'Каталог наличия' })).toBeInTheDocument();

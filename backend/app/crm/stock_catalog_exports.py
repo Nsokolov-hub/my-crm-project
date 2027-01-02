@@ -177,13 +177,15 @@ def internal_workbook(rows: list[dict[str, Any]], at: datetime, *, mode: str = '
                       brand: str = '', source: str = '', synthetic: bool = False) -> bytes:
     headers = ['№', 'Наименование', 'Артикул производителя', 'CAS', 'Производитель', 'Чистота',
                'Фасовка каталога', 'Наличие', 'Источник', 'Артикул источника', 'Фасовка источника',
-               'Остаток источника', 'Получено, Москва', 'Актуально до, Москва', 'Проверка', 'Ссылка источника']
+               'Остаток источника', 'Получено, Москва', 'Актуально до, Москва', 'Проверка', 'Ссылка источника',
+               'Закупочная цена источника', 'Валюта', 'Цена получена, Москва',
+               'Последнее точное количество', 'Количество подтверждено, Москва']
     heading = {'review': 'На проверке менеджера', 'recheck': 'История предложений. Наличие не подтверждено'}
     context = '. '.join(value for value in (heading.get(mode, 'Проверка наличия'),
                                             f'Поиск: {q}' if q else '', f'Производитель: {brand}' if brand else '',
                                             f'Источник: {source}' if source else '') if value)
     book, sheet = setup('Внутренний каталог наличия', at, headers,
-                        [6, 45, 25, 17, 23, 20, 22, 18, 24, 24, 22, 24, 23, 23, 36, 48], context,
+                        [6, 45, 25, 17, 23, 20, 22, 18, 24, 24, 22, 24, 23, 23, 36, 48, 25, 15, 23, 25, 25], context,
                         synthetic=synthetic)
     if mode == 'recheck':
         literal(sheet.cell(5, 1), 'Только для закупок. Сверьте артикул, фасовку и количество у поставщика.')
@@ -206,5 +208,7 @@ def internal_workbook(rows: list[dict[str, Any]], at: datetime, *, mode: str = '
                          source_name, offer.get('catalog_number') or '', offer.get('pack') or '',
                          offer.get('quantity') if offer.get('quantity') is not None else 'Не указан',
                          local(offer.get('seen_at') or row.get('checked_at')), local(until), status,
-                         offer.get('url') or ''])
-    return finish(book, sheet, headers, data, link_column=len(headers))
+                         offer.get('url') or '', offer.get('price_amount') or offer.get('price_label'),
+                         offer.get('price_currency'), local(offer.get('price_at')), offer.get('last_quantity'),
+                         local(offer.get('last_quantity_at'))])
+    return finish(book, sheet, headers, data, link_column=16)

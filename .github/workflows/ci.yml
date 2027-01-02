@@ -18,9 +18,6 @@ jobs:
         run: pip install -r backend/requirements-dev.lock
       - name: Check that the dependency locks match backend/pyproject.toml
         run: python3 scripts/lock_backend.py --check
-      - name: Audit dependencies
-        # The development lock holds every runtime pin as well.
-        run: pip-audit -r backend/requirements-dev.lock
       - name: Check code style
         run: ruff check backend scripts
       - name: Check types
@@ -39,6 +36,10 @@ jobs:
         with:
           name: backend-sqlite-report
           path: backend-sqlite-report.xml
+      - name: Audit dependencies
+        # Keep the security check failing on unresolved advisories without preventing test execution.
+        if: always()
+        run: pip-audit -r backend/requirements-dev.lock
 
   backend-postgres:
     runs-on: ubuntu-latest
